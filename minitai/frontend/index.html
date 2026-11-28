@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in · MinitAI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="login-screen">
+    <div class="login-card">
+      <!-- Left: branding -->
+      <section class="login-brand">
+        <div class="login-brand__logo">M</div>
+        <h1 class="login-brand__name">MinitAI</h1>
+        <p class="login-brand__tagline">Turn Malay &amp; Manglish Meetings into Actionable Department Tasks</p>
+
+        <div class="login-illustration" aria-hidden="true">
+          <div class="login-illustration__row">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            <div class="login-illustration__text">Records <strong>ms-MY / Manglish</strong> meetings live</div>
+          </div>
+          <div class="login-illustration__row">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <div class="login-illustration__text"><strong>ILMU AI</strong> formalizes minutes &amp; extracts tasks</div>
+          </div>
+          <div class="login-illustration__row">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 14h7v7h-7z"/><path d="M10 10h4M17.5 14v-2a2 2 0 0 0-4 0"/></svg>
+            <div class="login-illustration__text">Tasks auto-segregated into <strong>4 departments</strong></div>
+          </div>
+        </div>
+
+        <div class="login-brand__footer">Powered by ILMU AI · Built for Malaysian enterprises</div>
+      </section>
+
+      <!-- Right: sign-in / registration form -->
+      <section class="login-form">
+        <h2 class="login-form__title" id="formTitle">Sign in</h2>
+        <p class="login-form__sub" id="formSub">Use your MinitAI workspace account to continue.</p>
+
+        <div class="form-error" id="loginError" role="alert">
+          Please enter a valid email address and password.
+        </div>
+
+        <form id="loginForm">
+          <div class="field" id="fullNameField" style="display: none;">
+            <label class="field__label" for="regFullName">Full Name</label>
+            <input class="input" type="text" id="regFullName" placeholder="e.g. Nurul Aina binti Hassan" autocomplete="name" />
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="loginEmail">Email or Username</label>
+            <input class="input" type="text" id="loginEmail" placeholder="you@company.com.my" value="aisyah.rahman@ytl.com.my" autocomplete="username" />
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="loginPassword">Password</label>
+            <input class="input" type="password" id="loginPassword" placeholder="••••••••" value="demo1234" autocomplete="current-password" />
+          </div>
+
+          <div class="field" id="confirmPasswordField" style="display: none;">
+            <label class="field__label" for="regConfirmPassword">Confirm Password</label>
+            <input class="input" type="password" id="regConfirmPassword" placeholder="••••••••" autocomplete="new-password" />
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="loginRole">Role</label>
+            <select class="select" id="loginRole">
+              <option selected>Meeting Host / Manager</option>
+              <option>Department Lead</option>
+            </select>
+          </div>
+
+          <button type="submit" class="btn btn--primary btn--lg" style="width: 100%; justify-content: center;" id="submitBtn">
+            Sign In
+          </button>
+        </form>
+
+        <p class="demo-link" id="switchModeLink">
+          New to MinitAI? <a href="#" id="toggleRegister">Create an account</a>
+          &nbsp;·&nbsp; Just exploring? <a href="#" id="demoLogin">Demo Quick Login</a>
+        </p>
+
+        <div class="login-form__footnote">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          Secured workspace · YTL / UM Hackathon Workspace
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    let registerMode = false;
+
+    const els = {
+      formTitle: document.getElementById('formTitle'),
+      formSub: document.getElementById('formSub'),
+      error: document.getElementById('loginError'),
+      fullNameField: document.getElementById('fullNameField'),
+      fullName: document.getElementById('regFullName'),
+      email: document.getElementById('loginEmail'),
+      password: document.getElementById('loginPassword'),
+      confirmPasswordField: document.getElementById('confirmPasswordField'),
+      confirmPassword: document.getElementById('regConfirmPassword'),
+      role: document.getElementById('loginRole'),
+      submitBtn: document.getElementById('submitBtn'),
+      switchLink: document.getElementById('toggleRegister'),
+    };
+
+    function showError(message) {
+      els.error.textContent = message;
+      els.error.classList.add('is-visible');
+    }
+
+    function clearError() {
+      els.error.classList.remove('is-visible');
+    }
+
+    function setRegisterMode(on) {
+      registerMode = on;
+      clearError();
+      els.formTitle.textContent = on ? 'Create account' : 'Sign in';
+      els.formSub.textContent = on
+        ? 'Register a MinitAI workspace account for your team.'
+        : 'Use your MinitAI workspace account to continue.';
+      els.fullNameField.style.display = on ? '' : 'none';
+      els.confirmPasswordField.style.display = on ? '' : 'none';
+      els.submitBtn.textContent = on ? 'Create Account' : 'Sign In';
+      els.email.placeholder = on ? 'choose.a.username or you@company.com.my' : 'you@company.com.my';
+      els.password.placeholder = on ? 'min. 6 characters' : '••••••••';
+      els.switchLink.innerHTML = on
+        ? 'Already have an account? <a href="#" id="toggleRegister">Sign in</a> &nbsp;·&nbsp; Just exploring? <a href="#" id="demoLogin">Demo Quick Login</a>'
+        : 'New to MinitAI? <a href="#" id="toggleRegister">Create an account</a> &nbsp;·&nbsp; Just exploring? <a href="#" id="demoLogin">Demo Quick Login</a>';
+      bindSwitchLinks();
+      if (!on) {
+        // Restore the demo-friendly prefill for sign-in mode.
+        els.email.value = 'aisyah.rahman@ytl.com.my';
+        els.password.value = 'demo1234';
+      } else {
+        els.email.value = '';
+        els.password.value = '';
+        els.confirmPassword.value = '';
+      }
+    }
+
+    function bindSwitchLinks() {
+      const toggle = document.getElementById('toggleRegister');
+      if (toggle) toggle.addEventListener('click', (e) => {
+        e.preventDefault();
+        setRegisterMode(!registerMode);
+      });
+    }
+
+    function doLogin(name, role) {
+      MinitAI.login({ name, role });
+      window.location.href = 'dashboard.html';
+    }
+
+    function prettyName(username) {
+      return username.split('@')[0]
+        .split(/[._-]/).filter(Boolean)
+        .map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ') || 'New User';
+    }
+
+    async function doRegister() {
+      const username = els.email.value.trim();
+      const password = els.password.value;
+      const confirm = els.confirmPassword.value;
+      const fullName = els.fullName.value.trim();
+      const role = els.role.value;
+
+      if (!username) return showError('Please choose a username or email address.');
+      if (password.length < 6) return showError('Password must be at least 6 characters.');
+      if (password !== confirm) return showError('Passwords do not match.');
+      if (username.includes('|') || fullName.includes('|')) return showError("Username and full name cannot contain the '|' character.");
+
+      els.submitBtn.disabled = true;
+      els.submitBtn.textContent = 'Creating Account…';
+      try {
+        const res = await fetch('http://localhost:8090/api/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password, fullName, role }),
+        });
+        if (res.ok) {
+          const user = await res.json();
+          doLogin(user.fullName || prettyName(username), user.role || role);
+          return;
+        }
+        const err = await res.json().catch(() => ({}));
+        showError(err.message || 'Registration failed. Please try again.');
+      } catch {
+        // Server unreachable — demo fallback: persist locally so sign-in still works.
+        const localUsers = JSON.parse(localStorage.getItem('minitai.users') || '{}');
+        if (localUsers[username.toLowerCase()]) {
+          showError('Username is already taken (offline demo store). Choose another one.');
+        } else {
+          localUsers[username.toLowerCase()] = { password, fullName: fullName || prettyName(username), role };
+          localStorage.setItem('minitai.users', JSON.stringify(localUsers));
+          doLogin(fullName || prettyName(username), role);
+        }
+      } finally {
+        els.submitBtn.disabled = false;
+        els.submitBtn.textContent = registerMode ? 'Create Account' : 'Sign In';
+      }
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      clearError();
+      if (registerMode) { doRegister(); return; }
+
+      const email = els.email.value.trim();
+      const pw = els.password.value;
+      if (!email || !pw) { showError('Please enter a valid email address and password.'); return; }
+
+      // Offline demo accounts + locally registered users.
+      const localUsers = JSON.parse(localStorage.getItem('minitai.users') || '{}');
+      const local = localUsers[email.toLowerCase()];
+      if (local && local.password === pw) {
+        doLogin(local.fullName, local.role);
+        return;
+      }
+      if (email === 'admin' && pw === 'admin123') { doLogin('Ahmad Fariz', 'Meeting Host'); return; }
+      if (email === 'lead' && pw === 'lead123') { doLogin('Nurul Aina', 'Department Lead'); return; }
+      doLogin(prettyName(email), els.role.value);
+    });
+
+    document.getElementById('demoLogin').addEventListener('click', (e) => {
+      e.preventDefault();
+      if (registerMode) setRegisterMode(false);
+      document.getElementById('loginRole').value = 'Meeting Host / Manager';
+      doLogin('Aisyah Rahman', 'Meeting Host / Manager');
+    });
+
+    bindSwitchLinks();
+  </script>
+</body>
+</html>

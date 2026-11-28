@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "MinitAI Meeting Companion",
+  "version": "1.2.0",
+  "description": "Live meeting transcription via ILMU ASR v4.2 mic capture (no captions needed), optional Meet/Teams/Zoom caption sync, task analysis with ILMU AI, and commit to the MinitAI dashboard.",
+  "permissions": ["sidePanel", "activeTab", "scripting"],
+  "host_permissions": [
+    "http://localhost:8090/*",
+    "https://meet.google.com/*",
+    "https://teams.microsoft.com/*",
+    "https://teams.live.com/*",
+    "https://*.zoom.us/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "Open MinitAI Meeting Companion"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

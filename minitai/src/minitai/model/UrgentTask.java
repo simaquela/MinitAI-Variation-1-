@@ -1,0 +1,28 @@
+package minitai.model;
+
+/**
+ * High-urgency internal task detected in meeting speech
+ * (e.g. "asap", "urgent", "sekarang").
+ */
+public class UrgentTask extends Task {
+
+    public UrgentTask(String taskId, String title, String description, String departmentName,
+                      String meetingId, int deadlineDays, String status) {
+        super(taskId, title, description, departmentName, meetingId, deadlineDays, status);
+    }
+
+    @Override
+    public int calculatePriorityScore() {
+        return 90 + Math.max(0, 10 - deadlineDays);
+    }
+
+    @Override
+    public String getDeadlineWarning() {
+        return "CRITICAL ESCALATION: Action required within " + deadlineDays + " day(s)";
+    }
+
+    @Override
+    public String getTaskType() {
+        return "URGENT";
+    }
+}

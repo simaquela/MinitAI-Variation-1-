@@ -1,0 +1,128 @@
+# MinitAI 🇲🇾 — Meeting Minutes & AI Task Segregation Dashboard
+
+Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU AI.
+
+MinitAI is a Microsoft Teams-inspired enterprise productivity suite for Malaysian businesses. It captures meetings in `ms-MY / Manglish`, formalizes the transcript into structured meeting minutes, and segregates the extracted action items into four department task boards (Marketing, Finance, Engineering, Operations) — all reviewed by a human before committing to the Java backend.
+
+## Quick Start
+
+```bash
+cd minitai
+
+# 1. Compile (JDK 17+)
+javac -d out -sourcepath src src/minitai/server/AppServer.java
+
+# 2. Run  (keep .env in the working directory for the live ILMU LLM key)
+java -cp out minitai.server.AppServer
+
+# 3. Open
+http://localhost:8090
+```
+
+Demo accounts (seeded automatically on first start):
+
+| Username | Password   | Full Name   | Role            |
+|----------|------------|-------------|-----------------|
+| `admin`  | `admin123` | Ahmad Fariz | Meeting Host    |
+| `lead`   | `lead123`  | Nurul Aina  | Department Lead |
+
+The login screen also has a **Demo Quick Login** link.
+
+## Screens
+
+| # | Screen | File | What it does |
+|---|--------|------|--------------|
+| 1 | Login | `minitai/frontend/index.html` | Split-screen enterprise login with role selector and Demo Quick Login |
+| 2 | Dashboard | `minitai/frontend/dashboard.html` | KPI row, 4-column department Kanban (capacity 5/dept), task cards with priority & escalation badges, error toast |
+| 3 | New Meeting / AI Transcribe | `minitai/frontend/transcribe.html` | **Live ILMU ASR v4.2 voice transcription** (EN / BM) in 5-second chunks, `.txt` upload, sample transcript loader, Manglish→department mapping preview |
+| 4 | Human-in-the-Loop Review | `minitai/frontend/review.html` | Editable formal minutes + AI-recommended task rows before commit |
+| 5 | Meeting History & Archive | `minitai/frontend/history.html` | Searchable master-detail list with formal minutes, original transcript accordion, and task outcomes |
+
+All screens share a persistent navigation shell (dark indigo icon rail + top header with global search, workspace badge, "ILMU AI Connected" status pill, and user avatar).
+
+### Try the full flow
+
+1. Open **http://localhost:8090** → sign in (or Demo Quick Login).
+2. Click **"+ New Meeting Transcript"** → the transcript is pre-filled with a realistic Manglish meeting.
+3. Click **"Analyze with ILMU AI"** → Review screen with formalized minutes and AI-recommended tasks.
+4. Edit titles / departments / types / deadlines as needed.
+5. Click **"Approve & Commit to System"** → back on the Dashboard with the new tasks. A rejected commit (department full, duplicate title) shows an error toast instead of navigating away.
+6. Explore **Meeting History** (MTG-001 … MTG-004) for the master-detail archive view.
+
+## REST API
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/login` | Body `{"username","password"}` → auth + role |
+| `GET` | `/api/dashboard` | Department capacity overview with tasks |
+| `POST` | `/api/ai/analyze` | Body `{"transcript": "..."}` → ILMU AI formal minutes + recommended tasks (or offline heuristic fallback) |
+| `POST` | `/api/asr/transcribe` | Raw audio body + `?language=en\|ms` → ILMU ASR v4.2 live transcription (English & Bahasa Malaysia) |
+| `GET` | `/api/asr/status` | ASR engine availability (`ilmu-asr-v4.2`, supported languages) |
+| `POST` | `/api/meetings/commit` | Body `{"title","date","formalMinutes","tasks":[...]}` → commits tasks (max **5 per department**; returns `409 DepartmentCapacityExceededException` when full, `400 DuplicateMeetingException` for repeat titles) |
+| `POST` | `/api/tasks/toggle` | Toggle task completion |
+| `DELETE` | `/api/tasks` | Remove a task |
+
+**CORS is enabled globally** (`Access-Control-Allow-Origin: *`, `GET, POST, DELETE, OPTIONS`, `Content-Type` header allowed, OPTIONS preflight handled) in `minitai/src/minitai/server/AppServer.java`, so the Chrome extension can call `localhost:8090` without CORS errors.
+
+## Chrome Extension — Meeting Companion (Side Panel)
+
+MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google Meet, Microsoft Teams (Web), and Zoom (Web) and captures live captions while your meeting runs. When Meet's captions are off, the extension turns them on automatically.
+
+### Installing the extension
+
+1. Open **`chrome://extensions`** in Chrome.
+2. Toggle **Developer Mode** on (top-right corner).
+3. Click **Load unpacked**.
+4. Select the **`chrome-extension/`** folder from this project (the folder containing `manifest.json`).
+5. The MinitAI icon appears in your Chrome toolbar — pin it for easy access.
+
+### Using the extension
+
+1. Start the Java server first (see Quick Start) — the panel talks to `http://localhost:8090`.
+2. Click the MinitAI toolbar icon — the side panel opens next to your meeting (or anywhere).
+3. **Record Mic → ILMU ASR** (the default path, works with NO captions in the meeting app): pick the language (Bahasa Malaysia / English) and click the mic button. Your speech is recorded in 5-second chunks and transcribed live by ILMU ASR v4.2 straight into the transcript box.
+   - Optional: toggle **"Sync Live Captions"** to also read captions already shown in a Meet / Teams / Zoom tab. This is purely passive — the extension never enables captions or opens the meeting app's language settings. If captions are off, sync simply stays idle.
+4. Click **"Analyze with ILMU AI"** (`POST /api/ai/analyze`) — extracted tasks appear as editable rows.
+5. Click **"Commit to Dashboard"** (`POST /api/meetings/commit`) to push approved tasks to the board, then use **"Open Full Kanban Dashboard"** to jump to `http://localhost:8090`.
+
+### Extension files
+
+| File | Role |
+|------|------|
+| `chrome-extension/manifest.json` | Manifest V3; permissions `sidePanel`, `activeTab`, `scripting`; host permissions for `localhost:8090`, Meet, Teams |
+| `chrome-extension/background.js` | Service worker — opens the side panel on icon click, relays caption updates |
+| `chrome-extension/content.js` | Detects Meet/Teams, scrapes live captions from the DOM when sync is toggled |
+| `chrome-extension/sidepanel.html` / `.js` / `.css` | The compact Teams-style companion panel UI and logic |
+
+## Project Structure
+
+```
+.
+├── chrome-extension/     # Manifest V3 side panel extension
+│   ├── manifest.json, background.js, content.js
+│   └── sidepanel.html / .js / .css
+└── minitai/              # Java backend + 5-screen web UI
+    ├── .env              # ILMU AI API key (live mode)
+    ├── README.md         # Hackathon rubric notes
+    ├── src/minitai/
+    │   ├── server/AppServer.java   # HTTP server + JSON API + CORS
+    │   ├── service/                # IlmuAiService (live + offline fallback), AnalyzeResult, Json
+    │   ├── model/                  # Task types (Urgent/Client/Routine), Meeting, Department, User
+    │   ├── exception/              # DepartmentCapacityExceededException, DuplicateMeetingException, ...
+    │   └── storage/FileManager.java
+    └── frontend/                  # Served at localhost:8090
+        ├── index.html              # Screen 1: Login
+        ├── dashboard.html          # Screen 2: Department Kanban dashboard
+        ├── transcribe.html         # Screen 3: New meeting & AI transcription
+        ├── review.html             # Screen 4: Human-in-the-loop review
+        ├── history.html            # Screen 5: Meeting history & archive
+        ├── styles.css              # Teams-inspired design system
+        └── app.js                  # Shared shell, icons, toasts, session state
+```
+
+## Design Notes
+
+- **Live ASR**: `POST /api/asr/transcribe` forwards recorded audio chunks to ILMU ASR v4.2 (`/v1/audio/transcriptions`, multipart). The transcribe page records with MediaRecorder (5s chunks) so text streams in while the meeting runs; English and Bahasa Malaysia are selectable, and the browser Web Speech API is a fallback when the server or ASR is unreachable. Accuracy (verified via ILMU TTS-generated samples): English 28/28 words exact (100%), BM 23/25 (92% — "slaid"→"slide", "pepijat"→"perpijat" spelling variants).
+- **Palette**: light canvas `#F5F5F5` / `#FFFFFF`, Teams indigo `#4F52B2` / `#6264A7`, slate borders `#E1E1E1`; semantic badges — Red (UrgentTask), Amber (ClientDeliverable), Blue (RoutineTask), Green (Completed).
+- **Error handling**: the Dashboard demonstrates a `DepartmentCapacityExceededException` toast on load, and the server genuinely returns it (HTTP 409) when a department exceeds 5 active tasks; the review screen surfaces rejected commits as toasts instead of navigating away.
+- **Offline fallback**: when the ILMU LLM key is missing or the call fails, `IlmuAiService` falls back to a heuristic Malay/Manglish phrase-matching extractor so the demo always works.

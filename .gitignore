@@ -1,0 +1,15 @@
+# Secrets — never commit the live API key
+minitai/.env
+.env
+
+# Java build output (rebuild with: javac -d out -sourcepath src src/minitai/server/AppServer.java)
+minitai/out/
+out/
+
+# Runtime artifacts
+minitai/server.log
+*.log
+
+# OS junk
+Thumbs.db
+.DS_Store

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MinitAI Meeting Companion</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="sp-header">
+    <div class="sp-logo">M</div>
+    <div>
+      <div class="sp-title">MinitAI Companion</div>
+      <div class="sp-status" id="engineStatus">
+        <span class="sp-dot sp-dot--live"></span> ILMU ASR v4.2 + LLM Live
+      </div>
+    </div>
+    <span class="sp-lang">EN / BM / rojak</span>
+  </header>
+
+  <main class="sp-main">
+    <!-- Capture section -->
+    <section class="sp-card">
+      <div class="sp-card__title">Live Transcription</div>
+
+      <div class="sp-actions">
+        <button class="sp-btn sp-btn--record" id="micBtn">
+          <span class="sp-record-pulse" id="micPulse"></span>
+          <span id="micLabel">Record Mic → ILMU ASR</span>
+        </button>
+      </div>
+
+      <label class="sp-field-row">
+        <span class="sp-field-label">Language</span>
+        <select class="sp-select" id="asrLang">
+          <option value="ms" selected>Bahasa Malaysia (ms)</option>
+          <option value="en">English (en)</option>
+          <option value="manglish">Manglish (BM + EN mix)</option>
+        </select>
+      </label>
+
+      <label class="sp-toggle-row sp-toggle-row--voices">
+        <span>All participants — also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)</span>
+        <input type="checkbox" id="allVoicesToggle" class="sp-switch" checked />
+      </label>
+
+      <div class="sp-status sp-status--hidden" id="micStatus">
+        <span class="sp-status__dot"></span>
+        <span id="micStatusText">Waiting…</span>
+      </div>
+
+      <div class="sp-status sp-status--hidden" id="captionsStatus">
+        <span class="sp-status__dot" id="captionsStatusDot"></span>
+        <span id="captionsStatusText"></span>
+      </div>
+
+      <label class="sp-toggle-row">
+        <span id="syncLabel">Optional: Sync Live Captions (Meet / Teams / Zoom)</span>
+        <input type="checkbox" id="syncToggle" class="sp-switch" />
+      </label>
+      <div class="sp-platform" id="platformHint">Mic recording works anywhere — no captions needed. Caption sync is optional and only reads captions already shown in the meeting tab.</div>
+
+      <textarea class="sp-textarea" id="transcriptBox" spellcheck="false"
+        placeholder="Speak into your mic — ILMU ASR v4.2 transcribes live (EN / BM / Manglish). Captions or pasted text also appear here…"></textarea>
+      <div class="sp-count"><span id="charCount">0</span> characters</div>
+    </section>
+
+    <!-- Analyze -->
+    <button class="sp-btn sp-btn--primary sp-btn--block" id="analyzeBtn">
+      ✦ Analyze with ILMU AI
+    </button>
+
+    <!-- Results -->
+    <section class="sp-card sp-card--hidden" id="resultsCard">
+      <div class="sp-card__title">AI-Recommended Tasks <span id="taskCount" class="sp-pill">0</span></div>
+      <div id="taskList"></div>
+      <button class="sp-btn sp-btn--primary sp-btn--block" id="commitBtn">
+        ✓ Commit to Dashboard
+      </button>
+      <div class="sp-error sp-error--hidden" id="commitError"></div>
+    </section>
+
+    <a class="sp-dashboard-link" href="http://localhost:8090" target="_blank" rel="noopener">
+      Open Full Kanban Dashboard ↗
+    </a>
+  </main>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

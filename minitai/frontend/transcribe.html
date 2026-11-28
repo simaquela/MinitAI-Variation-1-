@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>New Meeting · AI Transcribe · MinitAI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="page" id="page">
+    <div class="page__title-row">
+      <div>
+        <h1 class="page__title">New Meeting &amp; AI Transcription</h1>
+        <p class="page__subtitle">Capture in Malay or Manglish — ILMU AI will formalize minutes and segregate tasks</p>
+      </div>
+      <span class="lang-pill" id="langPill">ILMU ASR v4.2 · EN / BM / rojak</span>
+    </div>
+
+    <div class="workspace-grid">
+      <!-- Left column: input & capture -->
+      <section class="card panel">
+        <h2 class="panel__title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          Input &amp; Capture — Live ILMU ASR
+        </h2>
+
+        <div style="display: grid; grid-template-columns: 1.6fr 1fr; gap: 12px;">
+          <div class="field" style="margin-bottom: 12px;">
+            <label class="field__label" for="meetingTitle">Meeting Title</label>
+            <input class="input" id="meetingTitle" value="Weekly Sync — Q4 Client Pitch Preparation" />
+          </div>
+          <div class="field" style="margin-bottom: 12px;">
+            <label class="field__label" for="meetingDate">Date</label>
+            <input class="input" id="meetingDate" type="date" value="2026-11-27" />
+          </div>
+        </div>
+
+        <div class="toolbar-row">
+          <div class="field" style="margin-bottom: 0;">
+            <label class="field__label" for="asrLang">Meeting Language</label>
+            <select class="input" id="asrLang">
+              <option value="ms" selected>Bahasa Malaysia (ms)</option>
+              <option value="en">English (en)</option>
+              <option value="manglish">Manglish (BM + EN mix)</option>
+            </select>
+          </div>
+          <button class="btn btn--subtle record-btn" id="recordBtn" style="flex: 1;">
+            <span class="record-btn__pulse" id="recordPulse"></span>
+            <span id="recordLabel">Start Live Transcription</span>
+          </button>
+        </div>
+        <div style="font-size: 12px; color: #626262; margin: 4px 0 10px;">
+          <span id="asrEngineStatus">ILMU ASR v4.2 — checking…</span>
+        </div>
+
+        <label class="capture-toggle">
+          <input type="checkbox" id="allVoicesToggle" checked />
+          <span>
+            <strong>Capture all participants</strong>
+            Share the meeting tab's audio so remote speakers are transcribed too (works even with headphones). Chrome will ask what to share — pick the meeting tab with "Share tab audio" ON. Uncheck to record only your own mic.
+          </span>
+        </label>
+          <button class="btn btn--subtle" id="uploadBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5-5 5 5"/><path d="M12 15V5"/></svg>
+            Upload .txt File
+          </button>
+          <button class="btn btn--subtle" id="sampleBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+            Load Sample Manglish Meeting
+          </button>
+          <input type="file" id="fileInput" accept=".txt" hidden />
+        </div>
+
+        <div class="field">
+          <label class="field__label" for="transcript">Live Transcript <span id="liveIndicator" style="display:none; color:#D13438; font-weight:600;">● LIVE</span></label>
+          <div class="asr-status" id="asrStatusBar" style="display:none;">
+            <span class="asr-status__dot" id="asrStatusDot"></span>
+            <span id="asrStatusText">Waiting…</span>
+          </div>
+          <div class="transcript-box">
+            <textarea class="textarea" id="transcript" spellcheck="false">Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah, finance check budget sekali, engineering fix login bug asap.</textarea>
+            <div class="transcript-box__count"><span id="charCount">112</span> characters · <span id="wordCount">24</span> words</div>
+          </div>
+        </div>
+
+        <button class="btn btn--primary btn--lg" id="analyzeBtn" style="width: 100%; justify-content: center;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+          Analyze with ILMU AI
+        </button>
+      </section>
+
+      <!-- Right column: live tips & status -->
+      <aside style="display: flex; flex-direction: column; gap: 16px;">
+        <section class="card panel">
+          <div class="ai-status">
+            <div class="ai-status__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            </div>
+            <div>
+              <div class="ai-status__title">ILMU LLM + ASR v4.2 Live</div>
+              <div class="ai-status__sub"><span class="dot"></span>Transcription engine ready · Offline Fallback Ready</div>
+            </div>
+          </div>
+
+          <div class="section-label">Manglish → Department Mapping</div>
+          <table class="mapping-table">
+            <thead>
+              <tr><th>Phrase Detected</th><th>Department</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="mapping-phrase">"settle slides"</td><td class="mapping-dept">Marketing</td></tr>
+              <tr><td class="mapping-phrase">"check budget"</td><td class="mapping-dept">Finance</td></tr>
+              <tr><td class="mapping-phrase">"fix login bug"</td><td class="mapping-dept">Engineering</td></tr>
+              <tr><td class="mapping-phrase">"book room"</td><td class="mapping-dept">Operations</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="card panel">
+          <h2 class="panel__title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><circle cx="12" cy="8" r="0.4" fill="currentColor"/></svg>
+            Live Tips
+          </h2>
+          <ul class="tips-list">
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Speak naturally — ILMU AI understands "lah", "kan", "sekali" and code-switching between BM and English.</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Mention deadlines ("by Friday", "asap") so tasks get an escalation tag automatically.</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Everything stays editable — you review all AI recommendations before committing.</li>
+          </ul>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    renderShell('transcribe');
+
+    const transcriptEl = document.getElementById('transcript');
+    const recordBtn = document.getElementById('recordBtn');
+    const recordLabel = document.getElementById('recordLabel');
+    const asrLangEl = document.getElementById('asrLang');
+    const asrEngineStatus = document.getElementById('asrEngineStatus');
+    const liveIndicator = document.getElementById('liveIndicator');
+    const allVoicesToggle = document.getElementById('allVoicesToggle');
+    const asrStatusBar = document.getElementById('asrStatusBar');
+    const asrStatusDot = document.getElementById('asrStatusDot');
+    const asrStatusText = document.getElementById('asrStatusText');
+
+    function updateCounts() {
+      const text = transcriptEl.value;
+      document.getElementById('charCount').textContent = text.length;
+      document.getElementById('wordCount').textContent = text.trim() ? text.trim().split(/\s+/).length : 0;
+    }
+    transcriptEl.addEventListener('input', updateCounts);
+    updateCounts();
+
+    function appendTranscript(text) {
+      if (!text) return;
+      const current = transcriptEl.value.trimEnd();
+      transcriptEl.value = current ? current + ' ' + text : text;
+      updateCounts();
+    }
+
+    /* ---------- Transcription status banner ---------- */
+    function showAsrStatus(text, kind) {
+      asrStatusBar.style.display = 'flex';
+      asrStatusBar.className = 'asr-status'
+        + (kind === 'live' ? ' asr-status--live'
+          : kind === 'transcribing' ? ' asr-status--transcribing'
+          : kind === 'error' ? ' asr-status--error' : '');
+      asrStatusText.textContent = text;
+    }
+    function hideAsrStatus() {
+      asrStatusBar.style.display = 'none';
+    }
+
+    /* ---------- ILMU ASR v4.2 status probe ---------- */
+    let asrLive = false;
+    (async () => {
+      try {
+        const res = await fetch('http://localhost:8090/api/asr/status');
+        const data = await res.json();
+        asrLive = !!data.live;
+        asrEngineStatus.textContent = asrLive
+          ? `ILMU ASR ${data.engine} — LIVE (English + BM + Manglish)`
+          : 'ILMU ASR not configured — will fall back to browser Web Speech API';
+      } catch {
+        asrLive = false;
+        asrEngineStatus.textContent = 'MinitAI server unreachable — will fall back to browser Web Speech API';
+      }
+    })();
+
+    /* ---------- Live transcription via ILMU ASR v4.2 ----------
+     * MediaRecorder is not used: its timeslice chunks are non-self-contained
+     * webm fragments (no headers) which ILMU ASR rejects — that is why mic
+     * capture previously transcribed nothing. Instead raw PCM is captured
+     * through a ScriptProcessor and wrapped into a complete 16-bit mono WAV
+     * per chunk, which the API transcribes accurately.
+     *
+     * ALL PARTICIPANTS: getUserMedia only hears the local mic, so remote
+     * speakers were missing from transcripts. When "Capture all participants"
+     * is on, the meeting tab's audio is captured with getDisplayMedia and
+     * summed into the same ScriptProcessor, so everyone in the meeting is
+     * transcribed — including when the user wears headphones. */
+    let recording = false;
+    let audioContext = null;
+    let mediaStream = null;
+    let displayStream = null;
+    let scriptNode = null;
+    let pcmBuffer = [];
+    let chunkSeq = 0;
+    let transcribedWords = 0;
+    let fallbackRecognition = null;
+    let asrConsecutiveFailures = 0;
+
+    function sourceLabel() {
+      return displayStream ? 'mic + meeting audio (all participants)' : 'mic only';
+    }
+
+    function encodeWav(samples, sampleRate) {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);       // PCM chunk size
+      view.setUint16(20, 1, true);        // PCM format
+      view.setUint16(22, 1, true);        // mono
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true); // byte rate
+      view.setUint16(32, 2, true);        // block align
+      view.setUint16(34, 16, true);       // bits per sample
+      writeStr(36, 'data');
+      view.setUint32(40, samples.length * 2, true);
+      let off = 44;
+      for (let i = 0; i < samples.length; i++, off += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+      return new Blob([view], { type: 'audio/wav' });
+    }
+
+    async function transcribeChunk(blob) {
+      const seq = ++chunkSeq;
+      if (recording) {
+        showAsrStatus(`Transcribing chunk ${seq} — listening continues…`, 'transcribing');
+      }
+      try {
+        const lang = asrLangEl.value;
+        // "manglish" asks the server to omit the language hint so ILMU ASR
+        // auto-detects and transcribes mixed BM + EN in one pass.
+        const query = lang === 'manglish'
+          ? 'language=manglish'
+          : `language=${encodeURIComponent(lang)}`;
+        const res = await fetch(
+          `http://localhost:8090/api/asr/transcribe?${query}&filename=chunk.wav`,
+          { method: 'POST', body: blob }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.text) {
+          transcribedWords += data.text.trim().split(/\s+/).length;
+          appendTranscript(data.text);
+          asrConsecutiveFailures = 0;
+          if (recording) {
+            showAsrStatus(`● Recording — ${sourceLabel()} · ${transcribedWords} words transcribed · last chunk OK`, 'live');
+          } else {
+            showAsrStatus(`Transcription done — ${transcribedWords} words transcribed. Edit the transcript, then run the analysis.`, 'live');
+          }
+        } else if (res.ok) {
+          if (recording) {
+            showAsrStatus(`● Recording — ${sourceLabel()} · ${transcribedWords} words transcribed · waiting for speech…`, 'live');
+          }
+        } else {
+          throw new Error(data.message || `HTTP ${res.status}`);
+        }
+      } catch (err) {
+        asrConsecutiveFailures++;
+        showAsrStatus(`Chunk ${seq} failed — ${err.message}`, 'error');
+        // ILMU ASR rejected/unreachable — switch live capture to the browser engine.
+        if (!fallbackRecognition && recording && asrConsecutiveFailures >= 2) {
+          asrEngineStatus.textContent = 'ILMU ASR chunks failing — Web Speech API fallback active';
+          showAsrStatus('ILMU ASR unreachable — switching to browser Web Speech API…', 'error');
+          stopRecorderOnly();
+          startFallbackRecognition();
+        }
+      }
+    }
+
+    function startFallbackRecognition() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showAsrStatus('No ASR available in this browser.', 'error');
+        return;
+      }
+      const recognition = new SR();
+      // Manglish has no Web Speech locale — ms-MY handles the Malay half and
+      // tolerates English loan words reasonably well as a fallback.
+      recognition.lang = asrLangEl.value === 'en' ? 'en-MY' : 'ms-MY';
+      recognition.continuous = true;
+      recognition.interimResults = false;
+      recognition.onresult = (event) => {
+        let chunk = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) chunk += event.results[i][0].transcript + ' ';
+        }
+        if (chunk) {
+          transcribedWords += chunk.trim().split(/\s+/).length;
+          appendTranscript(chunk.trim());
+          showAsrStatus(`● Recording — Web Speech API fallback · ${transcribedWords} words transcribed (local mic only)`, 'transcribing');
+        }
+      };
+      recognition.onend = () => {
+        if (recording) { try { recognition.start(); } catch { /* restarting too fast */ } }
+      };
+      recognition.onerror = () => { /* onend will restart while recording */ };
+      try { recognition.start(); } catch { /* already started */ }
+      fallbackRecognition = recognition;
+      showAsrStatus(`● Recording — Web Speech API fallback (local mic only) · 0 words transcribed`, 'transcribing');
+    }
+
+    function stopFallbackRecognition() {
+      if (fallbackRecognition) {
+        const r = fallbackRecognition;
+        fallbackRecognition = null;
+        try { r.onend = null; r.stop(); } catch { /* already stopped */ }
+      }
+    }
+
+    async function startRecorder() {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        // echoCancellation / noiseSuppression stay OFF on purpose: they strip
+        // the meeting audio coming out of the speakers, which is exactly the
+        // remote participants' speech we want transcribed alongside the local
+        // voice.
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+      });
+
+      // "Capture all participants": pull the meeting tab's audio (remote
+      // speakers) through getDisplayMedia and sum it with the mic, so the
+      // transcript covers everyone — this is also the only way remote voices
+      // reach the transcript when headphones prevent speaker bleed.
+      if (allVoicesToggle.checked) {
+        try {
+          displayStream = await navigator.mediaDevices.getDisplayMedia({
+            video: true, // Chrome requires a video track for tab sharing
+            audio: true,
+          });
+          // Video track is unused — drop it immediately so the tab keeps
+          // rendering normally and we don't hold a live capture of it.
+          displayStream.getVideoTracks().forEach((t) => {
+            t.stop();
+            displayStream.removeTrack(t);
+          });
+          displayStream.getAudioTracks().forEach((t) => {
+            // If the user stops sharing from Chrome's UI, end recording cleanly.
+            t.addEventListener('ended', () => {
+              if (recording) stopRecording();
+            });
+          });
+          if (!displayStream.getAudioTracks().length) {
+            // User shared a tab without audio, or a plain screen — remote
+            // participants won't be captured.
+            displayStream.getTracks().forEach((t) => t.stop());
+            displayStream = null;
+            showAsrStatus('Meeting audio not shared — capturing your mic only. To capture remote participants, re-start and enable "Share tab audio".', 'error');
+          }
+        } catch {
+          // User cancelled the share picker or browser blocked it — mic-only.
+          displayStream = null;
+          showAsrStatus('Meeting audio share cancelled — capturing your mic only.', 'error');
+        }
+      }
+
+      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioContext.state === 'suspended') {
+        await audioContext.resume(); // autoplay policy can start contexts suspended
+      }
+      if (audioContext.state !== 'running') {
+        stopRecorderOnly();
+        throw new Error('AudioContext would not start');
+      }
+      const source = audioContext.createMediaStreamSource(mediaStream);
+      scriptNode = audioContext.createScriptProcessor(4096, 1, 1);
+      // Sum the meeting audio into the same mono input as the mic: Web Audio
+      // mixes every source connected to a node's input, and the mono
+      // ScriptProcessor down-mixes stereo tab audio automatically.
+      if (displayStream) {
+        try {
+          audioContext.createMediaStreamSource(displayStream).connect(scriptNode);
+        } catch { /* keep mic-only path if display wiring fails */ }
+      }
+      pcmBuffer = [];
+      transcribedWords = 0;
+      let chunkSamples = 0;
+      let firstChunk = true;
+      scriptNode.onaudioprocess = (e) => {
+        if (!recording) return;
+        const input = e.inputBuffer.getChannelData(0);
+        // level gate: skip near-silent windows so we don't upload room noise
+        let peak = 0;
+        for (let i = 0; i < input.length; i++) {
+          const v = Math.abs(input[i]);
+          if (v > peak) peak = v;
+        }
+        if (peak > 0.005) {
+          pcmBuffer.push(new Float32Array(input));
+          chunkSamples += input.length;
+        }
+        const sampleRate = audioContext.sampleRate;
+        const target = firstChunk ? sampleRate * 3 : sampleRate * 5; // first chunk lands fast
+        if (chunkSamples >= target) {
+          firstChunk = false;
+          const merged = new Float32Array(chunkSamples);
+          let off = 0;
+          for (const b of pcmBuffer) { merged.set(b, off); off += b.length; }
+          pcmBuffer = [];
+          chunkSamples = 0;
+          transcribeChunk(encodeWav(merged, sampleRate));
+        }
+      };
+      source.connect(scriptNode);
+      scriptNode.connect(audioContext.destination); // required for onaudioprocess to fire
+    }
+
+    function stopRecorderOnly() {
+      if (scriptNode) {
+        try { scriptNode.disconnect(); scriptNode.onaudioprocess = null; } catch { /* already gone */ }
+        scriptNode = null;
+      }
+      if (audioContext) {
+        try { audioContext.close(); } catch { /* already closed */ }
+        audioContext = null;
+      }
+      if (displayStream) {
+        displayStream.getTracks().forEach((t) => t.stop());
+        displayStream = null;
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+      pcmBuffer = [];
+    }
+
+    recordBtn.addEventListener('click', async () => {
+      if (recording) {
+        stopRecording();
+        return;
+      }
+      try {
+        await startRecorder();
+      } catch {
+        showToast({
+          title: 'Microphone Blocked',
+          message: 'Allow microphone access in your browser to use live ILMU ASR transcription.',
+          timeout: 5000,
+        });
+        return;
+      }
+
+      recording = true;
+      recordBtn.classList.add('is-recording');
+      recordLabel.textContent = 'Stop & Finalize Transcript';
+      liveIndicator.style.display = 'inline';
+      const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish (BM + EN)' };
+      showAsrStatus(
+        `● Recording — ${sourceLabel()} · ILMU ASR v4.2 (${langNames[asrLangEl.value] || 'BM'}) · 0 words transcribed`,
+        displayStream ? 'live' : 'transcribing'
+      );
+      showToast({
+        title: displayStream ? 'Recording All Participants' : 'Live Transcription Started',
+        message: displayStream
+          ? 'Capturing the mic AND the meeting audio — every participant will be transcribed. Text appears below every few seconds.'
+          : `ILMU ASR v4.2 is transcribing your mic (${langNames[asrLangEl.value] || 'BM'}). Speak naturally — text appears below every few seconds.`,
+        type: 'success',
+        timeout: 4000,
+      });
+
+      // If the server-side ASR is unavailable, add browser Web Speech as a second net.
+      if (!asrLive) startFallbackRecognition();
+    });
+
+    function stopRecording() {
+      recording = false;
+      recordBtn.classList.remove('is-recording');
+      recordLabel.textContent = 'Start Live Transcription';
+      liveIndicator.style.display = 'none';
+      stopFallbackRecognition();
+      stopRecorderOnly();
+      showAsrStatus(
+        transcribedWords > 0
+          ? `Recording stopped — ${transcribedWords} words transcribed. Edit the transcript, then run the analysis.`
+          : 'Recording stopped — no speech was transcribed. Check the mic / audio share and try again.',
+        'live'
+      );
+      showToast({
+        title: 'Recording Stopped',
+        message: 'Final audio chunk sent to ILMU ASR. Edit the transcript, then run the analysis.',
+        type: 'success',
+        timeout: 3500,
+      });
+    }
+
+    /* Upload .txt file */
+    document.getElementById('uploadBtn').addEventListener('click', () =>
+      document.getElementById('fileInput').click());
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { transcriptEl.value = reader.result; updateCounts(); };
+      reader.readAsText(file);
+    });
+
+    /* Load sample meeting */
+    document.getElementById('sampleBtn').addEventListener('click', () => {
+      transcriptEl.value = `Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah, finance check budget sekali, engineering fix login bug asap.
+Okay lagi satu, operations please book the boardroom for rehearsal hari Selasa, and make sure catering for the client visit is halal certified.
+Finance, kalau budget overshoot lagi tell me early ya, jangan last minute. Engineering tuh, login bug tu dah lama pending, client dah komplen dua kali.
+Marketing, slides tu jangan lupa include the new pricing table kan. Client tuh quite particular one.
+Last sekali, everyone update your status in the tracker by Thursday. Meeting adjourned.`;
+      updateCounts();
+      showToast({ title: 'Sample Loaded', message: 'Realistic Manglish meeting transcript loaded into the editor.', type: 'success', timeout: 3500 });
+    });
+
+    /* Analyze → Review screen */
+    document.getElementById('analyzeBtn').addEventListener('click', () => {
+      if (!transcriptEl.value.trim()) {
+        showToast({ title: 'Empty Transcript', message: 'Record, upload, or paste a transcript before running ILMU AI analysis.' });
+        return;
+      }
+      localStorage.setItem('minitai.pendingTranscript', JSON.stringify({
+        title: document.getElementById('meetingTitle').value,
+        date: document.getElementById('meetingDate').value,
+        transcript: transcriptEl.value,
+      }));
+      window.location.href = 'review.html';
+    });
+  </script>
+</body>
+</html>

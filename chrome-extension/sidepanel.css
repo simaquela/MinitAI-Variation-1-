@@ -1,0 +1,256 @@
+/* MinitAI Meeting Companion — compact Teams-style side panel styles */
+
+:root {
+  --indigo-900: #33344A;
+  --indigo-700: #4F52B2;
+  --indigo-600: #6264A7;
+  --indigo-100: #E8E9F9;
+  --indigo-050: #F3F4FB;
+
+  --red-600: #D13438;
+  --red-100: #FDE7E9;
+  --amber-500: #C19C00;
+  --amber-100: #FFF4CE;
+  --blue-600: #0078D4;
+  --blue-100: #DEECF9;
+  --green-600: #107C10;
+  --green-100: #DFF6DD;
+
+  --ink: #201F1E;
+  --ink-muted: #605E5C;
+  --canvas: #F5F5F5;
+  --surface: #FFFFFF;
+  --border: #E1E1E1;
+  --border-strong: #C8C6C4;
+  --shadow: 0 1.6px 3.6px rgba(0,0,0,.09);
+
+  --font: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--canvas);
+  width: 360px;
+}
+
+/* Header */
+.sp-header {
+  background: linear-gradient(135deg, var(--indigo-700), var(--indigo-900));
+  color: #fff;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sp-logo {
+  width: 34px; height: 34px;
+  border-radius: 8px;
+  background: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.28);
+  font-weight: 700; font-size: 15px;
+  display: flex; align-items: center; justify-content: center;
+}
+.sp-title { font-weight: 700; font-size: 14px; }
+.sp-status { font-size: 11px; color: #B9BCED; display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.sp-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.sp-dot--live { background: #6CCB5F; box-shadow: 0 0 0 0 rgba(108,203,95,.6); animation: sp-pulse 2s infinite; }
+@keyframes sp-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(108,203,95,.6); }
+  70% { box-shadow: 0 0 0 5px rgba(108,203,95,0); }
+  100% { box-shadow: 0 0 0 0 rgba(108,203,95,0); }
+}
+.sp-lang {
+  margin-left: auto;
+  font-size: 10px; font-weight: 700;
+  background: rgba(255,255,255,.15);
+  border-radius: 999px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+/* Layout */
+.sp-main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+.sp-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 12px;
+}
+.sp-card--hidden { display: none; }
+.sp-card__title { font-weight: 600; font-size: 12.5px; margin-bottom: 9px; }
+
+/* Toggle row */
+.sp-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  cursor: pointer;
+  margin-bottom: 7px;
+}
+/* All-participants variant: longer descriptive text, switch stays on its own line */
+.sp-toggle-row--voices { align-items: flex-start; gap: 10px; }
+.sp-toggle-row--voices span { line-height: 1.45; color: var(--ink-secondary); }
+.sp-switch { appearance: none; width: 36px; height: 19px; border-radius: 999px; background: var(--border-strong); position: relative; cursor: pointer; transition: background .15s; flex-shrink: 0; }
+.sp-switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.sp-switch:checked { background: var(--green-600); }
+.sp-switch:checked::after { transform: translateX(17px); }
+
+.sp-platform { font-size: 11px; color: var(--ink-muted); margin-bottom: 10px; line-height: 1.45; }
+
+/* Live caption status indicator */
+.sp-status {
+  display: flex; align-items: center; gap: 7px;
+  border-radius: 5px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.sp-status--hidden { display: none; }
+.sp-status__dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.sp-status--live { background: var(--green-100); color: var(--green-600); }
+.sp-status--live .sp-status__dot { background: var(--green-600); animation: sp-pulse 1.6s infinite; }
+.sp-status--warn { background: var(--amber-100); color: var(--amber-500); }
+.sp-status--warn .sp-status__dot { background: var(--amber-500); }
+.sp-status--off { background: var(--red-100); color: var(--red-600); }
+.sp-status--off .sp-status__dot { background: var(--red-600); }
+
+.sp-btn--cc { border-color: var(--indigo-600); color: var(--indigo-700); background: var(--indigo-050); margin-bottom: 10px; }
+.sp-btn--cc:hover { background: var(--indigo-100); }
+.sp-btn--hidden { display: none; }
+
+/* Buttons */
+.sp-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: 5px;
+  padding: 7px 12px;
+  font-size: 12.5px; font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background .12s;
+}
+.sp-btn:hover { background: var(--canvas); }
+.sp-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+.sp-actions .sp-btn { flex: 1; }
+
+.sp-btn--record .sp-record-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--red-600); flex-shrink: 0; }
+.sp-btn--record.is-recording { background: var(--red-600); border-color: var(--red-600); color: #fff; }
+.sp-btn--record.is-recording .sp-record-pulse { background: #FFD2D3; animation: sp-rec 1.1s infinite; }
+@keyframes sp-rec {
+  0% { box-shadow: 0 0 0 0 rgba(255,255,255,.7); }
+  70% { box-shadow: 0 0 0 6px rgba(255,255,255,0); }
+  100% { box-shadow: 0 0 0 0 rgba(255,255,255,0); }
+}
+
+.sp-btn--primary {
+  background: var(--indigo-600);
+  border-color: var(--indigo-600);
+  color: #fff;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+.sp-btn--primary:hover { background: var(--indigo-700); }
+.sp-btn--block { width: 100%; }
+.sp-btn:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Textarea */
+.sp-textarea {
+  width: 100%;
+  min-height: 120px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  padding: 8px 10px;
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+}
+.sp-textarea:focus { border-color: var(--indigo-600); }
+.sp-count { font-size: 10.5px; color: var(--ink-muted); text-align: right; margin-top: 4px; }
+
+/* Task rows */
+.sp-task-row {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 8px 10px;
+  margin-bottom: 7px;
+  background: var(--surface);
+}
+.sp-task-row__title {
+  font-weight: 600; font-size: 12.5px;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 3px 4px;
+  margin-bottom: 6px;
+  font-family: inherit;
+  outline: none;
+}
+.sp-task-row__title:focus { border-color: var(--indigo-600); }
+.sp-task-row__fields { display: flex; gap: 6px; }
+.sp-task-row__fields select, .sp-task-row__fields input {
+  flex: 1; min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 11.5px;
+  font-family: inherit;
+  outline: none;
+}
+.sp-task-row__fields select:focus, .sp-task-row__fields input:focus { border-color: var(--indigo-600); }
+
+.sp-pill {
+  background: var(--indigo-100);
+  color: var(--indigo-700);
+  font-size: 10.5px; font-weight: 700;
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-left: 6px;
+}
+
+.sp-error {
+  margin-top: 8px;
+  background: var(--red-100);
+  border: 1px solid var(--red-600);
+  border-left-width: 4px;
+  border-radius: 5px;
+  color: var(--red-600);
+  font-size: 11.5px;
+  padding: 8px 10px;
+  line-height: 1.5;
+}
+.sp-error--hidden { display: none; }
+
+.sp-dashboard-link {
+  display: block;
+  text-align: center;
+  font-size: 12px;
+  color: var(--indigo-600);
+  text-decoration: none;
+  font-weight: 600;
+  padding: 6px;
+}
+.sp-dashboard-link:hover { text-decoration: underline; }
+
+.sp-empty { font-size: 12px; color: var(--ink-muted); text-align: center; padding: 14px 8px; }
+
+/* ---------- mic ASR capture fields ---------- */
+.sp-field-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.sp-field-label { font-size: 11px; color: var(--ink-muted); font-weight: 600; }
+.sp-select {
+  flex: 1; max-width: 200px;
+  font-size: 11.5px; padding: 5px 8px;
+  border: 1px solid var(--indigo-100); border-radius: 6px;
+  background: #fff; color: var(--ink);
+}
+.sp-select:focus { outline: none; border-color: var(--indigo-600); }

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meeting History · MinitAI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="page" id="page">
+    <div class="page__title-row">
+      <div>
+        <h1 class="page__title">Meeting History &amp; Archive</h1>
+        <p class="page__subtitle">48 meetings processed · Full minutes, original transcripts, and task outcomes</p>
+      </div>
+    </div>
+
+    <div class="history-layout">
+      <!-- Left: searchable meeting list -->
+      <section class="card history-list">
+        <div class="history-list__search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" id="historySearch" placeholder="Search meetings…" aria-label="Search meetings" />
+        </div>
+        <div class="history-list__items" id="historyItems"></div>
+      </section>
+
+      <!-- Right: detail view -->
+      <section class="card panel" id="historyDetail"></section>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    renderShell('history');
+
+    const MEETINGS = [
+      {
+        id: 'MTG-001', title: 'Weekly Sync — Q4 Client Pitch Preparation', date: '2026-11-27', taskCount: 4,
+        minutes: {
+          agenda: 'Q4 client pitch preparation — task allocation and deadline confirmation across departments.',
+          decisions: [
+            'Marketing to finalize the client pitch slide deck by Friday.',
+            'Finance to verify the campaign budget allocation before sign-off.',
+            'Engineering to resolve the login authentication bug with immediate priority.',
+            'Operations to book the boardroom for Tuesday rehearsal and confirm halal catering.',
+          ],
+          summary: 'The team aligned on next week\'s client pitch deliverables with clear department ownership. All task statuses must be updated in the tracker by Thursday.',
+        },
+        transcript: `Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah, finance check budget sekali, engineering fix login bug asap.
+Okay lagi satu, operations please book the boardroom for rehearsal hari Selasa, and make sure catering for the client visit is halal certified.
+Last sekali, everyone update your status in the tracker by Thursday. Meeting adjourned.`,
+        tasks: [
+          { title: 'Finalize client pitch slide deck', dept: 'Marketing', type: 'ClientDeliverable', done: false },
+          { title: 'Verify pitch budget allocation', dept: 'Finance', type: 'UrgentTask', done: true },
+          { title: 'Fix login page authentication bug', dept: 'Engineering', type: 'UrgentTask', done: false },
+          { title: 'Book boardroom for Tuesday rehearsal', dept: 'Operations', type: 'RoutineTask', done: true },
+        ],
+      },
+      {
+        id: 'MTG-002', title: 'Budget Review — Q4 Marketing Envelope', date: '2026-11-20', taskCount: 3,
+        minutes: {
+          agenda: 'Review Q4 marketing spend envelope and vendor payment backlog.',
+          decisions: [
+            'Finance to clear the overdue vendor invoice batch within one week.',
+            'Marketing campaign spend capped at RM 85,000 pending client confirmation.',
+            'Operations to audit recurring software subscriptions for cancellation.',
+          ],
+          summary: 'Q4 budget remains within envelope except the vendor invoice backlog. Two overdue invoices incur late fees and were escalated for immediate settlement.',
+        },
+        transcript: `Okay finance team, kita ada dua invoice overdue ni, kena settle cepat sebab ada late fee kan.
+Marketing spend tu jangan exceed 85k ya, client belum confirm lagi the final number.
+Ops pulak, tolong audit semua software subscription kita, yang tak guna cancel je lah.`,
+        tasks: [
+          { title: 'Clear overdue vendor invoice batch', dept: 'Finance', type: 'UrgentTask', done: true },
+          { title: 'Confirm campaign spend cap with client', dept: 'Marketing', type: 'ClientDeliverable', done: true },
+          { title: 'Audit recurring software subscriptions', dept: 'Operations', type: 'RoutineTask', done: false },
+        ],
+      },
+      {
+        id: 'MTG-003', title: 'Sprint Retro — Client Portal UAT', date: '2026-11-13', taskCount: 5,
+        minutes: {
+          agenda: 'Sprint retrospective for client portal UAT round 2.',
+          decisions: [
+            'Engineering to triage and fix all P1 defects from UAT round 2 within two weeks.',
+            'QA to automate the top 5 regression scenarios.',
+            'Product to publish the updated release notes to the client portal.',
+            'Engineering to upgrade CI pipeline runners before the next release branch.',
+            'Design to refresh the portal empty-state illustrations.',
+          ],
+          summary: 'UAT round 2 surfaced 11 defects (3 P1). The team committed to closing all P1s before the client demo, with regression automation reducing future UAT cycles.',
+        },
+        transcript: `Guys, client UAT round 2 ada 11 bugs, tiga tuh P1 kena fix cepat before demo.
+QA, tolong automate the top 5 regression scenarios, manual testing tuh lambat gila.
+Ops, release notes upload to portal sekali. CI runners tuh upgrade before next release branch ya.`,
+        tasks: [
+          { title: 'Fix P1 defects from UAT round 2', dept: 'Engineering', type: 'UrgentTask', done: false },
+          { title: 'Automate top 5 regression scenarios', dept: 'Engineering', type: 'RoutineTask', done: false },
+          { title: 'Publish updated release notes', dept: 'Operations', type: 'RoutineTask', done: true },
+          { title: 'Upgrade CI pipeline runners', dept: 'Engineering', type: 'RoutineTask', done: true },
+          { title: 'Refresh portal empty-state illustrations', dept: 'Marketing', type: 'RoutineTask', done: false },
+        ],
+      },
+      {
+        id: 'MTG-004', title: 'Raya Campaign Kickoff (Client ABC Sdn Bhd)', date: '2026-11-06', taskCount: 4,
+        minutes: {
+          agenda: 'Kickoff for the Client ABC Raya campaign deliverables.',
+          decisions: [
+            'Marketing to produce three social media mockup sets for sign-off by Wednesday.',
+            'Finance to issue the campaign advance payment milestone invoice.',
+            'Operations to book photography studio for the Raya shoot week.',
+            'Marketing to prepare the competitor teardown one-pager.',
+          ],
+          summary: 'Campaign timeline locked: mockups by Wednesday, shoot week in December, and first milestone invoicing aligned with the advance payment schedule.',
+        },
+        transcript: `Client ABC Raya campaign ni, marketing kena prepare tiga set mockup by Wednesday for sign-off.
+Finance, issue the advance invoice sekali, jangan tunggu last minute.
+Ops pulak book studio for the Raya shoot week in December ya.`,
+        tasks: [
+          { title: 'Produce 3 social media mockup sets', dept: 'Marketing', type: 'ClientDeliverable', done: false },
+          { title: 'Issue advance payment milestone invoice', dept: 'Finance', type: 'ClientDeliverable', done: true },
+          { title: 'Book photography studio for Raya shoot', dept: 'Operations', type: 'RoutineTask', done: true },
+          { title: 'Prepare competitor teardown one-pager', dept: 'Marketing', type: 'ClientDeliverable', done: false },
+        ],
+      },
+    ];
+
+    let selectedId = MEETINGS[0].id;
+
+    const typeBadgeClass = { UrgentTask: 'badge--urgent', ClientDeliverable: 'badge--client', RoutineTask: 'badge--routine' };
+
+    function renderList(filter = '') {
+      const q = filter.toLowerCase();
+      const items = MEETINGS.filter(m =>
+        m.id.toLowerCase().includes(q) || m.title.toLowerCase().includes(q) || m.date.includes(q));
+
+      document.getElementById('historyItems').innerHTML = items.map(m => `
+        <div class="history-item ${m.id === selectedId ? 'is-selected' : ''}" onclick="selectMeeting('${m.id}')">
+          <span class="history-item__id">${m.id}</span>
+          <div>
+            <div class="history-item__title">${m.title}</div>
+            <div class="history-item__meta">${m.date} · ${m.taskCount} tasks generated</div>
+          </div>
+        </div>`).join('') || `
+        <div class="empty-state">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <div>No meetings match "${filter}"</div>
+        </div>`;
+    }
+
+    function renderDetail() {
+      const m = MEETINGS.find(x => x.id === selectedId);
+      if (!m) return;
+      document.getElementById('historyDetail').innerHTML = `
+        <div class="page__title-row" style="margin-bottom: 12px;">
+          <div>
+            <div class="chip-row" style="margin-bottom: 6px;">
+              <span class="history-item__id">${m.id}</span>
+              <span class="deadline-tag">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+                ${m.date}
+              </span>
+            </div>
+            <h2 style="font-size: 18px; font-weight: 600;">${m.title}</h2>
+          </div>
+        </div>
+
+        <div class="section-label">Formal Minutes</div>
+        <div style="line-height: 1.65;">
+          <p><strong>Agenda.</strong> ${m.minutes.agenda}</p>
+          <p style="margin-top: 8px;"><strong>Key Decisions.</strong></p>
+          <ul style="margin: 4px 0 8px 20px;">
+            ${m.minutes.decisions.map(d => `<li style="margin-bottom: 3px;">${d}</li>`).join('')}
+          </ul>
+          <p><strong>Summary.</strong> ${m.minutes.summary}</p>
+        </div>
+
+        <div class="accordion" id="transcriptAccordion">
+          <div class="accordion__summary" onclick="document.getElementById('transcriptAccordion').classList.toggle('is-open')">
+            View Original Manglish Transcript
+            <svg class="accordion__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+          <div class="accordion__body"><p>${m.transcript}</p></div>
+        </div>
+
+        <div class="history-tasks">
+          <div class="history-tasks__header">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+            Tasks Created from This Meeting (${m.tasks.length})
+          </div>
+          ${m.tasks.map(t => `
+            <div class="history-task-row">
+              <span class="badge ${typeBadgeClass[t.type]}">${t.type}</span>
+              <span class="history-task-row__title">${t.title}</span>
+              <span class="history-task-row__dept">${t.dept}</span>
+              <span class="badge ${t.done ? 'badge--completed' : 'badge--routine'}">${t.done ? 'Completed' : 'In Progress'}</span>
+            </div>`).join('')}
+        </div>`;
+    }
+
+    function selectMeeting(id) {
+      selectedId = id;
+      renderList(document.getElementById('historySearch').value);
+      renderDetail();
+    }
+
+    document.getElementById('historySearch').addEventListener('input', (e) => renderList(e.target.value));
+
+    renderList();
+    renderDetail();
+  </script>
+</body>
+</html>
