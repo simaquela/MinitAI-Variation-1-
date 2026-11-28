@@ -37,7 +37,7 @@ java -cp out minitai.server.AppServer
 - Java on this machine: JDK 27 at `C:\Program Files\Java\jdk-27\bin\java.exe` (compiles fine).
 - The server prints `MinitAI server running at http://localhost:8090` and `ILMU AI mode: LIVE (key loaded)` / model on startup.
 - **Server port changed from 8080 to 8090** (user request, 2026-11-28). Everything — Java server bind, review.html/index.html fetch calls, extension sidepanel.js/manifest.json host permission, both READMEs — now uses 8090. **After this change the extension MUST be reloaded in chrome://extensions** (host_permissions changed) and the server rebuilt/restarted. Historical 8080 mentions below refer to the old port. Background shell tasks for the server can report "failed" wrappers while the java process survives — always check actual port health with `curl http://localhost:8090/` and `netstat -ano | findstr :8090` before restarting, or you'll hit `java.net.BindException: Address already in use`.
-- `.env` in `minitai/` holds `ILMU_API_KEY` (sk-acbfd…, do not commit), `ILMU_API_URL` (https://api.ilmu.ai/v1/chat/completions), `ILMU_MODEL=ilmu-v3.1`. Read from env vars or `.env`; never hardcoded in `.java`.
+- `.env` in `minitai/` holds `ILMU_API_KEY` (redacted — do not commit), `ILMU_API_URL` (https://api.ilmu.ai/v1/chat/completions), `ILMU_MODEL=ilmu-v3.1`. Read from env vars or `.env`; never hardcoded in `.java`.
 
 ## 4. Mandatory FOP Rubric Constraints (from user, strictly enforced)
 
