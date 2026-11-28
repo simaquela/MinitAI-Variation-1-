@@ -72,8 +72,9 @@ let asrFailures = 0; // consecutive rejected chunks → switch to Web Speech
 function showMicStatus(text, kind) {
   if (!els.micStatus) return;
   els.micStatus.classList.remove('sp-status--hidden');
-  els.micStatus.classList.remove('sp-status--live', 'sp-status--warn', 'sp-status--off');
+  els.micStatus.classList.remove('sp-status--live', 'sp-status--transcribing', 'sp-status--warn', 'sp-status--off');
   if (kind === 'live') els.micStatus.classList.add('sp-status--live');
+  else if (kind === 'transcribing') els.micStatus.classList.add('sp-status--transcribing');
   else if (kind === 'off') els.micStatus.classList.add('sp-status--off');
   else els.micStatus.classList.add('sp-status--warn');
   els.micStatusText.textContent = text;
@@ -136,6 +137,9 @@ function encodeWav(samples, sampleRate) {
 }
 
 async function transcribeChunkWithIlmu(blob, seq) {
+  if (recording) {
+    showMicStatus(`◌ Transcribing chunk ${seq} — listening continues…`, 'transcribing');
+  }
   const attempt = async () => {
     const lang = els.asrLang ? els.asrLang.value : 'ms';
     // "manglish" tells the server to omit the language hint so ILMU ASR
@@ -163,14 +167,20 @@ async function transcribeChunkWithIlmu(blob, seq) {
       asrFailures = 0;
       transcribedWords += text.split(/\s+/).length;
       appendTranscript(text);
-      showMicStatus(`● Recording — ${sourceLabel()} · ILMU ASR: ${transcribedWords} words transcribed`, 'live');
-    } else {
+      // Guard on `recording`: a chunk can resolve after the user pressed
+      // Stop, and it must not overwrite the "Recording stopped" summary.
+      if (recording) {
+        showMicStatus(`● Recording — ${sourceLabel()} · ILMU ASR: ${transcribedWords} words transcribed`, 'live');
+      } else {
+        showMicStatus(`Recording stopped — ${transcribedWords} words transcribed. Edit the transcript, then Analyze.`, 'warn');
+      }
+    } else if (recording) {
       showMicStatus(`● Recording — ${sourceLabel()} · waiting for speech…`, 'live');
     }
     return true;
   } catch (err) {
     asrFailures++;
-    showMicStatus(`ILMU ASR chunk ${seq} failed: ${err.message}`, 'warn');
+    showMicStatus(`Chunk ${seq} failed — ${err.message}`, 'off');
     return false;
   }
 }
