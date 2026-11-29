@@ -155,7 +155,7 @@
         }
       } catch (err) {
         minutesEditor.innerHTML = '<p><strong>Analysis unavailable.</strong> The ILMU AI server did not respond. Check that the Java server is running on localhost:8090, then use "Back to Edit" and retry.</p>';
-        rowsEl.innerHTML = `<div class="empty-state">${err.message || 'Request failed'}</div>';
+        rowsEl.innerHTML = `<div class="empty-state">${err.message || 'Request failed'}</div>`;
         showToast({ title: 'Analysis Failed', message: err.message || 'Could not reach the analyzer on localhost:8090.' });
       }
       renderRows();

@@ -27,8 +27,8 @@
         </div>
         <div>
           <div class="kpi__label">Meetings Processed</div>
-          <div class="kpi__value">48</div>
-          <div class="kpi__hint">12 this month · 96% AI accuracy</div>
+          <div class="kpi__value" id="kpiMeetings">…</div>
+          <div class="kpi__hint" id="kpiMeetingsHint">Committed meetings persisted in meetings.txt</div>
         </div>
       </div>
       <div class="kpi">
@@ -37,18 +37,18 @@
         </div>
         <div>
           <div class="kpi__label">Active Tasks</div>
-          <div class="kpi__value">14</div>
-          <div class="kpi__hint">4 completed this week</div>
+          <div class="kpi__value" id="kpiActive">…</div>
+          <div class="kpi__hint" id="kpiActiveHint">Live from the Java backend</div>
         </div>
       </div>
       <div class="kpi">
         <div class="kpi__icon kpi__icon--red">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" cy="17" r="0.4" fill="currentColor"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" y2="17" r="0.4" fill="currentColor"/></svg>
         </div>
         <div>
           <div class="kpi__label">High-Priority Alerts</div>
-          <div class="kpi__value">3</div>
-          <div class="kpi__hint">2 escalations due &lt; 48h</div>
+          <div class="kpi__value" id="kpiAlerts">…</div>
+          <div class="kpi__hint">Urgent tasks pending · deadlines ≤ 2 days</div>
         </div>
       </div>
       <div class="kpi">
@@ -57,8 +57,8 @@
         </div>
         <div>
           <div class="kpi__label">Department Capacity</div>
-          <div class="kpi__value" id="kpiCapacity">3 / 4</div>
-          <div class="kpi__hint" id="kpiCapacityHint">Marketing full — 1 dept at limit</div>
+          <div class="kpi__value" id="kpiCapacity">…</div>
+          <div class="kpi__hint" id="kpiCapacityHint">Max 5 active tasks per department</div>
         </div>
       </div>
     </section>
@@ -69,82 +69,81 @@
 
   <script src="app.js"></script>
   <script>
-    /* ---------- Task model ---------- */
-    const DEPARTMENTS = [
-      { id: 'marketing', name: 'Marketing', max: 5 },
-      { id: 'finance', name: 'Finance', max: 5 },
-      { id: 'engineering', name: 'Engineering', max: 5 },
-      { id: 'operations', name: 'Operations', max: 5 },
-    ];
+    const API = 'http://localhost:8090';
+    const CAP = 5;
 
-    const TYPE_BADGES = {
-      UrgentTask: 'badge--urgent',
-      ClientDeliverable: 'badge--client',
-      RoutineTask: 'badge--routine',
-    };
+    // Map backend taskType (URGENT|CLIENT|ROUTINE) to the card badge classes.
+    const TYPE_BADGES = { URGENT: 'badge--urgent', CLIENT: 'badge--client', ROUTINE: 'badge--routine' };
+    const TYPE_LABELS = { URGENT: 'UrgentTask', CLIENT: 'ClientDeliverable', ROUTINE: 'RoutineTask' };
 
-    let tasks = [
-      { id: 1, dept: 'marketing', type: 'UrgentTask', title: 'Finalize client pitch deck slides', desc: 'Q4 YTL property launch deck — 12 slides with new renders and pricing tables.', priority: 95, daysLeft: 2, done: false },
-      { id: 2, dept: 'marketing', type: 'ClientDeliverable', title: 'Social media campaign mockups', desc: '3 mockup sets for Raya campaign sign-off with the client by Wednesday.', priority: 72, daysLeft: 5, done: false },
-      { id: 3, dept: 'marketing', type: 'RoutineTask', title: 'Refresh brand asset library', desc: 'Update shared drive with latest logo variants and Canva templates.', priority: 30, daysLeft: 14, done: true },
-      { id: 4, dept: 'marketing', type: 'RoutineTask', title: 'Weekly newsletter draft', desc: 'Draft internal newsletter section for stakeholder digest.', priority: 45, daysLeft: 9, done: false },
-      { id: 5, dept: 'marketing', type: 'ClientDeliverable', title: 'Competitor teardown one-pager', desc: 'Summarize competitor launches from last month for client review.', priority: 68, daysLeft: 4, done: false },
-      { id: 6, dept: 'finance', type: 'RoutineTask', title: 'Review pitch budget allocation', desc: 'Check campaign spend against the Q4 marketing envelope before sign-off.', priority: 88, daysLeft: 3, done: false },
-      { id: 7, dept: 'finance', type: 'UrgentTask', title: 'Approve vendor invoice batch', desc: '37 pending invoices for October — two are overdue with late fees.', priority: 91, daysLeft: 1, done: false },
-      { id: 8, dept: 'finance', type: 'RoutineTask', title: 'Quarterly GST reconciliation', desc: 'Reconcile GST filings with ledger entries for Q3.', priority: 55, daysLeft: 12, done: false },
-      { id: 9, dept: 'engineering', type: 'UrgentTask', title: 'Fix login page authentication bug', desc: 'Users on Safari intermittently bounced back to login — session cookie bug.', priority: 97, daysLeft: 1, done: false },
-      { id: 10, dept: 'engineering', type: 'RoutineTask', title: 'Upgrade CI pipeline runners', desc: 'Move build runners to the new machine image and re-baseline timings.', priority: 41, daysLeft: 10, done: false },
-      { id: 11, dept: 'engineering', type: 'ClientDeliverable', title: 'Client portal UAT bug list', desc: 'Triage and fix P1 defects reported during client UAT round 2.', priority: 74, daysLeft: 6, done: false },
-      { id: 12, dept: 'operations', type: 'RoutineTask', title: 'Book meeting rooms for pitch rehearsal', desc: 'Reserve the 12th-floor boardroom and AV kit for two rehearsal slots.', priority: 52, daysLeft: 4, done: false },
-      { id: 13, dept: 'operations', type: 'RoutineTask', title: 'Order catering for client visit', desc: 'Halal buffet for 20 pax, confirm dietary notes with client EA.', priority: 38, daysLeft: 7, done: false },
-      { id: 14, dept: 'operations', type: 'RoutineTask', title: 'Update visitor security register', desc: 'Pre-register client attendees at lobby desk for next-week pitch.', priority: 26, daysLeft: 8, done: true },
-    ];
+    let departments = []; // [{name, capacity, taskCount, tasks:[...]}] straight from /api/dashboard
 
-    /* ---------- Rendering ---------- */
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    async function loadDashboard() {
+      let board;
+      try {
+        const res = await fetch(`${API}/api/dashboard`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        departments = data.departments || [];
+        renderBoard();
+        renderKpis(data);
+        return;
+      } catch (err) {
+        const board = document.getElementById('board');
+        board.innerHTML = `<div class="empty-state">Cannot reach the MinitAI Java backend on localhost:8090 (${esc(err.message)}). Start it with: java -cp out minitai.server.AppServer (from the minitai folder), then reload.</div>`;
+        showToast({ title: 'Backend Unreachable', message: 'The dashboard shows live data from the Java server. Start the server and reload this page.' });
+        return;
+      }
+    }
+
     function deadlineTag(task) {
-      if (task.daysLeft === null) return '';
-      const critical = task.daysLeft <= 2;
+      const days = task.deadlineDays;
+      if (days == null) return '';
+      const critical = days <= 2 && task.status !== 'COMPLETED';
       return `
         <span class="deadline-tag ${critical ? 'deadline-tag--critical' : ''}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-          Escalation: Due in ${task.daysLeft} day${task.daysLeft === 1 ? '' : 's'}
+          ${task.deadlineWarning || `Escalation: Due in ${days} day${days === 1 ? '' : 's'}`}
         </span>`;
     }
 
     function renderBoard() {
       const board = document.getElementById('board');
-      board.innerHTML = DEPARTMENTS.map(dep => {
-        const deptTasks = tasks.filter(t => t.dept === dep.id);
-        const active = deptTasks.filter(t => !t.done).length;
-        const isFull = active >= dep.max;
-        const pct = Math.min(100, Math.round((active / dep.max) * 100));
+      board.innerHTML = departments.map(dep => {
+        const active = dep.tasks.filter(t => t.status !== 'COMPLETED').length;
+        const isFull = active >= dep.capacity;
+        const pct = Math.min(100, Math.round((active / dep.capacity) * 100));
 
-        const cards = deptTasks.map(t => `
-          <article class="task-card ${t.done ? 'is-done' : ''}" data-id="${t.id}">
+        const cards = dep.tasks.map(t => `
+          <article class="task-card ${t.status === 'COMPLETED' ? 'is-done' : ''}" data-id="${esc(t.taskId)}">
             <div class="task-card__badges">
-              <span class="badge ${TYPE_BADGES[t.type]}">${t.type}</span>
-              <span class="badge badge--completed" style="${t.done ? '' : 'display:none'}">Completed</span>
+              <span class="badge ${TYPE_BADGES[t.taskType] || 'badge--routine'}">${TYPE_LABELS[t.taskType] || t.taskType}</span>
+              <span class="badge badge--completed" style="${t.status === 'COMPLETED' ? '' : 'display:none'}">Completed</span>
             </div>
-            <h4 class="task-card__title">${t.title}</h4>
-            <p class="task-card__desc">${t.desc}</p>
+            <h4 class="task-card__title">${esc(t.title)}</h4>
+            <p class="task-card__desc">${esc(t.description)}</p>
             <div class="task-card__meta">
-              <span class="priority-badge ${t.priority >= 85 ? 'priority-badge--high' : t.priority >= 60 ? 'priority-badge--med' : ''}">Priority: ${t.priority}</span>
+              <span class="priority-badge ${t.priorityScore >= 85 ? 'priority-badge--high' : t.priorityScore >= 60 ? 'priority-badge--med' : ''}">Priority: ${t.priorityScore}</span>
               ${deadlineTag(t)}
             </div>
             <div class="task-card__actions">
               <button class="icon-btn icon-btn--complete" title="Toggle Complete" aria-label="Toggle Complete"
-                onclick="toggleTask(${t.id})">${ICONS.check}</button>
+                onclick="toggleTask('${esc(t.taskId)}')">${ICONS.check}</button>
               <button class="icon-btn icon-btn--delete" title="Delete Task" aria-label="Delete Task"
-                onclick="deleteTask(${t.id})">${ICONS.trash}</button>
+                onclick="deleteTask('${esc(t.taskId)}')">${ICONS.trash}</button>
             </div>
           </article>`).join('');
 
         return `
-          <section class="dep-col" aria-label="${dep.name} column">
+          <section class="dep-col" aria-label="${esc(dep.name)} column">
             <header class="dep-col__header">
               <div class="dep-col__name-row">
-                <span class="dep-col__name">${dep.name}</span>
-                <span class="capacity-pill ${isFull ? 'is-full' : ''}">${active} / ${dep.max} Tasks</span>
+                <span class="dep-col__name">${esc(dep.name)}</span>
+                <span class="capacity-pill ${isFull ? 'is-full' : ''}">${active} / ${dep.capacity} Tasks</span>
               </div>
               <div class="capacity-bar"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
             </header>
@@ -153,57 +152,63 @@
       }).join('');
     }
 
-    function renderKpis() {
-      const fullDepts = DEPARTMENTS.filter(d =>
-        tasks.filter(t => t.dept === d.id && !t.done).length >= d.max).length;
-      document.getElementById('kpiCapacity').textContent = `${DEPARTMENTS.length - fullDepts} / ${DEPARTMENTS.length}`;
+    function renderKpis(data) {
+      const all = departments.flatMap(d => d.tasks);
+      const active = all.filter(t => t.status !== 'COMPLETED');
+      document.getElementById('kpiMeetings').textContent = (data.meetings || []).length;
+      document.getElementById('kpiActive').textContent = active.length;
+      document.getElementById('kpiActiveHint').textContent =
+        `${all.length - active.length} completed · live from the Java backend`;
+      document.getElementById('kpiAlerts').textContent =
+        active.filter(t => t.taskType === 'URGENT' || (t.deadlineDays != null && t.deadlineDays <= 2)).length;
+
+      const fullDepts = departments.filter(d => d.tasks.filter(t => t.status !== 'COMPLETED').length >= d.capacity).length;
+      document.getElementById('kpiCapacity').textContent = `${departments.length - fullDepts} / ${departments.length}`;
       document.getElementById('kpiCapacityHint').textContent =
         fullDepts > 0 ? `${fullDepts} department${fullDepts === 1 ? '' : 's'} at capacity limit` : 'All departments have capacity';
     }
 
-    /* ---------- Actions ---------- */
-    function toggleTask(id) {
-      const t = tasks.find(x => x.id === id);
-      if (!t) return;
-      if (!t.done) {
-        const activeCount = tasks.filter(x => x.dept === t.dept && !x.done).length;
-        const cap = DEPARTMENTS.find(d => d.id === t.dept).max;
-        if (activeCount >= cap) {
-          // Backend would reject re-opening beyond capacity; completing is always allowed.
-          showToast({ ...CAPACITY_DEMO_EXCEPTION });
+    async function toggleTask(taskId) {
+      try {
+        const res = await fetch(`${API}/api/tasks/toggle`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast({ title: 'Toggle Rejected', message: err.message || `HTTP ${res.status}` });
           return;
         }
-        t.done = false;
+        await loadDashboard();
+      } catch (err) {
+        showToast({ title: 'Backend Unreachable', message: 'Could not toggle the task — is the Java server running?' });
       }
-      t.done = !t.done;
-      renderBoard();
-      renderKpis();
     }
 
-    function deleteTask(id) {
-      tasks = tasks.filter(t => t.id !== id);
-      renderBoard();
-      renderKpis();
-      showToast({ title: 'Task Deleted', message: 'Task removed from the department board.', type: 'success', timeout: 4000 });
+    async function deleteTask(taskId) {
+      try {
+        const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast({ title: 'Delete Rejected', message: err.message || `HTTP ${res.status}` });
+          return;
+        }
+        showToast({ title: 'Task Deleted', message: 'Task removed from the department board (tasks.txt updated).', type: 'success', timeout: 4000 });
+        await loadDashboard();
+      } catch (err) {
+        showToast({ title: 'Backend Unreachable', message: 'Could not delete the task — is the Java server running?' });
+      }
     }
 
     /* ---------- Boot ---------- */
     renderShell('dashboard');
-    renderBoard();
-    renderKpis();
+    loadDashboard();
 
-    // Demonstrate the backend exception handling toast once on load.
-    setTimeout(() => showToast({ ...CAPACITY_DEMO_EXCEPTION }), 1200);
-
-    // Keep committed tasks arriving from the Review screen in sync.
-    window.addEventListener('storage', (e) => {
-      if (e.key === 'minitai.committedTasks') {
-        const committed = JSON.parse(e.newValue || '[]');
-        tasks = [...tasks, ...committed.map((t, i) => ({ ...t, id: 1000 + Date.now() + i }))];
-        renderBoard();
-        renderKpis();
-        showToast({ title: 'Tasks Committed', message: `${committed.length} approved task(s) added to the department board.`, type: 'success' });
-      }
+    // New tasks committed from the Review screen or the Chrome extension land in
+    // tasks.txt — reload from the backend when the tab regains focus.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) loadDashboard();
     });
   </script>
 </body>

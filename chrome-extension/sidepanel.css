@@ -256,3 +256,16 @@ body {
   background: #fff; color: var(--ink);
 }
 .sp-select:focus { outline: none; border-color: var(--indigo-600); }
+
+/* Clear-session button + inline toast */
+.sp-btn--ghost { border-style: dashed; color: #626262; font-weight: 500; margin-top: 2px; }
+.sp-btn--ghost:hover { background: var(--red-050, #FDF3F4); border-color: #D13438; color: #D13438; }
+
+.sp-toast {
+  position: fixed; left: 12px; right: 12px; bottom: 12px;
+  background: #1F1F5C; color: #fff;
+  border-radius: 6px; padding: 10px 14px;
+  font-size: 12px; font-weight: 500; line-height: 1.45;
+  box-shadow: 0 8px 20px rgba(31,31,92,.35);
+  z-index: 50;
+}

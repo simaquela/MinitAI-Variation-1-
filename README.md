@@ -2,6 +2,12 @@
 
 Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU AI.
 
+> **Bug-fix round (2026-11-29).** Three user-reported bugs were fixed:
+> 1. **Analyzer did nothing on localhost** — a JS SyntaxError in `review.html` (a template literal opened with a backtick but closed with a quote) killed the whole review-page script, so analysis never rendered. Fixed; the flow was verified live end-to-end (ILMU LIVE analysis → 3 tasks → commit → dashboard).
+> 2. **Commit "did not work"** — same script error left the commit button unwired, *and* the dashboard rendered 14 hardcoded demo tasks instead of calling `GET /api/dashboard`. The dashboard now loads all tasks/meetings live from the Java backend, and toggle/delete call `POST /api/tasks/toggle` / `DELETE /api/tasks` (persisted to tasks.txt). It also auto-refreshes when the tab regains focus, so extension/Review commits appear.
+> 3. **Extension data lost on tab switch** — the side panel kept its transcript only in a DOM textarea that died with the panel. Panel state (transcript, word count, analyzed tasks) is now mirrored to `chrome.storage.local` and restored on every panel open. A new **"Send Transcript to Web App"** link (plus `handoff.js` content script on `localhost:8090`) transfers the captured transcript into the website's transcribe screen. **Reload the extension in chrome://extensions after pulling these changes** (manifest gained the `storage` permission and a content script).
+
+
 MinitAI is a Microsoft Teams-inspired enterprise productivity suite for Malaysian businesses. It captures meetings in `ms-MY / Manglish`, formalizes the transcript into structured meeting minutes, and segregates the extracted action items into four department task boards (Marketing, Finance, Engineering, Operations) — all reviewed by a human before committing to the Java backend.
 
 ## Quick Start

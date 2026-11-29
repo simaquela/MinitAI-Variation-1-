@@ -538,6 +538,28 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
       }));
       window.location.href = 'review.html';
     });
+
+    /* Receive the transcript captured in the Chrome extension side panel.
+     * The extension's handoff.js content script posts it here because the
+     * panel (chrome-extension:// origin) cannot touch this page's storage. */
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (event.source !== window || msg?.source !== 'minitai-extension' || msg?.type !== 'TRANSCRIPT_HANDOFF') return;
+      if (msg.transcript && msg.transcript.trim()) {
+        if (transcriptEl.value.trim()) {
+          transcriptEl.value = transcriptEl.value.trimEnd() + ' ' + msg.transcript.trim();
+        } else {
+          transcriptEl.value = msg.transcript.trim();
+        }
+        updateCounts();
+        showToast({
+          title: 'Transcript Received from Extension',
+          message: 'The meeting captured in the Chrome side panel was transferred into the transcript box. Review it, then run the ILMU AI analysis.',
+          type: 'success',
+          timeout: 6000,
+        });
+      }
+    });
   </script>
 </body>
 </html>

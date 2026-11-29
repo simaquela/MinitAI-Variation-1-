@@ -35,6 +35,45 @@ let recording = false;
 let displayStream = null; // meeting tab audio (all participants) when shared
 let transcribedWords = 0;
 
+/* ---------- Session persistence (data survives tab switches & panel closes) ----------
+ * A side panel document is destroyed whenever the user switches tabs in a way
+ * that closes it (or closes it manually) — every transcript written so far was
+ * lost. All panel state is therefore mirrored into chrome.storage.local and
+ * restored on every panel open. The transcript is keyed by capture session:
+ * a recording started fresh resets it, while reopening the panel mid-meeting
+ * keeps appending to the same running transcript. */
+const STORE_KEY = 'minitai.session';
+const session = {
+  transcript: '',
+  taskRows: [],       // last analyzed task rows {title, department, type, deadlineDays}
+  words: 0,           // running word count for status lines
+  startedAt: null,    // capture start timestamp (null = no active capture)
+};
+
+function saveSession() {
+  session.transcript = els.transcript.value;
+  session.words = transcribedWords;
+  chrome.storage.local.set({ [STORE_KEY]: session }).catch(() => {});
+}
+
+function restoreSession() {
+  return chrome.storage.local.get(STORE_KEY).then((store) => {
+    const saved = store[STORE_KEY];
+    if (!saved) return;
+    session.taskRows = saved.taskRows || [];
+    if (saved.transcript) {
+      els.transcript.value = saved.transcript;
+      updateCount();
+    }
+    if (saved.words) transcribedWords = saved.words;
+    if (saved.taskRows && saved.taskRows.length) {
+      tasks = saved.taskRows;
+      renderTasks();
+    }
+  }).catch(() => {});
+}
+restoreSession();
+
 function sourceLabel() {
   return displayStream ? 'mic + meeting audio (all participants)' : 'mic only';
 }
@@ -42,6 +81,7 @@ function sourceLabel() {
 /* ---------- Transcript bookkeeping ---------- */
 function updateCount() {
   els.charCount.textContent = els.transcript.value.length;
+  saveSession();
 }
 function appendTranscript(text) {
   if (!text) return;
@@ -272,6 +312,7 @@ async function startIlmuWavCapture() {
   pcmBuffer = [];
   chunkSeq = 0;
   transcribedWords = 0;
+  session.startedAt = Date.now();
   let chunkSamples = 0;
   let soundSamples = 0;
   let firstChunk = true;
@@ -508,11 +549,16 @@ els.analyzeBtn.addEventListener('click', async () => {
     // ILMU LIVE response: { aiSource, formalMinutes, tasks: [...] }
     const rawTasks = data.tasks || data.recommendedTasks || [];
     tasks = rawTasks.map(normalizeTask);
+    els.analyzeBtn.textContent = data.aiSource === 'ILMU_LIVE'
+      ? '✦ Analyze with ILMU AI (LIVE)'
+      : '✦ Analyze with ILMU AI (offline)';
   } catch {
     // Offline fallback — mirrors the web app's heuristic extraction.
     tasks = extractTasksLocally(transcript);
   }
 
+  session.taskRows = tasks;
+  saveSession();
   renderTasks();
   els.analyzeBtn.disabled = false;
   els.analyzeBtn.innerHTML = '✦ Analyze with ILMU AI';
@@ -592,7 +638,7 @@ els.commitBtn.addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         source: 'chrome-side-panel',
-        title: `Side Panel Capture ${new Date().toLocaleDateString('en-CA')}`,
+        title: `Side Panel Capture ${new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}`,
         date: new Date().toISOString().slice(0, 10),
         transcript: els.transcript.value,
         formalMinutes: 'Committed via MinitAI Chrome side panel.',
@@ -605,6 +651,7 @@ els.commitBtn.addEventListener('click', async () => {
     }
     els.commitBtn.textContent = '✓ Committed to Dashboard';
     els.commitError.classList.add('sp-error--hidden');
+    showToastPanel('Committed to the dashboard — open localhost:8090 to see the tasks on the board.');
   } catch (err) {
     let message = `Commit failed — is the MinitAI Java server running on localhost:8090? (${err.message})`;
     if (err.message.includes('DepartmentCapacityExceededException')) {
@@ -615,4 +662,50 @@ els.commitBtn.addEventListener('click', async () => {
     els.commitError.textContent = message;
     els.commitError.classList.remove('sp-error--hidden');
   }
+});
+
+/* ---------- Small inline toast for the panel ---------- */
+function showToastPanel(message) {
+  const existing = document.querySelector('.sp-toast');
+  if (existing) existing.remove();
+  const toast = document.createElement('div');
+  toast.className = 'sp-toast';
+  toast.textContent = message;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 5000);
+}
+
+/* ---------- Clear transcript (starts a fresh capture session) ---------- */
+const clearBtn = document.createElement('button');
+clearBtn.className = 'sp-btn sp-btn--ghost sp-btn--block';
+clearBtn.textContent = '🗑 Clear Transcript (start new session)';
+clearBtn.addEventListener('click', () => {
+  if (!els.transcript.value) return;
+  if (!window.confirm('Clear the captured transcript and start a new session?')) return;
+  els.transcript.value = '';
+  updateCount();
+  tasks = [];
+  session.taskRows = [];
+  transcribedWords = 0;
+  saveSession();
+  els.resultsCard.classList.add('sp-card--hidden');
+  showMicStatus('New session — press Record Mic to start transcribing.', 'live');
+});
+
+const sendLink = document.querySelector('a[href*="fromExtension=1"]');
+if (sendLink) sendLink.parentElement.insertBefore(clearBtn, sendLink);
+
+/* ---------- Send to Web App ----------
+ * The link navigates to /transcribe.html?fromExtension=1 which pulls this
+ * transcript from chrome.storage.local (the panel and the localhost page run
+ * different origins, so localStorage can't be shared). */
+sendLink?.addEventListener('click', () => {
+  // Persist the latest transcript text right before the handoff, then place a
+  // copy in the key the web app polls for.
+  session.transcript = els.transcript.value;
+  session.taskRows = tasks;
+  chrome.storage.local.set({
+    [STORE_KEY]: session,
+    'minitai.extensionHandoff': { transcript: els.transcript.value, at: Date.now() },
+  }).catch(() => {});
 });
