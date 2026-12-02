@@ -1,4 +1,4 @@
-Marketing
-Finance
-Engineering
-Operations
+Marketing|Marketing
+Finance|Finance
+Engineering|Engineering
+Operations|Operations

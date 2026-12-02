@@ -1,8 +1,191 @@
 /* MinitAI Meeting Companion — side panel logic */
 
 const API_BASE = 'http://localhost:8090';
-const DEPTS = ['Marketing', 'Finance', 'Engineering', 'Operations'];
+// Live department display names — refreshed from the Java backend so
+// user-renamed departments appear in the panel's task dropdowns too.
+// Falls back to the canonical four when the server is unreachable.
+const DEPTS = {
+  list: ['Marketing', 'Finance', 'Engineering', 'Operations'],
+  refresh() {
+    fetch(`${API_BASE}/api/departments`)
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (data && Array.isArray(data.departments) && data.departments.length) {
+          this.list = data.departments.map(d => d.name || d.routingKey);
+        }
+      })
+      .catch(() => { /* keep cached/defaults */ });
+  },
+  includes(name) { return this.list.includes(name); },
+};
+DEPTS.refresh();
 const TYPES = ['UrgentTask', 'RoutineTask', 'ClientDeliverable'];
+// Panel row value → backend taskType enum.
+const TYPE_TO_API = { UrgentTask: 'URGENT', ClientDeliverable: 'CLIENT', RoutineTask: 'ROUTINE' };
+
+/* ============================================================
+   UI language switch (English ⇄ Bahasa Malaysia)
+   ============================================================ */
+const SP_I18N = {
+  en: {
+    'cap.title': 'Live Transcription',
+    'cap.record': 'Record Mic → ILMU ASR',
+    'cap.stop': 'Stop Mic Capture',
+    'cap.lang': 'Language',
+    'cap.participants': 'Participants',
+    'cap.participantsPh': 'e.g. Ahmad Fariz, Nurul Aina',
+    'cap.allVoices': 'All participants — also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)',
+    'cap.sync': 'Optional: Sync Live Captions (Meet / Teams / Zoom)',
+    'cap.syncing': 'Syncing captions already shown in the meeting tab…',
+    'cap.hint': 'Mic recording works anywhere — no captions needed. Caption sync is optional and only reads captions already shown in the meeting tab.',
+    'cap.chars': 'characters',
+    'cap.speaking': 'Now speaking (click to switch):',
+    'act.analyze': '✦ Analyze with ILMU AI',
+    'act.analyzing': 'Analyzing with ILMU AI…',
+    'act.analyzeLive': '✦ Analyze with ILMU AI (LIVE)',
+    'act.analyzeOffline': '✦ Analyze with ILMU AI (offline)',
+    'act.tasks': 'AI-Recommended Tasks',
+    'act.commit': '✓ Commit to Dashboard',
+    'act.committing': 'Committing…',
+    'act.committed': '✓ Committed to Dashboard',
+    'act.send': 'Send Transcript to Web App & Open ↗',
+    'act.open': 'Open Full Kanban Dashboard ↗',
+    'act.noTasks': 'No tasks detected. Edit the transcript and re-analyze.',
+    'clear.btn': '🗑 Clear Transcript (start new session)',
+    'clear.confirm': 'Clear the captured transcript and start a new session?',
+    'err.emptyTranscript': 'Capture or paste a transcript before running ILMU AI analysis.',
+    'err.nothing': 'Nothing to commit — run ILMU AI analysis first.',
+    'err.commitFailed': 'Commit failed — is the MinitAI Java server running on localhost:8090?',
+    'err.capacity': 'DepartmentCapacityExceededException: that department is full (max 5 tasks). Pick another department for one of the tasks.',
+    'toast.committed': 'Committed to the dashboard — open localhost:8090 to see the tasks on the board.',
+    'mic.ready': 'Mic ready — press Record Mic to transcribe the meeting with ILMU ASR.',
+    'mic.blocked': "Microphone is blocked. Click the tune (site settings) icon in Chrome's address bar → Microphone → Allow, then reopen this panel.",
+    'mic.blockedRetry': "Microphone is blocked for this extension. Click the site-settings (tune) icon in Chrome's address bar → Microphone → Allow, then press Record again.",
+    'src.micMeeting': 'mic + meeting audio (all participants)',
+    'src.micOnly': 'mic only',
+    'st.transcribing': '◌ Transcribing chunk {n} — listening continues…',
+    'st.rec': '● Recording — {src} · ILMU ASR: {n} words transcribed',
+    'st.recWait': '● Recording — {src} · waiting for speech…',
+    'st.stopped': 'Recording stopped — {n} words transcribed. Edit the transcript, then Analyze.',
+    'st.stoppedEmpty': 'Recording stopped — no speech transcribed. Check the mic / audio share and try again.',
+    'st.chunkFail': 'Chunk {n} failed — {err}',
+    'st.notShared': 'Meeting audio not shared — capturing your mic only. Re-start and enable "Share tab audio" to capture remote participants.',
+    'st.shareCancelled': 'Meeting audio share cancelled — capturing your mic only.',
+    'st.silence': 'Mic is live but no sound detected yet — check the input device and keep speaking. If you wear headphones, remote voices need "All participants" tab audio.',
+    'st.newSession': 'New session — press Record Mic to start transcribing.',
+    'st.webSpeech': '● Recording — Web Speech fallback (local mic only) · {n} words transcribed',
+    'st.webSpeechStart': '● Recording — Web Speech fallback (local mic only, ms-MY / en-MY)',
+    'st.noVoice': 'Voice capture unavailable in this browser build.',
+    'st.micUnavailable': 'Mic unavailable ({err}) — trying browser speech…',
+    'cc.capturing': 'Capturing captions from {platform}…',
+    'cc.waiting': 'Captions are on — text will appear as people speak.',
+    'cc.none': 'No captions detected (they may be off) — mic recording still works.',
+    'hint.reading': 'Reading captions from {platform}. If the meeting has captions off, this stays idle — the mic button works regardless.',
+    'hint.noAccess': 'Could not access this tab for captions. That is fine — mic recording works anywhere.',
+    'hint.detected': 'Detected {platform}. Mic recording needs no captions — caption sync is optional.',
+  },
+  ms: {
+    'cap.title': 'Transkripsi Langsung',
+    'cap.record': 'Rakam Mic → ILMU ASR',
+    'cap.stop': 'Hentikan Rakaman Mic',
+    'cap.lang': 'Bahasa',
+    'cap.participants': 'Peserta',
+    'cap.participantsPh': 'cth. Ahmad Fariz, Nurul Aina',
+    'cap.allVoices': 'Semua peserta — rakam juga audio mesyuarat (kongsi tab mesyuarat apabila Chrome bertanya, dengan "Kongsi Audio Tab" AKTIF)',
+    'cap.sync': 'Pilihan: Segerak Sarikata Langsung (Meet / Teams / Zoom)',
+    'cap.syncing': 'Menyegerakkan sarikata yang dipaparkan dalam tab mesyuarat…',
+    'cap.hint': 'Rakaman mic berfungsi di mana-mana — tiada sarikata diperlukan. Penyegerakan sarikata adalah pilihan dan hanya membaca sarikata yang telah dipaparkan dalam tab mesyuarat.',
+    'cap.chars': 'aksara',
+    'cap.speaking': 'Sedang bercakap (klik untuk bertukar):',
+    'act.analyze': '✦ Analisis dengan ILMU AI',
+    'act.analyzing': 'Menganalisis dengan ILMU AI…',
+    'act.analyzeLive': '✦ Analisis dengan ILMU AI (LANGSUNG)',
+    'act.analyzeOffline': '✦ Analisis dengan ILMU AI (luar talian)',
+    'act.tasks': 'Tugas Disyorkan AI',
+    'act.commit': '✓ Komit ke Papan Pemuka',
+    'act.committing': 'Sedang komit…',
+    'act.committed': '✓ Dikomit ke Papan Pemuka',
+    'act.send': 'Hantar Transkrip ke Aplikasi Web & Buka ↗',
+    'act.open': 'Buka Papan Pemuka Kanban Penuh ↗',
+    'act.noTasks': 'Tiada tugas dikesan. Sunting transkrip dan analisis semula.',
+    'clear.btn': '🗑 Kosongkan Transkrip (mula sesi baharu)',
+    'clear.confirm': 'Kosongkan transkrip yang dirakam dan mulakan sesi baharu?',
+    'err.emptyTranscript': 'Rakam atau tampal transkrip sebelum menjalankan analisis ILMU AI.',
+    'err.nothing': 'Tiada apa-apa untuk dikomit — jalankan analisis ILMU AI dahulu.',
+    'err.commitFailed': 'Komit gagal — adakah pelayan Java MinitAI berjalan di localhost:8090?',
+    'err.capacity': 'DepartmentCapacityExceededException: jabatan tersebut penuh (maks 5 tugas). Pilih jabatan lain untuk salah satu tugas.',
+    'toast.committed': 'Dikomit ke papan pemuka — buka localhost:8090 untuk melihat tugas di papan.',
+    'mic.ready': 'Mic sedia — tekan Rakam Mic untuk mentranskripsi mesyuarat dengan ILMU ASR.',
+    'mic.blocked': 'Mikrofon disekat. Klik ikon tala (tetapan tapak) dalam bar alamat Chrome → Mikrofon → Benarkan, kemudian buka semula panel ini.',
+    'mic.blockedRetry': 'Mikrofon disekat untuk ekstensi ini. Klik ikon tetapan tapak (tala) dalam bar alamat Chrome → Mikrofon → Benarkan, kemudian tekan Rakam semula.',
+    'src.micMeeting': 'mic + audio mesyuarat (semua peserta)',
+    'src.micOnly': 'mic sahaja',
+    'st.transcribing': '◌ Mentranskrip cebisan {n} — pendengaran diteruskan…',
+    'st.rec': '● Merakam — {src} · ILMU ASR: {n} perkataan ditranskrip',
+    'st.recWait': '● Merakam — {src} · menunggu ucapan…',
+    'st.stopped': 'Rakaman dihentikan — {n} perkataan ditranskrip. Sunting transkrip, kemudian Analisis.',
+    'st.stoppedEmpty': 'Rakaman dihentikan — tiada ucapan ditranskrip. Semak mic / perkongsian audio dan cuba lagi.',
+    'st.chunkFail': 'Cebisan {n} gagal — {err}',
+    'st.notShared': 'Audio mesyuarat tidak dikongsi — merakam mic anda sahaja. Mulakan semula dan aktifkan "Kongsi Audio Tab" untuk merakam peserta jauh.',
+    'st.shareCancelled': 'Perkongsian audio mesyuarat dibatalkan — merakam mic anda sahaja.',
+    'st.silence': 'Mic aktif tetapi tiada bunyi dikesan lagi — semak peranti input dan teruskan bercakap. Jika anda memakai fon kepala, suara jauh memerlukan audio tab "Semua peserta".',
+    'st.newSession': 'Sesi baharu — tekan Rakam Mic untuk mula mentranskripsi.',
+    'st.webSpeech': '● Merakam — sandaran Web Speech (mic setempat sahaja) · {n} perkataan ditranskrip',
+    'st.webSpeechStart': '● Merakam — sandaran Web Speech (mic setempat sahaja, ms-MY / en-MY)',
+    'st.noVoice': 'Rakaman suara tidak tersedia dalam binaan pelayar ini.',
+    'st.micUnavailable': 'Mic tidak tersedia ({err}) — mencuba pertuturan pelayar…',
+    'cc.capturing': 'Merakam sarikata daripada {platform}…',
+    'cc.waiting': 'Sarikata aktif — teks akan muncul apabila orang bercakap.',
+    'cc.none': 'Tiada sarikata dikesan (mungkin dimatikan) — rakaman mic tetap berfungsi.',
+    'hint.reading': 'Membaca sarikata daripada {platform}. Jika sarikata mesyuarat dimatikan, ia kekal teragak-agak — butang mic berfungsi tanpa mengira itu.',
+    'hint.noAccess': 'Tidak dapat mengakses tab ini untuk sarikata. Tak mengapa — rakaman mic berfungsi di mana-mana.',
+    'hint.detected': '{platform} dikesan. Rakaman mic tidak memerlukan sarikata — penyegerakan sarikata adalah pilihan.',
+  },
+};
+
+const SP_LANG_KEY = 'minitai.panelLang';
+let panelLang = 'en';
+function tt(key, params) {
+  let s = (SP_I18N[panelLang] && SP_I18N[panelLang][key]) || SP_I18N.en[key] || key;
+  if (params) {
+    for (const k in params) s = s.split('{' + k + '}').join(String(params[k]));
+  }
+  return s;
+}
+
+function applyPanelLang() {
+  document.documentElement.lang = panelLang === 'ms' ? 'ms' : 'en';
+  document.querySelectorAll('[data-sp-i18n]').forEach((el) => {
+    el.textContent = tt(el.getAttribute('data-sp-i18n'));
+  });
+  document.querySelectorAll('[data-sp-i18n-placeholder]').forEach((el) => {
+    el.placeholder = tt(el.getAttribute('data-sp-i18n-placeholder'));
+  });
+  document.querySelectorAll('.sp-lang-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-sp-lang') === panelLang);
+  });
+  if (typeof els !== 'undefined' && els.micLabel) {
+    els.micLabel.textContent = recording ? tt('cap.stop') : tt('cap.record');
+  }
+  if (typeof els !== 'undefined' && els.syncLabel && !els.syncToggle.checked) {
+    els.syncLabel.textContent = tt('cap.sync');
+  }
+}
+
+chrome.storage.local.get(SP_LANG_KEY).then((store) => {
+  if (store[SP_LANG_KEY] === 'ms' || store[SP_LANG_KEY] === 'en') {
+    panelLang = store[SP_LANG_KEY];
+  }
+  applyPanelLang();
+}).catch(() => {});
+
+document.querySelectorAll('.sp-lang-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    panelLang = btn.getAttribute('data-sp-lang') === 'ms' ? 'ms' : 'en';
+    chrome.storage.local.set({ [SP_LANG_KEY]: panelLang }).catch(() => {});
+    applyPanelLang();
+  });
+});
 
 const els = {
   transcript: document.getElementById('transcriptBox'),
@@ -17,7 +200,6 @@ const els = {
   captionsStatus: document.getElementById('captionsStatus'),
   captionsStatusDot: document.getElementById('captionsStatusDot'),
   captionsStatusText: document.getElementById('captionsStatusText'),
-  ccBtn: document.getElementById('ccBtn'),
   micBtn: document.getElementById('micBtn'),
   micLabel: document.getElementById('micLabel'),
   allVoicesToggle: document.getElementById('allVoicesToggle'),
@@ -28,12 +210,77 @@ const els = {
   taskCount: document.getElementById('taskCount'),
   commitBtn: document.getElementById('commitBtn'),
   commitError: document.getElementById('commitError'),
+  participantsInput: document.getElementById('participantsInput'),
+  speakerChips: document.getElementById('speakerChips'),
 };
 
 let tasks = [];
 let recording = false;
 let displayStream = null; // meeting tab audio (all participants) when shared
 let transcribedWords = 0;
+
+/* ---------- Participants & speaker labelling ----------
+ * Same model as the web app: a participant list plus a "now speaking"
+ * pointer — each recorded chunk is prefixed with "Name:" so the analysis
+ * can attribute every part of the minutes. */
+let participants = [];
+let speakingIdx = -1;
+
+function parseParticipants(raw) {
+  return raw.split(/[,;\n]+/)
+    .map(p => p.trim().replace(/[:.]+$/, ''))
+    .filter(p => p.length > 0)
+    .slice(0, 12);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function renderSpeakerChips() {
+  els.speakerChips.querySelectorAll('.speaker-chip').forEach(c => c.remove());
+  if (!participants.length) {
+    els.speakerChips.style.display = 'none';
+    return;
+  }
+  els.speakerChips.style.display = 'flex';
+  const label = document.createElement('span');
+  label.className = 'speaker-chips__label';
+  label.textContent = tt('cap.speaking');
+  els.speakerChips.appendChild(label);
+  participants.forEach((name, i) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'speaker-chip' + (i === speakingIdx ? ' is-speaking' : '');
+    chip.innerHTML = `<span class="speaker-chip__dot"></span>${escapeHtml(name)}`;
+    chip.addEventListener('click', () => setSpeaking(i));
+    els.speakerChips.appendChild(chip);
+  });
+}
+
+function setSpeaking(i) {
+  speakingIdx = speakingIdx === i ? -1 : i;
+  renderSpeakerChips();
+  persistPanelState();
+}
+
+function currentSpeakerPrefix() {
+  if (speakingIdx >= 0 && participants[speakingIdx]) return participants[speakingIdx] + ': ';
+  return '';
+}
+
+function persistPanelState() {
+  session.participants = participants;
+  session.speakingIdx = speakingIdx;
+  saveSession();
+}
+
+els.participantsInput.addEventListener('input', () => {
+  participants = parseParticipants(els.participantsInput.value);
+  if (speakingIdx >= participants.length) speakingIdx = participants.length ? 0 : -1;
+  renderSpeakerChips();
+  persistPanelState();
+});
 
 /* ---------- Session persistence (data survives tab switches & panel closes) ----------
  * A side panel document is destroyed whenever the user switches tabs in a way
@@ -48,6 +295,8 @@ const session = {
   taskRows: [],       // last analyzed task rows {title, department, type, deadlineDays}
   words: 0,           // running word count for status lines
   startedAt: null,    // capture start timestamp (null = no active capture)
+  participants: [],   // participant names for speaker labelling
+  speakingIdx: -1,    // "now speaking" pointer (-1 = unlabelled)
 };
 
 function saveSession() {
@@ -66,6 +315,12 @@ function restoreSession() {
       updateCount();
     }
     if (saved.words) transcribedWords = saved.words;
+    if (Array.isArray(saved.participants)) participants = saved.participants.slice(0, 12);
+    if (typeof saved.speakingIdx === 'number') speakingIdx = saved.speakingIdx;
+    if (participants.length) {
+      els.participantsInput.value = participants.join(', ');
+      renderSpeakerChips();
+    }
     if (saved.taskRows && saved.taskRows.length) {
       tasks = saved.taskRows;
       renderTasks();
@@ -75,7 +330,7 @@ function restoreSession() {
 restoreSession();
 
 function sourceLabel() {
-  return displayStream ? 'mic + meeting audio (all participants)' : 'mic only';
+  return tt(displayStream ? 'src.micMeeting' : 'src.micOnly');
 }
 
 /* ---------- Transcript bookkeeping ---------- */
@@ -85,8 +340,9 @@ function updateCount() {
 }
 function appendTranscript(text) {
   if (!text) return;
+  const prefixed = currentSpeakerPrefix() + text;
   const current = els.transcript.value.trimEnd();
-  els.transcript.value = current ? current + ' ' + text : text;
+  els.transcript.value = current ? current + ' ' + prefixed : prefixed;
   updateCount();
 }
 els.transcript.addEventListener('input', updateCount);
@@ -131,9 +387,9 @@ let micPermissionGranted = false;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach((t) => t.stop()); // probe only — release immediately
     micPermissionGranted = true;
-    showMicStatus('Mic ready — press Record Mic to transcribe the meeting with ILMU ASR.', 'live');
+    showMicStatus(tt('mic.ready'), 'live');
   } catch {
-    showMicStatus('Microphone is blocked. Click the tune (site settings) icon in Chrome\'s address bar → Microphone → Allow, then reopen this panel.', 'off');
+    showMicStatus(tt('mic.blocked'), 'off');
   }
 })();
 
@@ -178,7 +434,7 @@ function encodeWav(samples, sampleRate) {
 
 async function transcribeChunkWithIlmu(blob, seq) {
   if (recording) {
-    showMicStatus(`◌ Transcribing chunk ${seq} — listening continues…`, 'transcribing');
+    showMicStatus(tt('st.transcribing', { n: seq }), 'transcribing');
   }
   const attempt = async () => {
     const lang = els.asrLang ? els.asrLang.value : 'ms';
@@ -210,17 +466,17 @@ async function transcribeChunkWithIlmu(blob, seq) {
       // Guard on `recording`: a chunk can resolve after the user pressed
       // Stop, and it must not overwrite the "Recording stopped" summary.
       if (recording) {
-        showMicStatus(`● Recording — ${sourceLabel()} · ILMU ASR: ${transcribedWords} words transcribed`, 'live');
+        showMicStatus(tt('st.rec', { src: sourceLabel(), n: transcribedWords }), 'live');
       } else {
-        showMicStatus(`Recording stopped — ${transcribedWords} words transcribed. Edit the transcript, then Analyze.`, 'warn');
+        showMicStatus(tt('st.stopped', { n: transcribedWords }), 'warn');
       }
     } else if (recording) {
-      showMicStatus(`● Recording — ${sourceLabel()} · waiting for speech…`, 'live');
+      showMicStatus(tt('st.recWait', { src: sourceLabel() }), 'live');
     }
     return true;
   } catch (err) {
     asrFailures++;
-    showMicStatus(`Chunk ${seq} failed — ${err.message}`, 'off');
+    showMicStatus(tt('st.chunkFail', { n: seq, err: err.message }), 'off');
     return false;
   }
 }
@@ -243,10 +499,10 @@ els.micBtn.addEventListener('click', async () => {
   } catch (err) {
     const reason = `${(err && err.name) || ''} ${(err && err.message) || ''}`;
     if (/NotAllowed|Permission|denied|dismissed/i.test(reason)) {
-      showMicStatus('Microphone is blocked for this extension. Click the site-settings (tune) icon in Chrome\'s address bar → Microphone → Allow, then press Record again.', 'off');
+      showMicStatus(tt('mic.blockedRetry'), 'off');
       return; // Web Speech needs the same permission — no point falling back
     }
-    showMicStatus(`Mic unavailable (${(err && (err.name || err.message)) || 'error'}) — trying browser speech…`, 'warn');
+    showMicStatus(tt('st.micUnavailable', { err: (err && (err.name || err.message)) || 'error' }), 'warn');
   }
   startWebSpeechCapture();
 });
@@ -282,11 +538,11 @@ async function startIlmuWavCapture() {
       if (!displayStream.getAudioTracks().length) {
         displayStream.getTracks().forEach((t) => t.stop());
         displayStream = null;
-        showMicStatus('Meeting audio not shared — capturing your mic only. Re-start and enable "Share tab audio" to capture remote participants.', 'warn');
+        showMicStatus(tt('st.notShared'), 'warn');
       }
     } catch {
       displayStream = null;
-      showMicStatus('Meeting audio share cancelled — capturing your mic only.', 'warn');
+      showMicStatus(tt('st.shareCancelled'), 'warn');
     }
   }
 
@@ -355,16 +611,12 @@ async function startIlmuWavCapture() {
 
   recording = true;
   els.micBtn.classList.add('is-recording');
-  const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish (BM + EN)' };
-  els.micLabel.textContent = 'Stop Mic Capture';
-  showMicStatus(
-    `● Recording — ${sourceLabel()} · ILMU ASR (${langNames[els.asrLang.value] || 'BM'}) · 0 words transcribed`,
-    'live'
-  );
+  els.micLabel.textContent = tt('cap.stop');
+  showMicStatus(tt('st.rec', { src: sourceLabel(), n: 0 }), 'live');
 
   silenceWatchdog = setTimeout(() => {
     if (recording && soundSamples === 0) {
-      showMicStatus('Mic is live but no sound detected yet — check the input device and keep speaking. If you wear headphones, remote voices need "All participants" tab audio.', 'warn');
+      showMicStatus(tt('st.silence'), 'warn');
     }
   }, 7000);
 }
@@ -395,11 +647,11 @@ function stopMicCapture() {
   window.__minitaiRecognition?.stop();
   recording = false;
   els.micBtn.classList.remove('is-recording');
-  els.micLabel.textContent = 'Record Mic → ILMU ASR';
+  els.micLabel.textContent = tt('cap.record');
   showMicStatus(
     transcribedWords > 0
-      ? `Recording stopped — ${transcribedWords} words transcribed. Edit the transcript, then Analyze.`
-      : 'Recording stopped — no speech transcribed. Check the mic / audio share and try again.',
+      ? tt('st.stopped', { n: transcribedWords })
+      : tt('st.stoppedEmpty'),
     'warn'
   );
 }
@@ -407,7 +659,7 @@ function stopMicCapture() {
 function startWebSpeechCapture() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
-    showMicStatus('Voice capture unavailable in this browser build.', 'off');
+    showMicStatus(tt('st.noVoice'), 'off');
     return;
   }
   const recognition = new SR();
@@ -425,14 +677,14 @@ function startWebSpeechCapture() {
     if (chunk) {
       transcribedWords += chunk.trim().split(/\s+/).length;
       appendTranscript(chunk.trim());
-      showMicStatus(`● Recording — Web Speech fallback (local mic only) · ${transcribedWords} words transcribed`, 'warn');
+      showMicStatus(tt('st.webSpeech', { n: transcribedWords }), 'warn');
     }
   };
   recognition.onend = () => {
     if (recording) { try { recognition.start(); } catch { /* restart race */ } }
     else {
       els.micBtn.classList.remove('is-recording');
-      els.micLabel.textContent = 'Record Mic → ILMU ASR';
+      els.micLabel.textContent = tt('cap.record');
       window.__minitaiRecognition = null;
     }
   };
@@ -441,16 +693,14 @@ function startWebSpeechCapture() {
   window.__minitaiRecognition = recognition;
   recording = true;
   els.micBtn.classList.add('is-recording');
-  els.micLabel.textContent = 'Stop Mic Capture';
-  showMicStatus('● Recording — Web Speech fallback (local mic only, ms-MY / en-MY)', 'warn');
+  els.micLabel.textContent = tt('cap.stop');
+  showMicStatus(tt('st.webSpeechStart'), 'warn');
 }
 
 /* ---------- Optional: passive caption sync (never enables captions) ---------- */
 els.syncToggle.addEventListener('change', async () => {
   const enabled = els.syncToggle.checked;
-  els.syncLabel.textContent = enabled
-    ? 'Syncing captions already shown in the meeting tab…'
-    : 'Optional: Sync Live Captions (Meet / Teams / Zoom)';
+  els.syncLabel.textContent = enabled ? tt('cap.syncing') : tt('cap.sync');
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
@@ -462,14 +712,12 @@ els.syncToggle.addEventListener('change', async () => {
     });
     const res = await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_SYNC', enabled });
     if (res?.platform && enabled) {
-      els.platformHint.textContent =
-        `Reading captions from ${res.platform}. If the meeting has captions off, this stays idle — the mic button works regardless.`;
+      els.platformHint.textContent = tt('hint.reading', { platform: res.platform });
     }
   } catch (err) {
-    els.platformHint.textContent =
-      'Could not access this tab for captions. That is fine — mic recording works anywhere.';
+    els.platformHint.textContent = tt('hint.noAccess');
     els.syncToggle.checked = false;
-    els.syncLabel.textContent = 'Optional: Sync Live Captions (Meet / Teams / Zoom)';
+    els.syncLabel.textContent = tt('cap.sync');
   }
 });
 
@@ -499,14 +747,13 @@ function showCaptionStatus(message) {
 
   if (message.status === 'capturing') {
     els.captionsStatus.classList.add('sp-status--live');
-    els.captionsStatusText.textContent = `Capturing captions from ${message.platform || 'meeting'}…`;
+    els.captionsStatusText.textContent = tt('cc.capturing', { platform: message.platform || 'meeting' });
   } else if (message.status === 'waiting') {
     els.captionsStatus.classList.add('sp-status--live');
-    els.captionsStatusText.textContent = 'Captions are on — text will appear as people speak.';
+    els.captionsStatusText.textContent = tt('cc.waiting');
   } else {
     els.captionsStatus.classList.add('sp-status--warn');
-    els.captionsStatusText.textContent =
-      'No captions detected (they may be off) — mic recording still works.';
+    els.captionsStatusText.textContent = tt('cc.none');
   }
 }
 
@@ -518,8 +765,7 @@ function showCaptionStatus(message) {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
     const res = await chrome.tabs.sendMessage(tab.id, { type: 'PING_PLATFORM' });
     if (res?.platform) {
-      els.platformHint.textContent =
-        `Detected ${res.platform}. Mic recording needs no captions — caption sync is optional.`;
+      els.platformHint.textContent = tt('hint.detected', { platform: res.platform });
     }
   } catch {
     /* not a meeting tab — keep default hint */
@@ -530,19 +776,25 @@ function showCaptionStatus(message) {
 els.analyzeBtn.addEventListener('click', async () => {
   const transcript = els.transcript.value.trim();
   if (!transcript) {
-    els.commitError.textContent = 'Capture or paste a transcript before running ILMU AI analysis.';
+    els.commitError.textContent = tt('err.emptyTranscript');
     els.commitError.classList.remove('sp-error--hidden');
     els.resultsCard.classList.remove('sp-card--hidden');
     return;
   }
   els.analyzeBtn.disabled = true;
-  els.analyzeBtn.textContent = 'Analyzing with ILMU AI…';
+  els.analyzeBtn.textContent = tt('act.analyzing');
 
   try {
     const res = await fetch(`${API_BASE}/api/ai/analyze`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transcript, language: 'ms-MY / en-MY' }),
+      body: JSON.stringify({
+        transcript,
+        participants,
+        // minutes follow the panel's EN/BM interface language
+        minutesLanguage: panelLang === 'ms' ? 'ms' : 'en',
+        language: 'ms-MY / en-MY',
+      }),
     });
     if (!res.ok) throw new Error(`analyze failed: ${res.status}`);
     const data = await res.json();
@@ -550,8 +802,8 @@ els.analyzeBtn.addEventListener('click', async () => {
     const rawTasks = data.tasks || data.recommendedTasks || [];
     tasks = rawTasks.map(normalizeTask);
     els.analyzeBtn.textContent = data.aiSource === 'ILMU_LIVE'
-      ? '✦ Analyze with ILMU AI (LIVE)'
-      : '✦ Analyze with ILMU AI (offline)';
+      ? tt('act.analyzeLive')
+      : tt('act.analyzeOffline');
   } catch {
     // Offline fallback — mirrors the web app's heuristic extraction.
     tasks = extractTasksLocally(transcript);
@@ -561,7 +813,7 @@ els.analyzeBtn.addEventListener('click', async () => {
   saveSession();
   renderTasks();
   els.analyzeBtn.disabled = false;
-  els.analyzeBtn.innerHTML = '✦ Analyze with ILMU AI';
+  els.analyzeBtn.textContent = tt('act.analyze');
 });
 
 function normalizeTask(t) {
@@ -576,7 +828,7 @@ function normalizeTask(t) {
   const rawTitle = t.title || t.taskTitle || 'Untitled task';
   return {
     title: String(rawTitle).replace(/_/g, ' ').trim(),
-    department: DEPTS.includes(department) ? department : 'Operations',
+    department: DEPTS.includes(department) ? department : DEPTS.list[DEPTS.list.length - 1] || 'Operations',
     type: TYPES.includes(mappedType) ? mappedType : 'RoutineTask',
     deadlineDays,
   };
@@ -610,7 +862,7 @@ function renderTasks() {
           onchange="tasks[${i}].title = this.value" />
         <div class="sp-task-row__fields">
           <select onchange="tasks[${i}].department = this.value">
-            ${DEPTS.map(d => `<option ${d === t.department ? 'selected' : ''}>${d}</option>`).join('')}
+            ${DEPTS.list.map(d => `<option ${d === t.department ? 'selected' : ''}>${d}</option>`).join('')}
           </select>
           <select onchange="tasks[${i}].type = this.value">
             ${TYPES.map(y => `<option ${y === t.type ? 'selected' : ''}>${y}</option>`).join('')}
@@ -619,18 +871,18 @@ function renderTasks() {
             onchange="tasks[${i}].deadlineDays = parseInt(this.value, 10) || 1" title="Deadline (days)" />
         </div>
       </div>`).join('')
-    : '<div class="sp-empty">No tasks detected. Edit the transcript and re-analyze.</div>';
+    : `<div class="sp-empty">${tt('act.noTasks')}</div>`;
 }
 
 /* ---------- Commit to Dashboard ---------- */
 els.commitBtn.addEventListener('click', async () => {
   if (!tasks.length) {
-    els.commitError.textContent = 'Nothing to commit — run ILMU AI analysis first.';
+    els.commitError.textContent = tt('err.nothing');
     els.commitError.classList.remove('sp-error--hidden');
     return;
   }
   els.commitBtn.disabled = true;
-  els.commitBtn.textContent = 'Committing…';
+  els.commitBtn.textContent = tt('act.committing');
 
   try {
     const res = await fetch(`${API_BASE}/api/meetings/commit`, {
@@ -642,23 +894,31 @@ els.commitBtn.addEventListener('click', async () => {
         date: new Date().toISOString().slice(0, 10),
         transcript: els.transcript.value,
         formalMinutes: 'Committed via MinitAI Chrome side panel.',
-        tasks,
+        // Field names match the Java API contract: department / taskType /
+        // deadlineDays (previously department values went through but the
+        // type + deadline were sent under different keys and lost).
+        tasks: tasks.map(t => ({
+          title: t.title,
+          department: t.department,
+          taskType: TYPE_TO_API[t.type] || 'ROUTINE',
+          deadlineDays: t.deadlineDays,
+        })),
       }),
     });
     if (!res.ok) {
       const body = await res.text();
       throw new Error(body || `commit failed: ${res.status}`);
     }
-    els.commitBtn.textContent = '✓ Committed to Dashboard';
+    els.commitBtn.textContent = tt('act.committed');
     els.commitError.classList.add('sp-error--hidden');
-    showToastPanel('Committed to the dashboard — open localhost:8090 to see the tasks on the board.');
+    showToastPanel(tt('toast.committed'));
   } catch (err) {
-    let message = `Commit failed — is the MinitAI Java server running on localhost:8090? (${err.message})`;
+    let message = `${tt('err.commitFailed')} (${err.message})`;
     if (err.message.includes('DepartmentCapacityExceededException')) {
-      message = 'DepartmentCapacityExceededException: that department is full (max 5 tasks). Pick another department for one of the tasks.';
+      message = tt('err.capacity');
     }
     els.commitBtn.disabled = false;
-    els.commitBtn.textContent = '✓ Commit to Dashboard';
+    els.commitBtn.textContent = tt('act.commit');
     els.commitError.textContent = message;
     els.commitError.classList.remove('sp-error--hidden');
   }
@@ -678,10 +938,13 @@ function showToastPanel(message) {
 /* ---------- Clear transcript (starts a fresh capture session) ---------- */
 const clearBtn = document.createElement('button');
 clearBtn.className = 'sp-btn sp-btn--ghost sp-btn--block';
-clearBtn.textContent = '🗑 Clear Transcript (start new session)';
+clearBtn.textContent = tt('clear.btn');
+window.addEventListener('minitai:panellangchange', () => {
+  clearBtn.textContent = tt('clear.btn');
+});
 clearBtn.addEventListener('click', () => {
   if (!els.transcript.value) return;
-  if (!window.confirm('Clear the captured transcript and start a new session?')) return;
+  if (!window.confirm(tt('clear.confirm'))) return;
   els.transcript.value = '';
   updateCount();
   tasks = [];
@@ -689,7 +952,7 @@ clearBtn.addEventListener('click', () => {
   transcribedWords = 0;
   saveSession();
   els.resultsCard.classList.add('sp-card--hidden');
-  showMicStatus('New session — press Record Mic to start transcribing.', 'live');
+  showMicStatus(tt('st.newSession'), 'live');
 });
 
 const sendLink = document.querySelector('a[href*="fromExtension=1"]');
@@ -704,8 +967,10 @@ sendLink?.addEventListener('click', () => {
   // copy in the key the web app polls for.
   session.transcript = els.transcript.value;
   session.taskRows = tasks;
+  session.participants = participants;
+  session.speakingIdx = speakingIdx;
   chrome.storage.local.set({
     [STORE_KEY]: session,
-    'minitai.extensionHandoff': { transcript: els.transcript.value, at: Date.now() },
+    'minitai.extensionHandoff': { transcript: els.transcript.value, at: Date.now(), participants },
   }).catch(() => {});
 });

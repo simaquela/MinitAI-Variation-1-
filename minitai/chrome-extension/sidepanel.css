@@ -71,6 +71,57 @@ body {
   padding: 3px 8px;
   white-space: nowrap;
 }
+.sp-header__right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+
+/* EN / BM interface language toggle (panel header) */
+.sp-lang-switch {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.28);
+  border-radius: 999px;
+  padding: 1px;
+  gap: 1px;
+}
+.sp-lang-btn {
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10px; font-weight: 700;
+  color: #fff;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+.sp-lang-btn:hover { background: rgba(255,255,255,.18); }
+.sp-lang-btn.is-active { background: #fff; color: var(--indigo-700); }
+
+/* Participants input + speaker chips */
+.sp-field-row--participants { margin-bottom: 6px; }
+.sp-input {
+  flex: 1; min-width: 0;
+  font-size: 11.5px; padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-family: inherit;
+  outline: none;
+}
+.sp-input:focus { border-color: var(--indigo-600); }
+.sp-speaker-chips { display: none; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 10px; }
+.speaker-chips__label { font-size: 10.5px; font-weight: 600; color: var(--ink-muted); }
+.speaker-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  border: 1px solid var(--indigo-100);
+  background: var(--indigo-050);
+  color: var(--indigo-700);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px; font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.speaker-chip__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); }
+.speaker-chip.is-speaking { background: var(--indigo-700); border-color: var(--indigo-700); color: #fff; }
+.speaker-chip.is-speaking .speaker-chip__dot { background: #6CCB5F; }
 
 /* Layout */
 .sp-main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }

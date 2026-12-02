@@ -91,6 +91,10 @@ public class AppServer {
             handleRegister(exchange);
         } else if ("/api/dashboard".equals(path) && "GET".equals(method)) {
             handleDashboard(exchange);
+        } else if ("/api/departments".equals(path) && "GET".equals(method)) {
+            handleListDepartments(exchange);
+        } else if ("/api/departments/rename".equals(path) && "POST".equals(method)) {
+            handleRenameDepartment(exchange);
         } else if ("/api/ai/analyze".equals(path) && "POST".equals(method)) {
             handleAnalyze(exchange);
         } else if ("/api/meetings/commit".equals(path) && "POST".equals(method)) {
@@ -190,6 +194,7 @@ public class AppServer {
             Department dept = fileManager.getDepartments()[d];
             Json deptObj = Json.newObject();
             deptObj.put("name", dept.getName());
+            deptObj.put("routingKey", dept.getRoutingKey());
             deptObj.put("capacity", Department.CAPACITY);
             deptObj.put("taskCount", dept.getTaskCount());
             Json taskArr = Json.newArray();
@@ -235,12 +240,108 @@ public class AppServer {
         return o;
     }
 
+    // ---------------- GET /api/departments ----------------
+
+    /** Live department list: routing keys + user display names. */
+    private void handleListDepartments(HttpExchange exchange) throws IOException {
+        fileManager.rebuildDepartmentTasks();
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
+        Json arr = Json.newArray();
+        for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
+            Department dept = fileManager.getDepartments()[d];
+            Json o = Json.newObject();
+            o.put("routingKey", dept.getRoutingKey());
+            o.put("name", dept.getName());
+            o.put("capacity", Department.CAPACITY);
+            o.put("taskCount", dept.getTaskCount());
+            arr.add(o);
+        }
+        res.put("departments", arr);
+        sendJson(exchange, 200, res);
+    }
+
+    // ---------------- POST /api/departments/rename ----------------
+
+    /**
+     * Renames a department's display name. Body: {routingKey, newName}.
+     * Syncs the new name onto every stored task, persists departments.txt
+     * and tasks.txt, so the board, minutes, dropdowns and department pages
+     * all show the user's chosen label immediately.
+     */
+    private void handleRenameDepartment(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        String routingKey = body == null ? null : body.getString("routingKey");
+        String newName = body == null ? null : body.getString("newName");
+
+        if (routingKey == null || routingKey.trim().isEmpty()) {
+            trySendError(exchange, 400, "InvalidDepartmentNameException",
+                    "routingKey is required (Marketing, Finance, Engineering or Operations).");
+            return;
+        }
+
+        try {
+            Department renamed = fileManager.renameDepartment(routingKey.trim(), newName);
+            System.out.println("[DEPT] renamed '" + routingKey.trim() + "' -> '" + renamed.getName() + "'");
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("routingKey", renamed.getRoutingKey());
+            res.put("name", renamed.getName());
+            sendJson(exchange, 200, res);
+        } catch (minitai.exception.DepartmentNotFoundException e) {
+            trySendError(exchange, 404, e);
+        } catch (minitai.exception.InvalidDepartmentNameException e) {
+            trySendError(exchange, 400, e);
+        }
+    }
+
+    /** routingKey|displayName pairs for the AI service's display mapping. */
+    private String[][] departmentMapping() {
+        int n = fileManager.getDepartmentCount();
+        String[][] mapping = new String[n][];
+        for (int i = 0; i < n; i++) {
+            Department d = fileManager.getDepartments()[i];
+            mapping[i] = new String[] { d.getRoutingKey(), d.getName() };
+        }
+        return mapping;
+    }
+
     // ---------------- POST /api/ai/analyze ----------------
 
     private void handleAnalyze(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         String transcript = body == null ? null : body.getString("transcript");
         String title = body == null ? null : body.getString("title");
+
+        // Optional minutes language ("en" | "ms"): the UI sends "ms" when the
+        // user switched the interface to Bahasa Malaysia so the generated
+        // minutes and task text come back in formal BM as well.
+        String minutesLanguage = body == null ? null : body.getString("minutesLanguage");
+        if (!"ms".equals(minutesLanguage)) minutesLanguage = "en";
+
+        // Optional participant list: lets the AI attribute each labelled
+        // transcript line ("Name: ...") to its speaker in the formal minutes.
+        String[] participants = new String[0];
+        if (body != null) {
+            Json parts = body.get("participants");
+            if (parts != null && parts.isArray()) {
+                int n = parts.length();
+                if (n > 12) n = 12; // sane cap for one meeting's attendee list
+                String[] names = new String[n];
+                int count = 0;
+                for (int i = 0; i < n; i++) {
+                    Json p = parts.get(i);
+                    String name = p == null ? null : p.asString();
+                    if (name == null) continue;
+                    name = name.trim();
+                    if (name.isEmpty() || name.length() > 60 || name.contains("|")) continue;
+                    names[count] = name;
+                    count++;
+                }
+                participants = new String[count];
+                for (int i = 0; i < count; i++) participants[i] = names[i];
+            }
+        }
 
         try {
             validateTranscript(transcript);
@@ -249,10 +350,20 @@ public class AppServer {
             return;
         }
 
-        AnalyzeResult result = aiService.analyzeTranscript(transcript, title);
+        AnalyzeResult result = aiService.analyzeTranscript(transcript, title, participants, minutesLanguage, departmentMapping());
         Json res = Json.newObject();
         res.put("aiSource", result.getAiSource());
         res.put("formalMinutes", result.getFormalMinutes());
+        res.put("minutesLanguage", minutesLanguage);
+        // Keywords the AI deems important (participant names that appear in
+        // the minutes, task-bearing departments, deadline phrases) — the
+        // review GUI highlights these in the minutes editor.
+        Json keywords = Json.newArray();
+        String[] kws = result.getKeywords();
+        for (int i = 0; i < kws.length; i++) {
+            keywords.add(Json.ofString(kws[i]));
+        }
+        res.put("keywords", keywords);
         Json tasks = Json.newArray();
         for (int i = 0; i < result.getTaskCount(); i++) {
             tasks.add(taskToJson(result.getTasks()[i]));
@@ -310,11 +421,13 @@ public class AppServer {
         // 2. department capacity pre-check (DepartmentCapacityExceededException)
         // Counts are taken from the authoritative tasks array, so stale
         // department counts can never let an overflow task through.
+        // Departments resolve by routing key OR current display name so a
+        // renamed department still routes correctly.
         fileManager.rebuildDepartmentTasks();
         int[] incomingCounts = new int[DEPARTMENT_NAMES.length];
         for (int i = 0; i < tasksArr.length(); i++) {
             Json t = tasksArr.get(i);
-            String dept = IlmuAiService.normalizeDepartment(t.getString("department"));
+            String dept = resolveLiveDepartment(t.getString("department"));
             Department existing = fileManager.findDepartment(dept);
             int base = existing == null ? 0 : existing.getTaskCount();
             int idx = -1;
@@ -341,7 +454,7 @@ public class AppServer {
             Json t = tasksArr.get(i);
             String taskTitle = t.getString("title");
             if (taskTitle == null || taskTitle.trim().isEmpty()) continue;
-            String department = IlmuAiService.normalizeDepartment(t.getString("department"));
+            String department = resolveLiveDepartment(t.getString("department"));
             String type = IlmuAiService.normalizeType(t.getString("taskType"));
             int deadlineDays = t.getInt("deadlineDays");
             if (deadlineDays < 1) deadlineDays = 5;
@@ -374,6 +487,19 @@ public class AppServer {
     }
 
     private static String safe(String s) { return s == null ? "" : s; }
+
+    /**
+     * Resolves a task's department reference (routing key or current display
+     * name) to the owning department's canonical name for capacity checks and
+     * persistence. Renamed departments keep routing through their key, while
+     * the stored task carries the department's live display name.
+     */
+    private String resolveLiveDepartment(String reference) {
+        if (reference == null || reference.trim().isEmpty()) return "Operations";
+        Department dept = fileManager.resolveDepartment(reference);
+        if (dept != null) return dept.getName();
+        return IlmuAiService.normalizeDepartment(reference);
+    }
 
     // ---------------- POST /api/asr/transcribe (ILMU ASR v4.2) ----------------
 

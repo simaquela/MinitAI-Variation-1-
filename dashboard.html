@@ -10,12 +10,12 @@
   <div class="page" id="page">
     <div class="page__title-row">
       <div>
-        <h1 class="page__title">Department Task Board</h1>
-        <p class="page__subtitle">MinitAI segregated tasks across 4 departments · Capacity limit 5 tasks per department</p>
+        <h1 class="page__title" data-i18n="dash.title">Department Task Board</h1>
+        <p class="page__subtitle" data-i18n="dash.subtitle">MinitAI segregated tasks across 4 departments · Capacity limit 5 tasks per department</p>
       </div>
       <a href="transcribe.html" class="btn btn--primary" id="newMeetingBtn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-        New Meeting Transcript
+        <span data-i18n="dash.newMeeting">New Meeting Transcript</span>
       </a>
     </div>
 
@@ -26,9 +26,9 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
         </div>
         <div>
-          <div class="kpi__label">Meetings Processed</div>
+          <div class="kpi__label" data-i18n="dash.kpi.meetings">Meetings Processed</div>
           <div class="kpi__value" id="kpiMeetings">…</div>
-          <div class="kpi__hint" id="kpiMeetingsHint">Committed meetings persisted in meetings.txt</div>
+          <div class="kpi__hint" data-i18n="dash.kpi.meetingsHint">Committed meetings persisted in meetings.txt</div>
         </div>
       </div>
       <div class="kpi">
@@ -36,19 +36,19 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
         </div>
         <div>
-          <div class="kpi__label">Active Tasks</div>
+          <div class="kpi__label" data-i18n="dash.kpi.active">Active Tasks</div>
           <div class="kpi__value" id="kpiActive">…</div>
-          <div class="kpi__hint" id="kpiActiveHint">Live from the Java backend</div>
+          <div class="kpi__hint" id="kpiActiveHint" data-i18n="dash.kpi.activeHint">Live from the Java backend</div>
         </div>
       </div>
       <div class="kpi">
         <div class="kpi__icon kpi__icon--red">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" y2="17" r="0.4" fill="currentColor"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" y="17" r="0.4" fill="currentColor"/></svg>
         </div>
         <div>
-          <div class="kpi__label">High-Priority Alerts</div>
+          <div class="kpi__label" data-i18n="dash.kpi.alerts">High-Priority Alerts</div>
           <div class="kpi__value" id="kpiAlerts">…</div>
-          <div class="kpi__hint">Urgent tasks pending · deadlines ≤ 2 days</div>
+          <div class="kpi__hint" data-i18n="dash.kpi.alertsHint">Urgent tasks pending · deadlines ≤ 2 days</div>
         </div>
       </div>
       <div class="kpi">
@@ -56,9 +56,9 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M2.5 20c1.2-3 3.7-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 15.6c2 .4 3.7 1.7 4.6 4.4"/></svg>
         </div>
         <div>
-          <div class="kpi__label">Department Capacity</div>
+          <div class="kpi__label" data-i18n="dash.kpi.capacity">Department Capacity</div>
           <div class="kpi__value" id="kpiCapacity">…</div>
-          <div class="kpi__hint" id="kpiCapacityHint">Max 5 active tasks per department</div>
+          <div class="kpi__hint" id="kpiCapacityHint" data-i18n="dash.kpi.capacityHint">Max 5 active tasks per department</div>
         </div>
       </div>
     </section>
@@ -67,6 +67,7 @@
     <section class="board" id="board" aria-label="Department task board"></section>
   </div>
 
+  <script src="lang.js"></script>
   <script src="app.js"></script>
   <script>
     const API = 'http://localhost:8090';
@@ -77,6 +78,7 @@
     const TYPE_LABELS = { URGENT: 'UrgentTask', CLIENT: 'ClientDeliverable', ROUTINE: 'RoutineTask' };
 
     let departments = []; // [{name, capacity, taskCount, tasks:[...]}] straight from /api/dashboard
+    let lastDashboardData = null;
 
     function esc(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -89,13 +91,14 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         departments = data.departments || [];
+        lastDashboardData = data;
         renderBoard();
         renderKpis(data);
         return;
       } catch (err) {
-        const board = document.getElementById('board');
-        board.innerHTML = `<div class="empty-state">Cannot reach the MinitAI Java backend on localhost:8090 (${esc(err.message)}). Start it with: java -cp out minitai.server.AppServer (from the minitai folder), then reload.</div>`;
-        showToast({ title: 'Backend Unreachable', message: 'The dashboard shows live data from the Java server. Start the server and reload this page.' });
+        board = document.getElementById('board');
+        board.innerHTML = `<div class="empty-state">${esc(t('dash.unreachable', { err: err.message }))}</div>`;
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.unreachable.msg') });
         return;
       }
     }
@@ -107,34 +110,68 @@
       return `
         <span class="deadline-tag ${critical ? 'deadline-tag--critical' : ''}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-          ${task.deadlineWarning || `Escalation: Due in ${days} day${days === 1 ? '' : 's'}`}
+          ${task.deadlineWarning || t('dash.escalation', { n: days })}
         </span>`;
+    }
+
+    /* Plain-language explanation of a task card's numbers — mirrors the
+     * exact Java polymorphic logic in UrgentTask / ClientDeliverable /
+     * RoutineTask (calculatePriorityScore / getDeadlineWarning). */
+    function taskExplanation(task) {
+      const parts = [];
+      parts.push(t('dash.exp.origin', { id: task.meetingId || '—' }));
+      parts.push(t('dash.exp.deadline', { n: task.deadlineDays ?? '—' }));
+      if (task.taskType === 'URGENT') {
+        parts.push(t('dash.exp.urgent', { n: task.priorityScore }));
+      } else if (task.taskType === 'CLIENT') {
+        parts.push(t('dash.exp.client', { n: task.priorityScore }));
+      } else {
+        parts.push(t('dash.exp.routine', { n: task.priorityScore }));
+      }
+      parts.push(task.status === 'COMPLETED' ? t('dash.exp.done') : t('dash.exp.pending'));
+      return parts;
+    }
+
+    function taskTypeLabel(task) {
+      return TYPE_LABELS[task.taskType] || task.taskType || 'Task';
     }
 
     function renderBoard() {
       const board = document.getElementById('board');
       board.innerHTML = departments.map(dep => {
-        const active = dep.tasks.filter(t => t.status !== 'COMPLETED').length;
+        const active = dep.tasks.filter(task => task.status !== 'COMPLETED').length;
         const isFull = active >= dep.capacity;
         const pct = Math.min(100, Math.round((active / dep.capacity) * 100));
-
-        const cards = dep.tasks.map(t => `
-          <article class="task-card ${t.status === 'COMPLETED' ? 'is-done' : ''}" data-id="${esc(t.taskId)}">
+        // NOTE: task objects are named `task` — a `t` parameter would shadow
+        // the global translation helper t() and crash the render.
+        const cards = dep.tasks.map(task => `
+          <article class="task-card ${task.status === 'COMPLETED' ? 'is-done' : ''}" data-id="${esc(task.taskId)}">
             <div class="task-card__badges">
-              <span class="badge ${TYPE_BADGES[t.taskType] || 'badge--routine'}">${TYPE_LABELS[t.taskType] || t.taskType}</span>
-              <span class="badge badge--completed" style="${t.status === 'COMPLETED' ? '' : 'display:none'}">Completed</span>
+              <span class="badge ${TYPE_BADGES[task.taskType] || 'badge--routine'}">${taskTypeLabel(task)}</span>
+              <span class="badge badge--completed" style="${task.status === 'COMPLETED' ? '' : 'display:none'}">${esc(t('dash.completed'))}</span>
             </div>
-            <h4 class="task-card__title">${esc(t.title)}</h4>
-            <p class="task-card__desc">${esc(t.description)}</p>
+            <h4 class="task-card__title">${esc(task.title)}</h4>
+            <p class="task-card__desc">${esc(task.description)}</p>
             <div class="task-card__meta">
-              <span class="priority-badge ${t.priorityScore >= 85 ? 'priority-badge--high' : t.priorityScore >= 60 ? 'priority-badge--med' : ''}">Priority: ${t.priorityScore}</span>
-              ${deadlineTag(t)}
+              <span class="priority-badge ${task.priorityScore >= 85 ? 'priority-badge--high' : task.priorityScore >= 60 ? 'priority-badge--med' : ''}">${esc(t('dash.priority', { n: task.priorityScore }))}</span>
+              ${deadlineTag(task)}
             </div>
             <div class="task-card__actions">
-              <button class="icon-btn icon-btn--complete" title="Toggle Complete" aria-label="Toggle Complete"
-                onclick="toggleTask('${esc(t.taskId)}')">${ICONS.check}</button>
-              <button class="icon-btn icon-btn--delete" title="Delete Task" aria-label="Delete Task"
-                onclick="deleteTask('${esc(t.taskId)}')">${ICONS.trash}</button>
+              <button class="icon-btn icon-btn--complete" title="${esc(t('dash.toggle.title'))}" aria-label="${esc(t('dash.toggle.title'))}"
+                onclick="toggleTask('${esc(task.taskId)}')">${ICONS.check}</button>
+              <button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
+                onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>
+              <button class="task-card__expand" title="${esc(t('dash.expand.title'))}" aria-label="${esc(t('dash.expand.title'))}"
+                onclick="toggleCardDetail('${esc(task.taskId)}', this)" aria-expanded="false">
+                <span>${esc(t('dash.expand.label'))}</span>
+                <svg class="task-card__expand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+            </div>
+            <div class="task-card__detail" id="detail-${esc(task.taskId)}" hidden>
+              <ul class="task-card__detail-list">
+                ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
+              </ul>
+              ${task.description ? `<div class="task-card__detail-quote">${esc(task.description)}</div>` : ''}
             </div>
           </article>`).join('');
 
@@ -142,30 +179,44 @@
           <section class="dep-col" aria-label="${esc(dep.name)} column">
             <header class="dep-col__header">
               <div class="dep-col__name-row">
-                <span class="dep-col__name">${esc(dep.name)}</span>
-                <span class="capacity-pill ${isFull ? 'is-full' : ''}">${active} / ${dep.capacity} Tasks</span>
+                <a class="dep-col__name-link" href="department.html?dept=${encodeURIComponent(dep.routingKey || dep.name)}" title="${esc(t('dash.col.viewDept', { name: dep.name }))}">
+                  <span class="dep-col__name">${esc(dep.name)}</span>
+                  <svg class="dep-col__name-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+                </a>
+                <span class="capacity-pill ${isFull ? 'is-full' : ''}">${esc(t('dash.col.count', { n: active, cap: dep.capacity }))}</span>
+                <button class="dept-edit-btn" title="${esc(t('dept.rename.edit', { name: dep.name }))}" aria-label="${esc(t('dept.rename.edit', { name: dep.name }))}"
+                  onclick="openDepartmentRenameModal()">${ICONS.pencil}</button>
               </div>
               <div class="capacity-bar"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
             </header>
-            <div class="dep-col__list">${cards || '<div class="empty-state">No tasks</div>'}</div>
+            <div class="dep-col__list">${cards || `<div class="empty-state">${esc(t('dash.noTasks'))}</div>`}</div>
           </section>`;
       }).join('');
     }
 
+    /* Expand / collapse a task card's detail explanation. */
+    function toggleCardDetail(taskId, btn) {
+      const detail = document.getElementById(`detail-${esc(taskId)}`);
+      if (!detail) return;
+      const open = !detail.hidden;
+      detail.hidden = open;
+      btn.setAttribute('aria-expanded', String(!open));
+      btn.closest('.task-card').classList.toggle('is-expanded', !open);
+    }
+
     function renderKpis(data) {
       const all = departments.flatMap(d => d.tasks);
-      const active = all.filter(t => t.status !== 'COMPLETED');
+      const active = all.filter(task => task.status !== 'COMPLETED');
       document.getElementById('kpiMeetings').textContent = (data.meetings || []).length;
       document.getElementById('kpiActive').textContent = active.length;
-      document.getElementById('kpiActiveHint').textContent =
-        `${all.length - active.length} completed · live from the Java backend`;
+      document.getElementById('kpiActiveHint').textContent = t('dash.kpi.completedHint', { n: all.length - active.length });
       document.getElementById('kpiAlerts').textContent =
-        active.filter(t => t.taskType === 'URGENT' || (t.deadlineDays != null && t.deadlineDays <= 2)).length;
+        active.filter(task => task.taskType === 'URGENT' || (task.deadlineDays != null && task.deadlineDays <= 2)).length;
 
-      const fullDepts = departments.filter(d => d.tasks.filter(t => t.status !== 'COMPLETED').length >= d.capacity).length;
+      const fullDepts = departments.filter(d => d.tasks.filter(task => task.status !== 'COMPLETED').length >= d.capacity).length;
       document.getElementById('kpiCapacity').textContent = `${departments.length - fullDepts} / ${departments.length}`;
       document.getElementById('kpiCapacityHint').textContent =
-        fullDepts > 0 ? `${fullDepts} department${fullDepts === 1 ? '' : 's'} at capacity limit` : 'All departments have capacity';
+        fullDepts > 0 ? t('dash.kpi.fullDepts', { n: fullDepts }) : t('dash.kpi.allCapacity');
     }
 
     async function toggleTask(taskId) {
@@ -177,12 +228,12 @@
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          showToast({ title: 'Toggle Rejected', message: err.message || `HTTP ${res.status}` });
+          showToast({ title: t('dash.toast.toggle.title'), message: err.message || `HTTP ${res.status}` });
           return;
         }
         await loadDashboard();
       } catch (err) {
-        showToast({ title: 'Backend Unreachable', message: 'Could not toggle the task — is the Java server running?' });
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
       }
     }
 
@@ -191,13 +242,13 @@
         const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}`, { method: 'DELETE' });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          showToast({ title: 'Delete Rejected', message: err.message || `HTTP ${res.status}` });
+          showToast({ title: t('dash.toast.delete.title'), message: err.message || `HTTP ${res.status}` });
           return;
         }
-        showToast({ title: 'Task Deleted', message: 'Task removed from the department board (tasks.txt updated).', type: 'success', timeout: 4000 });
+        showToast({ title: t('dash.toast.deleted.title'), message: t('dash.toast.deleted.msg'), type: 'success', timeout: 4000 });
         await loadDashboard();
       } catch (err) {
-        showToast({ title: 'Backend Unreachable', message: 'Could not delete the task — is the Java server running?' });
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
       }
     }
 
@@ -210,6 +261,19 @@
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) loadDashboard();
     });
+
+    // Re-render dynamic board/KPI text when the interface language flips.
+    window.addEventListener('minitai:langchange', () => {
+      if (departments.length) {
+        renderBoard();
+        if (lastDashboardData) renderKpis(lastDashboardData);
+      }
+    });
+
+    // A department was renamed in the modal — the backend already synced the
+    // new name onto every task; reload the whole board so columns, cards and
+    // KPIs reflect the new label.
+    window.addEventListener('minitai:deptschange', () => loadDashboard());
   </script>
 </body>
 </html>

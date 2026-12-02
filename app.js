@@ -2,6 +2,100 @@
    MinitAI — shared app shell, state, and screen interactions
    ============================================================ */
 
+/* ---------- Light / Dark theme engine ----------
+ * The theme is a data-theme attribute on <html> (localStorage
+ * 'minitai.theme': 'light' | 'dark'). Applied as early as possible
+ * so the first paint already matches the saved preference. */
+const MinitAITheme = {
+  theme: (localStorage.getItem('minitai.theme') === 'dark') ? 'dark' : 'light',
+
+  apply() {
+    document.documentElement.setAttribute('data-theme', this.theme);
+  },
+
+  setTheme(theme) {
+    this.theme = theme === 'dark' ? 'dark' : 'light';
+    localStorage.setItem('minitai.theme', this.theme);
+    this.apply();
+    window.dispatchEvent(new CustomEvent('minitai:themechange', { detail: { theme: this.theme } }));
+  },
+
+  toggle() {
+    this.setTheme(this.theme === 'dark' ? 'light' : 'dark');
+  },
+};
+MinitAITheme.apply();
+
+/* ---------- Live departments (renameable) ----------
+ * Departments come from the Java backend so user-renamed labels are
+ * used everywhere. Cached with a 30s TTL; pages re-render on the
+ * 'minitai:deptschange' event. Falls back to the canonical four when
+ * the server is unreachable. */
+const MinitAIDepts = {
+  API: 'http://localhost:8090',
+  cache: null,
+  fetchedAt: 0,
+  TTL: 30000,
+
+  DEFAULTS: [
+    { routingKey: 'Marketing', name: 'Marketing' },
+    { routingKey: 'Finance', name: 'Finance' },
+    { routingKey: 'Engineering', name: 'Engineering' },
+    { routingKey: 'Operations', name: 'Operations' },
+  ],
+
+  /** Returns the cached list, refreshing when stale. Synchronous. */
+  list() {
+    if (!this.cache || Date.now() - this.fetchedAt > this.TTL) this.refresh();
+    return this.cache || this.DEFAULTS;
+  },
+
+  /** Display names only — for dropdowns and classification checks. */
+  names() {
+    return this.list().map(d => d.name);
+  },
+
+  /** Fetches fresh names from /api/departments (async, fire-and-forget). */
+  refresh() {
+    fetch(`${this.API}/api/departments`)
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (data && Array.isArray(data.departments) && data.departments.length) {
+          this.cache = data.departments.map(d => ({
+            routingKey: d.routingKey || d.name,
+            name: d.name || d.routingKey,
+          }));
+          this.fetchedAt = Date.now();
+          window.dispatchEvent(new CustomEvent('minitai:deptschange', { detail: { departments: this.cache } }));
+        }
+      })
+      .catch(() => { /* server unreachable — cached/DEFAULTS stay in use */ });
+  },
+
+  /** Force-drop the cache so the next list() refetches. */
+  invalidate() {
+    this.cache = null;
+    this.fetchedAt = 0;
+  },
+
+  /** Renames a department via the Java backend; resolves {ok, message?}. */
+  rename(routingKey, newName) {
+    return fetch(`${this.API}/api/departments/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ routingKey, newName }),
+    }).then(async res => {
+      if (res.ok) {
+        this.invalidate();
+        return { ok: true };
+      }
+      const err = await res.json().catch(() => ({}));
+      return { ok: false, message: err.message || `HTTP ${res.status}` };
+    }).catch(() => ({ ok: false, message: 'Could not reach the Java server on localhost:8090.' }));
+  },
+};
+MinitAIDepts.refresh();
+
 /* ---------- Shared inline SVG icon set ---------- */
 const ICONS = {
   dashboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
@@ -26,6 +120,9 @@ const ICONS = {
   users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1.2-3 3.7-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 15.6c2 .4 3.7 1.7 4.6 4.4"/></svg>',
   chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><circle cx="12" cy="8" r="0.4" fill="currentColor"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
 };
 
 /* ---------- Session state (persisted across screens) ---------- */
@@ -46,27 +143,36 @@ const MinitAI = {
 function renderShell(activeId, { userName, role } = {}) {
   const user = MinitAI.user || { name: userName || 'Aisyah Rahman', role: role || 'Meeting Host / Manager' };
   const initials = user.name.split(' ').map(p => p[0]).slice(0, 2).join('').toUpperCase();
-  const railLink = (id, icon, label, href, extra = '') => `
+  const shellT = (key, fallback) => (typeof t === 'function' ? t(key) : fallback);
+  const railLink = (id, icon, labelKey, fallback, href, extra = '') => {
+    const label = shellT(labelKey, fallback);
+    return `
     <a class="rail__link ${activeId === id ? 'is-active' : ''}" href="${href}" title="${label}" aria-label="${label}" ${extra}>
       ${ICONS[icon]}
     </a>`;
+  };
 
   document.body.insertAdjacentHTML('afterbegin', `
     <div class="app">
       <header class="topbar">
         <div class="topbar__search">
           ${ICONS.search}
-          <input type="search" id="globalSearch" placeholder="Search tasks, meetings, departments…" />
+          <input type="search" id="globalSearch" data-i18n-placeholder="shell.search" placeholder="Search tasks, meetings, departments…" />
         </div>
         <div class="topbar__spacer"></div>
         <div class="topbar__right">
-          <span class="workspace-badge">${ICONS.workspace} YTL / UM Hackathon Workspace</span>
-          <span class="status-pill"><span class="status-pill__dot"></span> ILMU AI Connected</span>
+          <span class="workspace-badge">${ICONS.workspace} <span data-i18n="shell.workspace">YTL / UM Hackathon Workspace</span></span>
+          <span class="status-pill"><span class="status-pill__dot"></span> <span data-i18n="shell.connected">ILMU AI Connected</span></span>
+          <button type="button" class="theme-toggle" id="themeToggleBtn" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle()">${ICONS.sunMoon}</button>
+          <div class="lang-switch" role="group" data-i18n-title="shell.lang.aria" title="Interface language">
+            <button type="button" class="lang-switch__btn" data-lang-btn="en" onclick="MinitAILang.setLang('en')">EN</button>
+            <button type="button" class="lang-switch__btn" data-lang-btn="ms" onclick="MinitAILang.setLang('ms')">BM</button>
+          </div>
           <div class="user-chip">
             <div class="user-chip__avatar">${initials}</div>
             <div class="user-chip__meta">
               <span class="user-chip__name">${user.name}</span>
-              <span class="user-chip__role">${user.role === 'Department Lead' ? 'Dept Lead' : 'Host / Manager'}</span>
+              <span class="user-chip__role" data-i18n="${user.role === 'Department Lead' ? 'shell.role.lead' : 'shell.role.host'}">${user.role === 'Department Lead' ? 'Dept Lead' : 'Host / Manager'}</span>
             </div>
           </div>
         </div>
@@ -75,12 +181,12 @@ function renderShell(activeId, { userName, role } = {}) {
         <nav class="rail">
           <div class="rail__logo">M</div>
           <div class="rail__nav">
-            ${railLink('dashboard', 'dashboard', 'Dashboard', 'dashboard.html')}
-            ${railLink('transcribe', 'mic', 'New Meeting (AI Transcribe)', 'transcribe.html')}
-            ${railLink('departments', 'departments', 'Departments', 'dashboard.html#board')}
-            ${railLink('history', 'history', 'Meeting History', 'history.html')}
+            ${railLink('dashboard', 'dashboard', 'shell.nav.dashboard', 'Dashboard', 'dashboard.html')}
+            ${railLink('transcribe', 'mic', 'shell.nav.transcribe', 'New Meeting (AI Transcribe)', 'transcribe.html')}
+            ${railLink('departments', 'departments', 'shell.nav.departments', 'Departments', 'dashboard.html#board')}
+            ${railLink('history', 'history', 'shell.nav.history', 'Meeting History', 'history.html')}
           </div>
-          <a class="rail__link rail__link--danger" href="#" onclick="MinitAI.logout(); return false;" title="User Profile / Logout" aria-label="User Profile / Logout">
+          <a class="rail__link rail__link--danger" href="#" onclick="MinitAI.logout(); return false;" data-i18n-title="shell.nav.logout" title="Log Out" aria-label="Log Out">
             ${ICONS.user}
           </a>
         </nav>
@@ -88,6 +194,14 @@ function renderShell(activeId, { userName, role } = {}) {
       </div>
     </div>
   `);
+
+  // Highlight the active EN/BM toggle for the current language.
+  document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-lang-btn') === MinitAILang.lang);
+  });
+
+  // Keep the topbar theme toggle's icon/title in step with the active theme.
+  syncThemeToggle();
 
   // Move pre-rendered page content into the shell's <main>.
   const pageRoot = document.getElementById('pageRoot');
@@ -97,6 +211,19 @@ function renderShell(activeId, { userName, role } = {}) {
     pageRoot.appendChild(el);
   }
 }
+
+/** Keeps every .theme-toggle button's icon/title aligned with the theme. */
+function syncThemeToggle() {
+  document.querySelectorAll('.theme-toggle').forEach((btn) => {
+    const dark = MinitAITheme.theme === 'dark';
+    btn.innerHTML = dark ? ICONS.sun : ICONS.moon;
+    btn.title = dark ? t('shell.theme.light') : t('shell.theme.dark');
+    btn.setAttribute('aria-label', btn.title);
+    btn.setAttribute('aria-pressed', String(dark));
+  });
+}
+
+window.addEventListener('minitai:themechange', () => syncThemeToggle());
 
 /* ---------- Toasts ---------- */
 function showToast({ title, message, stacktrace, type = 'error', timeout = 9000 }) {
@@ -129,3 +256,100 @@ const CAPACITY_DEMO_EXCEPTION = {
   message: 'Marketing department is full (max 5 tasks). Task rejected — assign to another department or complete existing tasks first.',
   stacktrace: 'com.minitai.task.DepartmentCapacityExceededException: Marketing department is full (max 5 tasks)&nbsp;&nbsp;at com.minitai.task.TaskService.commit(TaskService.java:87)',
 };
+
+/* ---------- Department rename modal ----------
+ * Opens a dialog listing every department with its current display name;
+ * the user edits one and saves — the backend syncs the new name onto every
+ * related task (tasks.txt), and 'minitai:deptschange' re-renders open pages. */
+function openDepartmentRenameModal() {
+  // one modal at a time
+  const existing = document.getElementById('deptRenameModal');
+  if (existing) { existing.remove(); }
+
+  const depts = MinitAIDepts.list();
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.id = 'deptRenameModal';
+  overlay.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="deptRenameTitle">
+      <h2 class="modal__title" id="deptRenameTitle">${t('dept.rename.title')}</h2>
+      <p class="modal__sub">${t('dept.rename.sub')}</p>
+      <div class="modal__rows">
+        ${depts.map(d => `
+          <div class="modal__row" data-key="${escapeAttr(d.routingKey)}">
+            <span class="modal__row-key" title="${escapeAttr(t('dept.rename.keyHint'))}">${escapeHtmlApp(d.routingKey)}</span>
+            <input class="input modal__row-input" data-key="${escapeAttr(d.routingKey)}"
+              value="${escapeAttr(d.name)}" maxlength="30"
+              placeholder="${escapeAttr(d.routingKey)}" />
+          </div>`).join('')}
+      </div>
+      <div class="modal__error" id="deptRenameError" hidden></div>
+      <div class="modal__actions">
+        <button type="button" class="btn btn--subtle" id="deptRenameCancel">${t('dept.rename.cancel')}</button>
+        <button type="button" class="btn btn--primary" id="deptRenameSave">${t('dept.rename.save')}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  const close = () => overlay.remove();
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  overlay.querySelector('#deptRenameCancel').addEventListener('click', close);
+  overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+
+  overlay.querySelector('#deptRenameSave').addEventListener('click', async () => {
+    const saveBtn = overlay.querySelector('#deptRenameSave');
+    const errBox = overlay.querySelector('#deptRenameError');
+    errBox.hidden = true;
+    saveBtn.disabled = true;
+
+    // Collect only genuinely changed fields.
+    const edits = [];
+    overlay.querySelectorAll('.modal__row-input').forEach(input => {
+      const key = input.getAttribute('data-key');
+      const val = input.value.trim();
+      const original = depts.find(d => d.routingKey === key);
+      if (original && val && val !== original.name) edits.push({ key, val });
+    });
+
+    if (!edits.length) {
+      errBox.textContent = t('dept.rename.noChange');
+      errBox.hidden = false;
+      saveBtn.disabled = false;
+      return;
+    }
+
+    let failure = null;
+    for (const edit of edits) {
+      const result = await MinitAIDepts.rename(edit.key, edit.val);
+      if (!result.ok) { failure = result.message; break; }
+    }
+
+    if (failure) {
+      errBox.textContent = failure;
+      errBox.hidden = false;
+      saveBtn.disabled = false;
+      MinitAIDepts.refresh();
+      return;
+    }
+
+    MinitAIDepts.refresh();
+    showToast({
+      title: t('dept.rename.toast.title'),
+      message: t('dept.rename.toast.msg', { n: edits.length }),
+      type: 'success',
+      timeout: 4500,
+    });
+    close();
+  });
+
+  const first = overlay.querySelector('.modal__row-input');
+  if (first) first.focus();
+}
+
+/* Small shared escaping helpers for the modal markup. */
+function escapeHtmlApp(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function escapeAttr(s) {
+  return escapeHtmlApp(s).replace(/"/g, '&quot;');
+}

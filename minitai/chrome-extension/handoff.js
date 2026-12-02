@@ -17,6 +17,11 @@
     if (!handoff || !handoff.transcript) return;
     // Only recent handoffs apply (older than 10 minutes are stale).
     if (Date.now() - (handoff.at || 0) > 10 * 60 * 1000) return;
-    window.postMessage({ source: 'minitai-extension', type: 'TRANSCRIPT_HANDOFF', transcript: handoff.transcript }, '*');
+    window.postMessage({
+      source: 'minitai-extension',
+      type: 'TRANSCRIPT_HANDOFF',
+      transcript: handoff.transcript,
+      participants: handoff.participants,
+    }, '*');
   }).catch(() => {});
 })();

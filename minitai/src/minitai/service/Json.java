@@ -23,7 +23,7 @@ public final class Json {
     private int entryCount;
 
     // Array fields
-    private final Json[] items;
+    private Json[] items;
     private int itemCount;
 
     // Scalar text (STRING / NUMBER / BOOL / NULL)
@@ -124,11 +124,12 @@ public final class Json {
     public Json add(Json item) {
         if (type != ARRAY) throw new IllegalStateException("Not an array");
         if (itemCount == items.length) {
+            // Grow in place: callers keep the same Json reference, so the old
+            // copy-into-new-object approach silently dropped the first item
+            // added after growth and left a null hole for serialize().
             Json[] bigger = new Json[items.length * 2];
             for (int i = 0; i < itemCount; i++) bigger[i] = items[i];
-            for (int i = 0; i < itemCount; i++) items[i] = null; // cannot reassign final; copy via ctor below
-            Json merged = new Json(ARRAY, null, null, 0, bigger, itemCount, null);
-            return merged.add(item);
+            items = bigger;
         }
         items[itemCount] = item;
         itemCount++;

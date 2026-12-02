@@ -7,20 +7,37 @@ import minitai.exception.TaskNotFoundException;
  * A company department holding a fixed-capacity plain array of tasks.
  * Capacity is deliberately small (5) so DepartmentCapacityExceededException
  * is easy to demonstrate during the hackathon demo.
+ *
+ * Each department has a stable ROUTING KEY (the canonical internal name the
+ * AI classifier and capacity logic key on — "Marketing", "Finance", …) and a
+ * renameable DISPLAY NAME the user sees everywhere in the GUI. Renaming only
+ * changes the display name, so AI routing keeps working while the board,
+ * minutes, task cards and dropdowns all show the user's chosen label.
  */
 public class Department {
 
     public static final int CAPACITY = 5;
+    /** Canonical routing keys in fixed column order. */
+    public static final String[] ROUTING_KEYS = {"Marketing", "Finance", "Engineering", "Operations"};
 
+    private final String routingKey;
     private String name;
     private Task[] tasks = new Task[CAPACITY];
     private int taskCount = 0;
 
-    public Department(String name) {
+    public Department(String routingKey, String name) {
+        this.routingKey = routingKey;
         this.name = name;
     }
 
+    /** Convenience constructor: display name equals the routing key. */
+    public Department(String routingKey) {
+        this(routingKey, routingKey);
+    }
+
+    public String getRoutingKey() { return routingKey; }
     public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
 
     public Task[] getTasks() { return tasks; }
 

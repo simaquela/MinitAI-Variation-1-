@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "MinitAI Meeting Companion",
-  "version": "1.4.0",
-  "description": "Live meeting transcription via ILMU ASR v4.2 — captures ALL participants (mic + meeting tab audio), live status indicator, optional Meet/Teams/Zoom caption sync, task analysis with ILMU AI, transcript survives tab switches and panel closes, and commit to the MinitAI dashboard.",
+  "version": "1.6.0",
+  "description": "Live meeting transcription via ILMU ASR v4.2 — captures ALL participants (mic + meeting tab audio) with per-speaker labelling from the participant list, EN/BM interface switch, live renameable department names, optional Meet/Teams/Zoom caption sync, task analysis with ILMU AI, transcript survives tab switches and panel closes, and commit to the MinitAI dashboard.",
   "permissions": ["sidePanel", "activeTab", "scripting", "storage"],
   "host_permissions": [
     "http://localhost:8090/*",

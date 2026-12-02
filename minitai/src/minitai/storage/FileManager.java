@@ -85,12 +85,37 @@ public class FileManager {
     private void loadDepartments() {
         String[] lines = readLines(DEPARTMENTS_FILE);
         for (int i = 0; i < lines.length; i++) {
-            String name = lines[i].trim();
-            if (name.length() > 0) {
-                departments[departmentCount] = new Department(name);
-                departmentCount++;
+            String line = lines[i].trim();
+            if (line.length() == 0) continue;
+            String[] parts = line.split("\\|", -1);
+            if (parts.length >= 2) {
+                // routingKey|displayName — the display name is user-renameable.
+                departments[departmentCount] = new Department(parts[0].trim(), unescape(parts[1].trim()));
+            } else {
+                // Legacy single-name line: treat it as both key and display name.
+                String key = resolveRoutingKey(parts[0].trim());
+                departments[departmentCount] = new Department(key, parts[0].trim());
             }
+            departmentCount++;
         }
+    }
+
+    /**
+     * Maps a stored name to a canonical routing key so legacy/renamed
+     * departments still land in the right column after a restart.
+     */
+    private static String resolveRoutingKey(String storedName) {
+        if (storedName == null) return "Operations";
+        String s = storedName.trim().toLowerCase();
+        for (int k = 0; k < Department.ROUTING_KEYS.length; k++) {
+            if (Department.ROUTING_KEYS[k].toLowerCase().equals(s)) return Department.ROUTING_KEYS[k];
+        }
+        // fuzzy: a renamed department whose original key starts the same way
+        if (s.startsWith("mar")) return "Marketing";
+        if (s.startsWith("fin")) return "Finance";
+        if (s.startsWith("eng")) return "Engineering";
+        if (s.startsWith("ope")) return "Operations";
+        return "Operations";
     }
 
     private void loadMeetings() {
@@ -207,7 +232,7 @@ public class FileManager {
     public void saveDepartments() {
         String[] lines = new String[departmentCount];
         for (int i = 0; i < departmentCount; i++) {
-            lines[i] = escape(departments[i].getName());
+            lines[i] = escape(departments[i].getRoutingKey()) + "|" + escape(departments[i].getName());
         }
         writeLines(DEPARTMENTS_FILE, lines, departmentCount);
     }
@@ -319,6 +344,81 @@ public class FileManager {
             if (departments[i].getName().equalsIgnoreCase(name)) return departments[i];
         }
         return null;
+    }
+
+    /** Finds a department by its stable routing key; null when absent. */
+    public Department findDepartmentByKey(String routingKey) {
+        if (routingKey == null) return null;
+        for (int i = 0; i < departmentCount; i++) {
+            if (departments[i].getRoutingKey().equalsIgnoreCase(routingKey.trim())) return departments[i];
+        }
+        return null;
+    }
+
+    /**
+     * Resolves any user-supplied department reference (routing key OR current
+     * display name) to the owning Department; null when unknown.
+     */
+    public Department resolveDepartment(String reference) {
+        if (reference == null || reference.trim().isEmpty()) return null;
+        Department byKey = findDepartmentByKey(reference);
+        if (byKey != null) return byKey;
+        return findDepartment(reference.trim());
+    }
+
+    /**
+     * Renames a department's display name and syncs the new name onto every
+     * stored task in that department (tasks.txt rewritten) so the board, task
+     * cards, review dropdowns, minutes and department pages all agree.
+     * Routing keys stay untouched, keeping AI classification intact.
+     * Returns the updated Department; throws InvalidDepartmentNameException
+     * for bad/duplicate names, DepartmentNotFoundException for a bad key.
+     */
+    public Department renameDepartment(String routingKey, String newName)
+            throws minitai.exception.DepartmentNotFoundException,
+                   minitai.exception.InvalidDepartmentNameException {
+        Department dept = findDepartmentByKey(routingKey);
+        if (dept == null) {
+            throw new minitai.exception.DepartmentNotFoundException(
+                    "No department with routing key '" + routingKey + "' exists in departments.txt.");
+        }
+        String clean = newName == null ? "" : newName.trim();
+        if (clean.isEmpty()) {
+            throw new minitai.exception.InvalidDepartmentNameException(
+                    "Department name cannot be blank.");
+        }
+        if (clean.length() > 30) {
+            throw new minitai.exception.InvalidDepartmentNameException(
+                    "Department name must be 30 characters or fewer (got " + clean.length() + ").");
+        }
+        if (clean.contains("|")) {
+            throw new minitai.exception.InvalidDepartmentNameException(
+                    "Department name cannot contain the '|' character (used by the .txt storage format).");
+        }
+        for (int i = 0; i < departmentCount; i++) {
+            if (departments[i] != dept
+                    && departments[i].getName().equalsIgnoreCase(clean)
+                    && !departments[i].getName().equalsIgnoreCase(dept.getName())) {
+                throw new minitai.exception.InvalidDepartmentNameException(
+                        "Another department is already named '" + clean + "'. Names must be unique.");
+            }
+        }
+
+        String oldName = dept.getName();
+        dept.setName(clean);
+        // Sync the display name onto every stored task in this department.
+        int changed = 0;
+        for (int i = 0; i < taskCount; i++) {
+            if (tasks[i].getDepartmentName() != null
+                    && tasks[i].getDepartmentName().equalsIgnoreCase(oldName)) {
+                tasks[i].setDepartmentName(clean);
+                changed++;
+            }
+        }
+        saveDepartments();
+        if (changed > 0 || !clean.equalsIgnoreCase(oldName)) saveTasks();
+        rebuildDepartmentTasks();
+        return dept;
     }
 
     /** Toggles a task status across all departments; throws when absent. */

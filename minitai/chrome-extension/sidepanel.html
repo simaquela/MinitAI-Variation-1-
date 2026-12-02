@@ -15,23 +15,29 @@
         <span class="sp-dot sp-dot--live"></span> ILMU ASR v4.2 + LLM Live
       </div>
     </div>
-    <span class="sp-lang">EN / BM / rojak</span>
+    <div class="sp-header__right">
+      <div class="sp-lang-switch" role="group" title="Interface language / Bahasa antara muka">
+        <button type="button" class="sp-lang-btn" data-sp-lang="en">EN</button>
+        <button type="button" class="sp-lang-btn" data-sp-lang="ms">BM</button>
+      </div>
+      <span class="sp-lang">EN / BM / rojak</span>
+    </div>
   </header>
 
   <main class="sp-main">
     <!-- Capture section -->
     <section class="sp-card">
-      <div class="sp-card__title">Live Transcription</div>
+      <div class="sp-card__title" data-sp-i18n="cap.title">Live Transcription</div>
 
       <div class="sp-actions">
         <button class="sp-btn sp-btn--record" id="micBtn">
           <span class="sp-record-pulse" id="micPulse"></span>
-          <span id="micLabel">Record Mic → ILMU ASR</span>
+          <span id="micLabel" data-sp-i18n="cap.record">Record Mic → ILMU ASR</span>
         </button>
       </div>
 
       <label class="sp-field-row">
-        <span class="sp-field-label">Language</span>
+        <span class="sp-field-label" data-sp-i18n="cap.lang">Language</span>
         <select class="sp-select" id="asrLang">
           <option value="ms" selected>Bahasa Malaysia (ms)</option>
           <option value="en">English (en)</option>
@@ -39,8 +45,14 @@
         </select>
       </label>
 
+      <div class="sp-field-row sp-field-row--participants">
+        <span class="sp-field-label" data-sp-i18n="cap.participants">Participants</span>
+        <input class="sp-input" id="participantsInput" placeholder="e.g. Ahmad Fariz, Nurul Aina" />
+      </div>
+      <div class="sp-speaker-chips" id="speakerChips"></div>
+
       <label class="sp-toggle-row sp-toggle-row--voices">
-        <span>All participants — also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)</span>
+        <span data-sp-i18n="cap.allVoices">All participants — also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)</span>
         <input type="checkbox" id="allVoicesToggle" class="sp-switch" checked />
       </label>
 
@@ -55,35 +67,35 @@
       </div>
 
       <label class="sp-toggle-row">
-        <span id="syncLabel">Optional: Sync Live Captions (Meet / Teams / Zoom)</span>
+        <span id="syncLabel" data-sp-i18n="cap.sync">Optional: Sync Live Captions (Meet / Teams / Zoom)</span>
         <input type="checkbox" id="syncToggle" class="sp-switch" />
       </label>
-      <div class="sp-platform" id="platformHint">Mic recording works anywhere — no captions needed. Caption sync is optional and only reads captions already shown in the meeting tab.</div>
+      <div class="sp-platform" id="platformHint" data-sp-i18n="cap.hint">Mic recording works anywhere — no captions needed. Caption sync is optional and only reads captions already shown in the meeting tab.</div>
 
       <textarea class="sp-textarea" id="transcriptBox" spellcheck="false"
         placeholder="Speak into your mic — ILMU ASR v4.2 transcribes live (EN / BM / Manglish). Captions or pasted text also appear here…"></textarea>
-      <div class="sp-count"><span id="charCount">0</span> characters</div>
+      <div class="sp-count"><span id="charCount">0</span> <span data-sp-i18n="cap.chars">characters</span></div>
     </section>
 
     <!-- Analyze -->
-    <button class="sp-btn sp-btn--primary sp-btn--block" id="analyzeBtn">
+    <button class="sp-btn sp-btn--primary sp-btn--block" id="analyzeBtn" data-sp-i18n="act.analyze">
       ✦ Analyze with ILMU AI
     </button>
 
     <!-- Results -->
     <section class="sp-card sp-card--hidden" id="resultsCard">
-      <div class="sp-card__title">AI-Recommended Tasks <span id="taskCount" class="sp-pill">0</span></div>
+      <div class="sp-card__title"><span data-sp-i18n="act.tasks">AI-Recommended Tasks</span> <span id="taskCount" class="sp-pill">0</span></div>
       <div id="taskList"></div>
-      <button class="sp-btn sp-btn--primary sp-btn--block" id="commitBtn">
+      <button class="sp-btn sp-btn--primary sp-btn--block" id="commitBtn" data-sp-i18n="act.commit">
         ✓ Commit to Dashboard
       </button>
       <div class="sp-error sp-error--hidden" id="commitError"></div>
     </section>
 
-    <a class="sp-dashboard-link" href="http://localhost:8090/transcribe.html?fromExtension=1" target="_blank" rel="noopener">
+    <a class="sp-dashboard-link" href="http://localhost:8090/transcribe.html?fromExtension=1" target="_blank" rel="noopener" data-sp-i18n="act.send">
       Send Transcript to Web App &amp; Open ↗
     </a>
-    <a class="sp-dashboard-link" href="http://localhost:8090" target="_blank" rel="noopener">
+    <a class="sp-dashboard-link" href="http://localhost:8090" target="_blank" rel="noopener" data-sp-i18n="act.open">
       Open Full Kanban Dashboard ↗
     </a>
   </main>

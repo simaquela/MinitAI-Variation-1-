@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Department Detail · MinitAI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="page" id="page">
+    <div class="page__title-row">
+      <div>
+        <div class="dept-backlink">
+          <a href="dashboard.html" class="dept-backlink__a">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+            <span data-i18n="dept.back">← Back to Board</span>
+          </a>
+        </div>
+        <h1 class="page__title"><span id="deptName">…</span> <span class="dept-title-suffix" data-i18n="dept.titleSuffix">Department</span></h1>
+        <p class="page__subtitle" data-i18n="dept.subtitle">Full breakdown of every task in this department — priority formula, deadlines and source meeting</p>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <button class="btn btn--subtle" id="deptRenameBtn" onclick="openDepartmentRenameModal()" style="gap: 6px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>
+          <span data-i18n="dept.rename.button">Rename Departments</span>
+        </button>
+        <span class="capacity-pill" id="deptCapacityPill">…</span>
+      </div>
+    </div>
+
+    <div class="dept-layout">
+      <!-- Left: task cards with explanations -->
+      <section style="display: flex; flex-direction: column; gap: 12px;" id="deptTasks">
+        <div class="empty-state" id="deptLoading" data-i18n="dept.loading">Loading department tasks from the Java backend…</div>
+      </section>
+
+      <!-- Right: department explainer -->
+      <aside class="dept-explainer">
+        <section class="card panel">
+          <h2 class="panel__title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><circle cx="12" cy="8" r="0.4" fill="currentColor"/></svg>
+            <span data-i18n="dept.about.title">About this department</span>
+          </h2>
+          <p class="dept-explainer__text" id="deptAboutText">…</p>
+          <div class="capacity-bar" style="margin-top: 12px;"><div class="capacity-bar__fill" id="deptCapacityBar" style="width:0%"></div></div>
+          <p class="dept-explainer__hint" id="deptCapacityHint">…</p>
+        </section>
+
+        <section class="card panel">
+          <h2 class="panel__title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+            <span data-i18n="dept.formula.title">How priority is calculated</span>
+          </h2>
+          <ul class="dept-explainer__list">
+            <li><span class="badge badge--urgent">UrgentTask</span> <code>90 + max(0, 10 − deadlineDays)</code></li>
+            <li><span class="badge badge--client">ClientDeliverable</span> <code>75 + max(0, 10 − deadlineDays)</code></li>
+            <li><span class="badge badge--routine">RoutineTask</span> <code>40 + max(0, 10 − deadlineDays)</code></li>
+          </ul>
+          <p class="dept-explainer__hint" data-i18n="dept.formula.hint">Overridden polymorphically in each Task subclass — the tighter the deadline, the higher the score.</p>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script src="lang.js"></script>
+  <script src="app.js"></script>
+  <script>
+    renderShell('departments');
+
+    const API = 'http://localhost:8090';
+    const CAP = 5;
+    const TYPE_BADGES = { URGENT: 'badge--urgent', CLIENT: 'badge--client', ROUTINE: 'badge--routine' };
+    const TYPE_LABELS = { URGENT: 'UrgentTask', CLIENT: 'ClientDeliverable', ROUTINE: 'RoutineTask' };
+
+    // Department voice for the explainer — grounded in how the backend
+    // actually routes transcripts (IlmuAiService keyword classification).
+    const DEPT_PROFILE = {
+      Marketing: {
+        en: 'Owns everything client-facing: pitch decks, slide content, campaigns, mockups, social media and brand material. MinitAI routes a line here when the transcript mentions "marketing", "slides", "pitch", "campaign", "promo", "iklan" or "brand".',
+        ms: 'Mempunyai semua bahan berorientasikan pelanggan: slaid pitch, kandungan, kempen, mockup, media sosial dan bahan jenama. MinitAI menghala baris ke sini apabila transkrip menyebut "marketing", "slides", "pitch", "campaign", "promo", "iklan" atau "brand".',
+      },
+      Finance: {
+        en: 'Guardian of budgets, invoices, payments and spend approvals. Lines mentioning "finance", "budget", "kos", "invoice", "payment" or "bayaran" land on this board.',
+        ms: 'Penjaga bajet, invois, bayaran dan kelulusan perbelanjaan. Baris yang menyebut "finance", "budget", "kos", "invoice", "payment" atau "bayaran" akan berada di papan ini.',
+      },
+      Engineering: {
+        en: 'Handles the product itself: bug fixes, deployments, servers, login/auth, APIs and releases. Triggered by "engineering", "bug", "deploy", "server", "login", "api" or "release".',
+        ms: 'Mengendalikan produk itu sendiri: pembetulan pepijat, deployment, pelayan, log masuk/auth, API dan keluaran. Dicetuskan oleh "engineering", "bug", "deploy", "server", "login", "api" atau "release".',
+      },
+      Operations: {
+        en: 'Keeps the company running: logistics, procurement, stock, room bookings, catering and admin. Also the default board for general action items that fit no other department.',
+        ms: 'Memastikan syarikat beroperasi: logistik, perolehan, stok, tempahan bilik, katering dan pentadbiran. Juga papan lalai untuk item tindakan am yang tidak sesuai dengan jabatan lain.',
+      },
+    };
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    // Accept either the routing key (preferred, stable across renames) or a
+    // display name from older links.
+    const deptRef = params.get('dept') || 'Marketing';
+    let deptName = deptRef;
+    let deptKey = deptRef;
+
+    function taskExplanation(task) {
+      const parts = [];
+      parts.push(t('dash.exp.origin', { id: task.meetingId || '—' }));
+      parts.push(t('dash.exp.deadline', { n: task.deadlineDays ?? '—' }));
+      if (task.taskType === 'URGENT') {
+        parts.push(t('dash.exp.urgent', { n: task.priorityScore }));
+      } else if (task.taskType === 'CLIENT') {
+        parts.push(t('dash.exp.client', { n: task.priorityScore }));
+      } else {
+        parts.push(t('dash.exp.routine', { n: task.priorityScore }));
+      }
+      parts.push(task.status === 'COMPLETED' ? t('dash.exp.done') : t('dash.exp.pending'));
+      return parts;
+    }
+
+    function deadlineTag(task) {
+      const days = task.deadlineDays;
+      if (days == null) return '';
+      const critical = days <= 2 && task.status !== 'COMPLETED';
+      return `
+        <span class="deadline-tag ${critical ? 'deadline-tag--critical' : ''}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+          ${task.deadlineWarning || t('dash.escalation', { n: days })}
+        </span>`;
+    }
+
+    async function loadDepartment() {
+      document.getElementById('deptName').textContent = deptName;
+      document.title = `${deptName} · MinitAI`;
+      renderExplainer(0, 0);
+
+      let dep = null;
+      try {
+        const res = await fetch(`${API}/api/dashboard`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        // resolve by routing key first, then by display name
+        dep = (data.departments || []).find(d => (d.routingKey || d.name) === deptRef) 
+           || (data.departments || []).find(d => d.name === deptRef);
+        if (!dep) {
+          document.getElementById('deptTasks').innerHTML =
+            `<div class="empty-state">${esc(t('dept.notFound', { name: deptRef }))}</div>`;
+          return;
+        }
+        deptName = dep.name;
+        deptKey = dep.routingKey || dep.name;
+        document.getElementById('deptName').textContent = deptName;
+        document.title = `${deptName} · MinitAI`;
+      } catch (err) {
+        document.getElementById('deptTasks').innerHTML =
+          `<div class="empty-state">${esc(t('dash.unreachable', { err: err.message }))}</div>`;
+        return;
+      }
+
+      const active = dep.tasks.filter(task => task.status !== 'COMPLETED').length;
+      renderExplainer(active, dep.capacity);
+
+      const wrap = document.getElementById('deptTasks');
+      wrap.innerHTML = dep.tasks.map(task => `
+        <article class="task-card dept-task ${task.status === 'COMPLETED' ? 'is-done' : ''}">
+          <div class="task-card__badges">
+            <span class="badge ${TYPE_BADGES[task.taskType] || 'badge--routine'}">${TYPE_LABELS[task.taskType] || task.taskType}</span>
+            <span class="badge badge--completed" style="${task.status === 'COMPLETED' ? '' : 'display:none'}">${esc(t('dash.completed'))}</span>
+          </div>
+          <h4 class="task-card__title">${esc(task.title)}</h4>
+          <p class="task-card__desc">${esc(task.description)}</p>
+          <div class="task-card__meta">
+            <span class="priority-badge ${task.priorityScore >= 85 ? 'priority-badge--high' : task.priorityScore >= 60 ? 'priority-badge--med' : ''}">${esc(t('dash.priority', { n: task.priorityScore }))}</span>
+            ${deadlineTag(task)}
+          </div>
+          <ul class="task-card__detail-list task-card__detail-list--open">
+            ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
+          </ul>
+          <div class="task-card__actions">
+            <button class="icon-btn icon-btn--complete" title="${esc(t('dash.toggle.title'))}" aria-label="${esc(t('dash.toggle.title'))}"
+              onclick="toggleTask('${esc(task.taskId)}')">${ICONS.check}</button>
+            <button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
+              onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>
+          </div>
+        </article>`).join('') || `<div class="empty-state">${esc(t('dept.noTasks'))}</div>`;
+    }
+
+    function renderExplainer(active, capacity) {
+      const pill = document.getElementById('deptCapacityPill');
+      const full = active >= capacity && capacity > 0;
+      pill.textContent = t('dash.col.count', { n: active, cap: capacity || CAP });
+      pill.classList.toggle('is-full', full);
+      const pct = capacity > 0 ? Math.min(100, Math.round((active / capacity) * 100)) : 0;
+      document.getElementById('deptCapacityBar').style.width = pct + '%';
+      document.getElementById('deptCapacityBar').classList.toggle('is-full', full);
+      document.getElementById('deptCapacityHint').textContent =
+        full ? t('dept.capacity.full', { n: capacity }) : t('dept.capacity.slots', { n: Math.max(0, capacity - active) });
+      const profile = DEPT_PROFILE[deptKey];
+      document.getElementById('deptAboutText').textContent = profile
+        ? profile[MinitAILang.lang === 'ms' ? 'ms' : 'en']
+        : t('dept.notFound', { name: deptName });
+    }
+
+    async function toggleTask(taskId) {
+      try {
+        const res = await fetch(`${API}/api/tasks/toggle`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast({ title: t('dash.toast.toggle.title'), message: err.message || `HTTP ${res.status}` });
+          return;
+        }
+        await loadDepartment();
+      } catch {
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
+      }
+    }
+
+    async function deleteTask(taskId) {
+      try {
+        const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast({ title: t('dash.toast.delete.title'), message: err.message || `HTTP ${res.status}` });
+          return;
+        }
+        showToast({ title: t('dash.toast.deleted.title'), message: t('dash.toast.deleted.msg'), type: 'success', timeout: 4000 });
+        await loadDepartment();
+      } catch {
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
+      }
+    }
+
+    loadDepartment();
+
+    // Re-render data-driven views when the interface language flips.
+    window.addEventListener('minitai:langchange', () => loadDepartment());
+    // A rename in the modal reloads this page too (URL stays keyed by routing
+    // key so the same department keeps showing with its new display name).
+    window.addEventListener('minitai:deptschange', () => loadDepartment());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) loadDepartment(); });
+  </script>
+</body>
+</html>

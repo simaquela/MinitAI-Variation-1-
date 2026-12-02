@@ -2,6 +2,18 @@
 
 Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU AI.
 
+> **Feature round 2 (2026-12-03).** Department renaming + dark mode, verified live:
+> 1. **Renameable departments (fully synced).** Each department has a fixed internal *routing key* (Marketing/Finance/Engineering/Operations — what the AI classifier and capacity logic key on) and a renameable *display name*. A pencil button on every board column (and the department page) opens a rename dialog; `FileManager.renameDepartment()` rewrites `departments.txt` (now `routingKey|displayName`) **and every related task in tasks.txt**, so the board, task cards, review dropdowns, minutes prose, keyword highlighting, mapping table, history labels and the Chrome extension all pick up the new name instantly. `/api/ai/analyze` tells ILMU the display-name mapping so minutes read naturally (e.g. "Marketing (Pemasaran)"), and `/api/meetings/commit` resolves either routing keys or display names. New endpoints: `GET /api/departments`, `POST /api/departments/rename`; new custom exceptions `InvalidDepartmentNameException` (blank/pipe/too-long/duplicate) and `DepartmentNotFoundException` (404). Renames survive server restarts (legacy single-name `departments.txt` lines migrate automatically).
+> 2. **Dark mode.** A full dark palette via CSS variables on `<html data-theme="dark">` — same layout, features, badges and highlights, remapped colors (dark surfaces, adjusted badge/keyword tones, dark login gradient). Toggle in the topbar next to EN/BM (and on the login screen); preference persists in `localStorage.minitai.theme` and applies before first paint (no flash). Bump `manifest.json` version after pulling so the extension reloads cleanly.
+>
+> Fixed in the same round: `MinitAIDepts` caches live department names for all pages (was a hardcoded `DEPTS` array in review.html/sidepanel.js that would desync after a rename).
+
+> **Feature round (2026-12-03).** Two user-requested features were added and verified live:
+> 1. **AI keyword highlighting + participant-name fidelity.** `POST /api/ai/analyze` now returns a `keywords` array (participant names that appear in the minutes, task-bearing departments, and deadline phrases). The Review screen highlights them in the minutes editor — indigo = participant, blue = department, amber = deadline — with a legend under the editor. A Java-side fuzzy-match pass (word-level Levenshtein, distance ≤ 2 for 5+ letter words) snaps ASR misspellings to the exact attendee list, so "Ahmad Farez"/"Nurul Ainah" become "Ahmad Fariz"/"Nurul Aina" in the minutes and task text. The live ILMU prompt also demands exact participant spelling.
+> 2. **Expandable dashboard cards + department detail pages.** Every task card has a **Details** toggle that expands an explanation panel inline (source meeting, deadline, the exact polymorphic priority formula from `UrgentTask`/`ClientDeliverable`/`RoutineTask`, and capacity status). Each department column header links to a new **department.html?dept=…** page with the full task breakdown, a department profile explaining how MinitAI routes transcript lines to it, the priority formula reference, and live capacity.
+>
+> Bug fixes in the same round: `Json.add()` array growth previously dropped the first item added past the initial capacity of 8 and left a null hole that crashed `serialize()` with an NPE (found live while testing the keywords array); it now grows in place. `review.html`'s minutes renderer also HTML-escapes AI output before injecting it (and no longer corrupts `**bold**` markers that span line breaks).
+
 > **Bug-fix round (2026-11-29).** Three user-reported bugs were fixed:
 > 1. **Analyzer did nothing on localhost** — a JS SyntaxError in `review.html` (a template literal opened with a backtick but closed with a quote) killed the whole review-page script, so analysis never rendered. Fixed; the flow was verified live end-to-end (ILMU LIVE analysis → 3 tasks → commit → dashboard).
 > 2. **Commit "did not work"** — same script error left the commit button unwired, *and* the dashboard rendered 14 hardcoded demo tasks instead of calling `GET /api/dashboard`. The dashboard now loads all tasks/meetings live from the Java backend, and toggle/delete call `POST /api/tasks/toggle` / `DELETE /api/tasks` (persisted to tasks.txt). It also auto-refreshes when the tab regains focus, so extension/Review commits appear.
@@ -39,9 +51,10 @@ The login screen also has a **Demo Quick Login** link.
 | # | Screen | File | What it does |
 |---|--------|------|--------------|
 | 1 | Login | `minitai/frontend/index.html` | Split-screen enterprise login with role selector and Demo Quick Login |
-| 2 | Dashboard | `minitai/frontend/dashboard.html` | KPI row, 4-column department Kanban (capacity 5/dept), task cards with priority & escalation badges, error toast |
+| 2 | Dashboard | `minitai/frontend/dashboard.html` | KPI row, 4-column department Kanban (capacity 5/dept), task cards with priority & escalation badges, expandable detail panels, department drill-down links, error toast |
+| 2b | Department Detail | `minitai/frontend/department.html` | Per-department page: full task breakdown with explanations, routing profile, priority formula, live capacity |
 | 3 | New Meeting / AI Transcribe | `minitai/frontend/transcribe.html` | **Live ILMU ASR v4.2 voice transcription** (EN / BM) in 5-second chunks, `.txt` upload, sample transcript loader, Manglish→department mapping preview |
-| 4 | Human-in-the-Loop Review | `minitai/frontend/review.html` | Editable formal minutes + AI-recommended task rows before commit |
+| 4 | Human-in-the-Loop Review | `minitai/frontend/review.html` | Editable formal minutes with **AI keyword highlighting** (participants/departments/deadlines) + AI-recommended task rows before commit |
 | 5 | Meeting History & Archive | `minitai/frontend/history.html` | Searchable master-detail list with formal minutes, original transcript accordion, and task outcomes |
 
 All screens share a persistent navigation shell (dark indigo icon rail + top header with global search, workspace badge, "ILMU AI Connected" status pill, and user avatar).
@@ -60,8 +73,10 @@ All screens share a persistent navigation shell (dark indigo icon rail + top hea
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/api/login` | Body `{"username","password"}` → auth + role |
+| `GET` | `/api/departments` | Live department list with routing keys + renameable display names |
+| `POST` | `/api/departments/rename` | Body `{"routingKey","newName"}` → renames the display name and syncs every related task (400 `InvalidDepartmentNameException`, 404 `DepartmentNotFoundException`) |
 | `GET` | `/api/dashboard` | Department capacity overview with tasks |
-| `POST` | `/api/ai/analyze` | Body `{"transcript": "..."}` → ILMU AI formal minutes + recommended tasks (or offline heuristic fallback) |
+| `POST` | `/api/ai/analyze` | Body `{"transcript", "title", "participants", "minutesLanguage"}` → ILMU AI formal minutes + recommended tasks + `keywords` array (participants/departments/deadlines, highlighted in the Review GUI); participant names are fuzzy-corrected to the attendee list (or offline heuristic fallback) |
 | `POST` | `/api/asr/transcribe` | Raw audio body + `?language=en\|ms` → ILMU ASR v4.2 live transcription (English & Bahasa Malaysia) |
 | `GET` | `/api/asr/status` | ASR engine availability (`ilmu-asr-v4.2`, supported languages) |
 | `POST` | `/api/meetings/commit` | Body `{"title","date","formalMinutes","tasks":[...]}` → commits tasks (max **5 per department**; returns `409 DepartmentCapacityExceededException` when full, `400 DuplicateMeetingException` for repeat titles) |

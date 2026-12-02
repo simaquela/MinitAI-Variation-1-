@@ -27,6 +27,9 @@ public class IlmuAiService {
     public static final String SOURCE_LIVE = "ILMU_LIVE";
     public static final String SOURCE_OFFLINE = "OFFLINE_FALLBACK";
 
+    /** Canonical routing keys — always fixed even when display names change. */
+    private static final String[] DEPARTMENT_KEYS = {"Marketing", "Finance", "Engineering", "Operations"};
+
     private final String apiKey;
     private final String apiUrl;
     private final String model;
@@ -91,30 +94,82 @@ public class IlmuAiService {
 
     /** Analyzes a raw transcript; always returns a usable result. */
     public AnalyzeResult analyzeTranscript(String transcript, String meetingTitle) {
+        return analyzeTranscript(transcript, meetingTitle, new String[0], "en");
+    }
+
+    /**
+     * Analyzes a raw transcript with an optional participant list. When the
+     * transcript lines carry "Name:" speaker labels, the formal minutes can
+     * attribute each discussion point to the right participant.
+     * Always returns a usable result.
+     */
+    public AnalyzeResult analyzeTranscript(String transcript, String meetingTitle, String[] participants) {
+        return analyzeTranscript(transcript, meetingTitle, participants, "en");
+    }
+
+    /**
+     * Full analyze call: participant list plus minutesLanguage ("en" or "ms").
+     * "ms" makes the live model and the offline parser write the formal
+     * minutes (and task text) in Bahasa Melayu; department and taskType enum
+     * values stay in their canonical English form so routing keeps working.
+     * departments maps routing keys to the user's display names so minutes
+     * and task text use the renamed labels; pass null for defaults.
+     * Always returns a usable result.
+     */
+    public AnalyzeResult analyzeTranscript(String transcript, String meetingTitle, String[] participants, String minutesLanguage) {
+        return analyzeTranscript(transcript, meetingTitle, participants, minutesLanguage, null);
+    }
+
+    /** Analyzes with default (routing-key) department labels. */
+    public AnalyzeResult analyzeTranscript(String transcript, String meetingTitle, String[] participants,
+                                           String minutesLanguage, String[][] departments) {
         if (isLiveConfigured()) {
             try {
-                AnalyzeResult live = callIlmuLive(transcript, meetingTitle);
+                AnalyzeResult live = callIlmuLive(transcript, meetingTitle, participants, minutesLanguage, departments);
                 if (live != null) return live;
             } catch (Exception ignored) {
                 // network failure -> fall through to offline parser
             }
         }
-        return offlineAnalyze(transcript, meetingTitle);
+        return offlineAnalyze(transcript, meetingTitle, participants, minutesLanguage, departments);
+    }
+
+    /** Maps a routing key to the user's display name (or the key itself). */
+    private static String displayDepartment(String routingKey, String[][] departments) {
+        if (departments != null) {
+            for (int i = 0; i < departments.length; i++) {
+                if (departments[i] != null && departments[i].length >= 2
+                        && departments[i][0] != null && departments[i][0].equalsIgnoreCase(routingKey)) {
+                    return departments[i][1];
+                }
+            }
+        }
+        return routingKey;
     }
 
     // ---------------- Live ILMU AI request ----------------
 
-    private AnalyzeResult callIlmuLive(String transcript, String meetingTitle) throws Exception {
+    private AnalyzeResult callIlmuLive(String transcript, String meetingTitle, String[] participants,
+                                       String minutesLanguage, String[][] departments) throws Exception {
         Json request = Json.newObject();
         request.put("model", model);
         Json messages = Json.newArray();
         Json sys = Json.newObject();
         sys.put("role", "system");
-        sys.put("content", buildSystemPrompt());
+        sys.put("content", buildSystemPrompt(participants, minutesLanguage, departments));
         Json user = Json.newObject();
         user.put("role", "user");
-        user.put("content", "Meeting title: " + (meetingTitle == null ? "Untitled" : meetingTitle)
-                + "\nRaw transcript (Malay / Manglish / English):\n" + transcript);
+        StringBuilder userContent = new StringBuilder();
+        userContent.append("Meeting title: ").append(meetingTitle == null ? "Untitled" : meetingTitle);
+        if (participants != null && participants.length > 0) {
+            userContent.append("\nParticipants (attendees): ");
+            for (int i = 0; i < participants.length; i++) {
+                if (i > 0) userContent.append(", ");
+                userContent.append(participants[i]);
+            }
+        }
+        userContent.append("\nRaw transcript (Malay / Manglish / English):\n").append(transcript);
+        user.put("content", userContent.toString());
         messages.add(sys);
         messages.add(user);
         request.put("messages", messages);
@@ -165,31 +220,103 @@ public class IlmuAiService {
             String department = t.getString("department");
             String taskType = t.getString("taskType");
             int deadlineDays = t.getInt("deadlineDays");
+            String routingKey = normalizeDepartment(department);
             tasks[count] = buildTask("T-" + (taskSeq + i + 1), title,
                     description == null ? "" : description,
-                    normalizeDepartment(department),
+                    displayDepartment(routingKey, departments),
                     normalizeType(taskType),
                     Math.max(1, deadlineDays));
             count++;
         }
         if (count == 0) return null;
         taskSeq += count;
-        return new AnalyzeResult(formalMinutes, tasks, count, SOURCE_LIVE);
+
+        // Fidelity pass: the transcript's ASR text may misspell attendee
+        // names; snap near-miss spellings to the exact participant list so
+        // the minutes attribute actions to the right person.
+        String correctedMinutes = correctParticipantNames(formalMinutes, participants);
+        for (int i = 0; i < count; i++) {
+            tasks[i].setTitle(correctParticipantNames(tasks[i].getTitle(), participants));
+            tasks[i].setDescription(correctParticipantNames(tasks[i].getDescription(), participants));
+        }
+
+        String[] keywords = extractKeywords(correctedMinutes, tasks, count, participants, departments);
+        return new AnalyzeResult(correctedMinutes, tasks, count, SOURCE_LIVE, keywords);
     }
 
-    private String buildSystemPrompt() {
-        return "You are MinitAI, a Malaysian corporate meeting intelligence engine for YTL AI Labs. "
+    private String buildSystemPrompt(String[] participants, String minutesLanguage, String[][] departments) {
+        boolean malayMinutes = "ms".equals(minutesLanguage);
+        // The AI must return routing keys, but the minutes prose should use the
+        // user's department display names. When departments are renamed we tell
+        // the model the mapping so minutes read naturally.
+        StringBuilder deptSpec = new StringBuilder();
+        StringBuilder deptNote = new StringBuilder();
+        if (departments != null && departments.length > 0) {
+            for (int i = 0; i < departments.length; i++) {
+                if (departments[i] == null || departments[i].length < 2) continue;
+                String key = departments[i][0];
+                String display = departments[i][1];
+                if (key == null || display == null || key.trim().isEmpty()) continue;
+                if (deptSpec.length() > 0) deptSpec.append("|");
+                deptSpec.append(key.trim());
+                if (!key.trim().equals(display.trim())) {
+                    if (deptNote.length() > 0) deptNote.append("; ");
+                    deptNote.append(key.trim()).append(" is called \"").append(display.trim()).append("\"");
+                }
+            }
+        }
+        if (deptSpec.length() == 0) {
+            for (int i = 0; i < DEPARTMENT_KEYS.length; i++) {
+                if (i > 0) deptSpec.append("|");
+                deptSpec.append(DEPARTMENT_KEYS[i]);
+            }
+        }
+        String prompt = "You are MinitAI, a Malaysian corporate meeting intelligence engine for YTL AI Labs. "
                 + "Translate and formalize Bahasa Melayu, English and Manglish (Bahasa Rojak) meeting speech "
-                + "into structured formal meeting minutes in professional English. "
+                + "into structured formal meeting minutes in "
+                + (malayMinutes
+                    ? "formal professional Bahasa Melayu (Bahasa Malaysia baku). Section headings must be "
+                      + "Tajuk Mesyuarat, Hadirin, Agenda, Perbincangan, dan Item Tindakan. "
+                    : "professional English. ")
                 + "Then recommend department-segregated action items. "
                 + "Respond with STRICT JSON only, no markdown, matching exactly: "
                 + "{\"formalMinutes\":\"...\", \"tasks\":[{\"title\":\"...\", \"description\":\"...\", "
-                + "\"department\":\"Marketing|Finance|Engineering|Operations\", "
+                + "\"department\":\"" + deptSpec + "\", "
                 + "\"taskType\":\"URGENT|CLIENT|ROUTINE\", \"deadlineDays\": 5}]} "
-                + "Rules: formalMinutes must contain sections Agenda, Discussion, Action Items. "
+                + "Rules: formalMinutes must contain sections "
+                + (malayMinutes ? "Agenda, Perbincangan, Item Tindakan. " : "Agenda, Discussion, Action Items. ")
                 + "Each task needs a department, type and deadline in days. "
-                + "Language of transcripts may be 'Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah'. "
-                + "Output ONLY the JSON object.";
+                + "IMPORTANT: department and taskType values in the JSON tasks MUST be exactly the routing keys "
+                + "(" + deptSpec + ") and URGENT/CLIENT/ROUTINE for routing. "
+                + (deptNote.length() > 0
+                    ? "In the formalMinutes prose, refer to departments by their display names: " + deptNote + ". "
+                    : "")
+                + (malayMinutes
+                    ? "Task titles and descriptions must be in Bahasa Melayu. "
+                    : "Task titles and descriptions must be in English. ")
+                + "Language of transcripts may be 'Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah'. ";
+        if (participants != null && participants.length > 0) {
+            StringBuilder names = new StringBuilder();
+            for (int i = 0; i < participants.length; i++) {
+                if (i > 0) names.append(", ");
+                names.append(participants[i]);
+            }
+            prompt = prompt
+                    + "The transcript lines may be prefixed with 'Name:' speaker labels from this participant list: "
+                    + names + ". "
+                    + "IMPORTANT: spell every participant name EXACTLY as written in that list "
+                    + "(same capitalisation and spelling, e.g. 'Ahmad Fariz' stays 'Ahmad Fariz') "
+                    + "whenever the name appears in the minutes, task titles or descriptions. "
+                    + "In the formalMinutes "
+                    + (malayMinutes ? "Perbincangan" : "Discussion")
+                    + " section, attribute each point to its speaker by name "
+                    + (malayMinutes
+                        ? "(e.g. 'Ahmad Fariz melaporkan bahawa...'), so every part of the minutes is properly labelled. "
+                        : "(e.g. 'Ahmad Fariz reported that...'), so every part of the minutes is properly labelled. ")
+                    + "If a line has no speaker label, attribute it to the chair/meeting host. ";
+        }
+        prompt = prompt + "Output ONLY the JSON object.";
+        return prompt;
     }
 
     // ---------------- Offline Malay/Manglish fallback parser ----------------
@@ -200,6 +327,26 @@ public class IlmuAiService {
      * formal minutes. Used when ILMU AI is unreachable.
      */
     public AnalyzeResult offlineAnalyze(String transcript, String meetingTitle) {
+        return offlineAnalyze(transcript, meetingTitle, new String[0]);
+    }
+
+    /**
+     * Same as {@link #offlineAnalyze(String, String)} but preserves the
+     * "Name:" speaker labels of the transcript in the Discussion section so
+     * minutes remain attributed when the offline parser runs.
+     */
+    public AnalyzeResult offlineAnalyze(String transcript, String meetingTitle, String[] participants) {
+        return offlineAnalyze(transcript, meetingTitle, participants, "en");
+    }
+
+    /** Offline parser with minutes language: "ms" writes the minutes in Bahasa Melayu. */
+    public AnalyzeResult offlineAnalyze(String transcript, String meetingTitle, String[] participants, String minutesLanguage) {
+        return offlineAnalyze(transcript, meetingTitle, participants, minutesLanguage, null);
+    }
+
+    /** Offline parser with department display-name mapping. */
+    public AnalyzeResult offlineAnalyze(String transcript, String meetingTitle, String[] participants,
+                                        String minutesLanguage, String[][] departments) {
         String[] sentences = splitSentences(transcript);
         Task[] found = new Task[sentences.length];
         int count = 0;
@@ -215,13 +362,34 @@ public class IlmuAiService {
 
             String title = buildTaskTitle(sentence);
             Task task = buildTask("T-" + (++taskSeq), title, "Action item derived from: \"" + sentence.trim() + "\"",
-                    department, type, deadline);
+                    displayDepartment(department, departments), type, deadline);
             found[count] = task;
             count++;
         }
 
-        String minutes = buildFormalMinutes(meetingTitle, transcript, found, count);
-        return new AnalyzeResult(minutes, found, count, SOURCE_OFFLINE);
+        String minutes = buildFormalMinutes(meetingTitle, transcript, found, count, participants, minutesLanguage);
+        minutes = correctParticipantNames(minutes, participants);
+        minutes = replaceDepartmentNames(minutes, departments);
+        for (int i = 0; i < count; i++) {
+            found[i].setTitle(correctParticipantNames(found[i].getTitle(), participants));
+            found[i].setDescription(correctParticipantNames(found[i].getDescription(), participants));
+        }
+        String[] keywords = extractKeywords(minutes, found, count, participants, departments);
+        return new AnalyzeResult(minutes, found, count, SOURCE_OFFLINE, keywords);
+    }
+
+    /** Rewrites canonical department names to display names in minutes text. */
+    private static String replaceDepartmentNames(String text, String[][] departments) {
+        if (text == null || departments == null) return text;
+        String result = text;
+        for (int i = 0; i < departments.length; i++) {
+            if (departments[i] == null || departments[i].length < 2) continue;
+            String key = departments[i][0];
+            String display = departments[i][1];
+            if (key == null || display == null || key.equals(display)) continue;
+            result = result.replace(key, display);
+        }
+        return result;
     }
 
     private static String[] splitSentences(String text) {
@@ -265,6 +433,8 @@ public class IlmuAiService {
     private static String buildTaskTitle(String sentence) {
         String cleaned = sentence.trim();
         if (cleaned.isEmpty()) return "Follow-up action";
+        // strip a leading "Name:" speaker label (added by the transcribe UI)
+        cleaned = stripSpeakerLabel(cleaned);
         // strip leading rojak fillers for a cleaner action title
         String[] fillers = new String[] {"eh, ", "eh ", "lah, ", "okay ", "ok ", "so ", "macam "};
         for (int i = 0; i < fillers.length; i++) {
@@ -277,37 +447,254 @@ public class IlmuAiService {
         return Character.toUpperCase(cleaned.charAt(0)) + cleaned.substring(1);
     }
 
-    private String buildFormalMinutes(String title, String transcript, Task[] tasks, int count) {
+    /** Removes a leading "Name:" speaker label, e.g. "Ahmad Fariz: fix the bug" -> "fix the bug". */
+    private static String stripSpeakerLabel(String line) {
+        if (line == null) return line;
+        int colon = line.indexOf(':');
+        if (colon <= 1 || colon > 31) return line; // no short name-like prefix
+        for (int i = 0; i < colon; i++) {
+            char c = line.charAt(i);
+            boolean ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                    || c == ' ' || c == '.' || c == '\'' || c == '-';
+            if (!ok) return line; // not a plain name — keep the text untouched
+        }
+        String rest = line.substring(colon + 1).trim();
+        return rest.isEmpty() ? line : rest;
+    }
+
+    private String buildFormalMinutes(String title, String transcript, Task[] tasks, int count, String[] participants, String minutesLanguage) {
+        boolean malay = "ms".equals(minutesLanguage);
         StringBuilder sb = new StringBuilder();
-        sb.append("FORMAL MEETING MINUTES\n");
-        sb.append("Meeting: ").append(title == null || title.trim().isEmpty() ? "Untitled Meeting" : title.trim()).append("\n");
-        sb.append("Prepared by: MinitAI (Offline Fallback Parser)\n\n");
-        sb.append("1. AGENDA\n");
-        sb.append("   - Review of matters raised in the recorded meeting discussion.\n\n");
-        sb.append("2. DISCUSSION\n");
+        sb.append(malay ? "MINIT MESYUARAT FORMAL\n" : "FORMAL MEETING MINUTES\n");
+        sb.append(malay ? "Mesyuarat: " : "Meeting: ").append(title == null || title.trim().isEmpty() ? (malay ? "Mesyuarat Tanpa Tajuk" : "Untitled Meeting") : title.trim()).append("\n");
+        sb.append(malay ? "Disediakan oleh: MinitAI (Penganalisis Sandaran Luar Talian)\n" : "Prepared by: MinitAI (Offline Fallback Parser)\n");
+        if (participants != null && participants.length > 0) {
+            sb.append(malay ? "Hadirin: " : "Participants: ");
+            for (int i = 0; i < participants.length; i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(participants[i]);
+            }
+            sb.append("\n");
+        }
+        sb.append("\n1. ").append(malay ? "AGENDA\n" : "AGENDA\n");
+        sb.append(malay
+                ? "   - Semakan perkara yang dibangkitkan dalam perbincangan mesyuarat yang dirakam.\n\n"
+                : "   - Review of matters raised in the recorded meeting discussion.\n\n");
+        sb.append("2. ").append(malay ? "PERBINCANGAN\n" : "DISCUSSION\n");
         String[] sentences = splitSentences(transcript);
         int discussion = 0;
         for (int i = 0; i < sentences.length; i++) {
             String s = sentences[i].trim();
             if (s.isEmpty()) continue;
             discussion++;
-            sb.append("   ").append(discussion).append(". ").append(Character.toUpperCase(s.charAt(0))).append(s.substring(1)).append(".\n");
+            // Keep the "Name:" speaker label so each part stays attributed.
+            sb.append("   ").append(discussion).append(". ")
+                    .append(Character.toUpperCase(s.charAt(0))).append(s.substring(1)).append(".\n");
         }
-        sb.append("\n3. ACTION ITEMS\n");
+        sb.append("\n3. ").append(malay ? "ITEM TINDAKAN\n" : "ACTION ITEMS\n");
         if (count == 0) {
-            sb.append("   - No specific action items were identified in the transcript.\n");
+            sb.append(malay
+                    ? "   - Tiada item tindakan khusus dikenal pasti dalam transkrip.\n"
+                    : "   - No specific action items were identified in the transcript.\n");
         } else {
             for (int i = 0; i < count; i++) {
                 Task t = tasks[i];
                 sb.append("   ").append(i + 1).append(". [").append(t.getDepartmentName()).append("] ")
                         .append(t.getTitle())
-                        .append(" (").append(t.getTaskType()).append(", due in ")
-                        .append(t.getDeadlineDays()).append(" day(s))\n");
+                        .append(" (").append(t.getTaskType()).append(malay ? ", perlu diselesaikan dalam " : ", due in ")
+                        .append(t.getDeadlineDays()).append(malay ? " hari)\n" : " day(s))\n");
             }
         }
-        sb.append("\nNote: Minutes generated locally without ILMU AI connectivity.\n");
-        sb.append("Source transcript preserved for audit purposes.\n");
+        sb.append("\n").append(malay
+                ? "Nota: Minit dijana secara setempat tanpa sambungan ILMU AI.\n"
+                : "Note: Minutes generated locally without ILMU AI connectivity.\n");
+        sb.append(malay
+                ? "Transkrip asal dikekalkan untuk tujuan audit.\n"
+                : "Source transcript preserved for audit purposes.\n");
         return sb.toString();
+    }
+
+    // ---------------- participant-name fidelity & keyword extraction ----------------
+
+    /**
+     * Snaps near-miss spellings of participant names in free text to the
+     * exact attendee list. ASR output commonly writes "Ahmad Farez" or
+     * "Nurul Aina" with wrong casing; a word-level Levenshtein match
+     * (distance <= 2 for words of 5+ letters) re-uses the canonical
+     * spelling so the minutes and task text always name people correctly.
+     */
+    static String correctParticipantNames(String text, String[] participants) {
+        if (text == null || text.isEmpty() || participants == null || participants.length == 0) return text;
+        String result = text;
+        for (int p = 0; p < participants.length; p++) {
+            String canonical = participants[p] == null ? "" : participants[p].trim();
+            if (canonical.length() < 3) continue;
+            result = replaceNameVariants(result, canonical);
+        }
+        return result;
+    }
+
+    /** Replaces loose spellings of one canonical name (and per-token variants). */
+    private static String replaceNameVariants(String text, String canonical) {
+        String[] words = text.split(" ");
+        boolean changed = false;
+        for (int i = 0; i < words.length; i++) {
+            String token = words[i];
+            if (token.length() < 3) continue;
+            String cleanedToken = stripPunctuation(token);
+            if (cleanedToken.isEmpty()) continue;
+            String fullCanonicalLower = canonical.toLowerCase();
+            String tokenLower = cleanedToken.toLowerCase();
+            if (tokenLower.equals(fullCanonicalLower)) {
+                // Whole-name match (single-word name): fix casing only.
+                if (!token.equals(canonical)) { words[i] = mergePunctuation(token, canonical); changed = true; }
+                continue;
+            }
+            // Whole-name match inside one token (single-word names only).
+            String[] canonicalParts = canonical.split(" ");
+            if (canonicalParts.length == 1 && tokenLower.equals(fullCanonicalLower)) continue;
+            if (canonicalParts.length == 1
+                    && isFuzzyMatch(tokenLower, fullCanonicalLower)
+                    && !token.equals(canonical)) {
+                words[i] = mergePunctuation(token, canonical);
+                changed = true;
+                continue;
+            }
+            // Multi-word name: match consecutive tokens against the name parts.
+            if (canonicalParts.length > 1) {
+                for (int c = 0; c <= words.length - canonicalParts.length; c++) {
+                    boolean allMatch = true;
+                    for (int k = 0; k < canonicalParts.length; k++) {
+                        String t = stripPunctuation(words[c + k]);
+                        String cp = canonicalParts[k].toLowerCase();
+                        if (t.length() < 2 || !isFuzzyMatch(t.toLowerCase(), cp)) { allMatch = false; break; }
+                    }
+                    if (allMatch) {
+                        // Preserve leading punctuation of the first token and
+                        // trailing punctuation of the last token (e.g. the
+                        // comma in "Nurul Ainah, Ahmad Fariz").
+                        String first = words[c];
+                        String lead = first.substring(0, leadingPunctLen(first));
+                        String last = words[c + canonicalParts.length - 1];
+                        String trail = "";
+                        int end = last.length();
+                        while (end > 0 && !isNameChar(last.charAt(end - 1))) { trail = last.charAt(end - 1) + trail; end--; }
+                        words[c] = lead + canonical + trail;
+                        for (int k = 1; k < canonicalParts.length; k++) words[c + k] = "";
+                        changed = true;
+                        c += canonicalParts.length - 1;
+                    }
+                }
+            }
+        }
+        if (!changed) return text;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < words.length; i++) {
+            if (words[i].isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(words[i]);
+        }
+        return sb.toString();
+    }
+
+    /** Upper/lowercase-insensitive Levenshtein similarity gate. */
+    private static boolean isFuzzyMatch(String a, String b) {
+        if (a.equals(b)) return true;
+        int limit = (a.length() >= 5 || b.length() >= 5) ? 2 : (a.length() >= 4 ? 1 : 0);
+        return levenshtein(a, b) <= limit;
+    }
+
+    private static int levenshtein(String a, String b) {
+        int[][] d = new int[a.length() + 1][b.length() + 1];
+        for (int i = 0; i <= a.length(); i++) d[i][0] = i;
+        for (int j = 0; j <= b.length(); j++) d[0][j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                int min = d[i - 1][j] + 1;
+                if (d[i][j - 1] + 1 < min) min = d[i][j - 1] + 1;
+                if (d[i - 1][j - 1] + cost < min) min = d[i - 1][j - 1] + cost;
+                d[i][j] = min;
+    }
+        }
+        return d[a.length()][b.length()];
+    }
+
+    private static String stripPunctuation(String token) {
+        int start = leadingPunctLen(token);
+        int end = token.length();
+        while (end > start && !isNameChar(token.charAt(end - 1))) end--;
+        return token.substring(start, end);
+    }
+
+    private static int leadingPunctLen(String token) {
+        int i = 0;
+        while (i < token.length() && !isNameChar(token.charAt(i))) i++;
+        return i;
+    }
+
+    private static boolean isNameChar(char c) {
+        return Character.isLetter(c) || c == '\'' || c == '-';
+    }
+
+    /** Re-attaches a token's surrounding punctuation to the corrected name. */
+    private static String mergePunctuation(String token, String canonical) {
+        String lead = token.substring(0, leadingPunctLen(token));
+        String trail = "";
+        int end = token.length();
+        while (end > 0 && !isNameChar(token.charAt(end - 1))) { trail = token.charAt(end - 1) + trail; end--; }
+        return lead + canonical + trail;
+    }
+
+    /**
+     * Derives the keywords ILMU AI deems important from the generated
+     * minutes and tasks: every participant name that actually appears in
+     * the minutes (so the reviewer sees who owns what), the department
+     * display names with committed tasks, and deadline-bearing phrases.
+     * Capped so the highlighter stays readable.
+     */
+    static String[] extractKeywords(String minutes, Task[] tasks, int count, String[] participants) {
+        return extractKeywords(minutes, tasks, count, participants, null);
+    }
+
+    static String[] extractKeywords(String minutes, Task[] tasks, int count, String[] participants, String[][] departments) {
+        String[] found = new String[64];
+        int n = 0;
+
+        // Participant names mentioned in the minutes — highest-value keywords.
+        if (participants != null) {
+            for (int i = 0; i < participants.length && n < 24; i++) {
+                String name = participants[i] == null ? "" : participants[i].trim();
+                if (name.length() < 3) continue;
+                if (minutes.contains(name)) {
+                    found[n++] = name;
+                }
+            }
+        }
+
+        // Departments (display names) that own extracted tasks.
+        for (int i = 0; i < count && n < found.length; i++) {
+            String dept = tasks[i].getDepartmentName();
+            if (dept == null || dept.isEmpty()) continue;
+            boolean seen = false;
+            for (int j = 0; j < n; j++) if (found[j].equalsIgnoreCase(dept)) { seen = true; break; }
+            if (!seen) found[n++] = dept;
+        }
+
+        // Deadline phrases from the minutes — "Friday", "by Thursday", dates.
+        String[] deadlinePhrases = {"asap", "urgent", "segera", "today", "hari ini",
+                "tomorrow", "esok", "this week", "minggu ini", "next week", "minggu depan",
+                "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+                "isnin", "selasa", "rabu", "khamis", "jumaat", "sabtu", "ahad",
+                "deadline", "tarikh akhir", "by end of month", "end of month"};
+        String lowerMinutes = minutes == null ? "" : minutes.toLowerCase();
+        for (int i = 0; i < deadlinePhrases.length && n < found.length; i++) {
+            if (lowerMinutes.contains(deadlinePhrases[i])) found[n++] = deadlinePhrases[i];
+        }
+
+        String[] exact = new String[n];
+        for (int i = 0; i < n; i++) exact[i] = found[i];
+        return exact;
     }
 
     // ---------------- shared helpers ----------------

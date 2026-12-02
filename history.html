@@ -10,8 +10,8 @@
   <div class="page" id="page">
     <div class="page__title-row">
       <div>
-        <h1 class="page__title">Meeting History &amp; Archive</h1>
-        <p class="page__subtitle">48 meetings processed · Full minutes, original transcripts, and task outcomes</p>
+        <h1 class="page__title" data-i18n="hist.title">Meeting History &amp; Archive</h1>
+        <p class="page__subtitle" data-i18n="hist.subtitle">48 meetings processed · Full minutes, original transcripts, and task outcomes</p>
       </div>
     </div>
 
@@ -20,7 +20,7 @@
       <section class="card history-list">
         <div class="history-list__search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-          <input type="search" id="historySearch" placeholder="Search meetings…" aria-label="Search meetings" />
+          <input type="search" id="historySearch" data-i18n-placeholder="hist.search" placeholder="Search meetings…" data-i18n-title="hist.search" aria-label="Search meetings" />
         </div>
         <div class="history-list__items" id="historyItems"></div>
       </section>
@@ -30,6 +30,7 @@
     </div>
   </div>
 
+  <script src="lang.js"></script>
   <script src="app.js"></script>
   <script>
     renderShell('history');
@@ -129,6 +130,17 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
 
     const typeBadgeClass = { UrgentTask: 'badge--urgent', ClientDeliverable: 'badge--client', RoutineTask: 'badge--routine' };
 
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    /* Demo meetings carry canonical department names; show the user's current
+     * (possibly renamed) display names by mapping through the live list. */
+    function liveDeptName(dept) {
+      const live = MinitAIDepts.list().find(d => d.routingKey === dept || d.name === dept);
+      return live ? live.name : dept;
+    }
+
     function renderList(filter = '') {
       const q = filter.toLowerCase();
       const items = MEETINGS.filter(m =>
@@ -139,12 +151,12 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
           <span class="history-item__id">${m.id}</span>
           <div>
             <div class="history-item__title">${m.title}</div>
-            <div class="history-item__meta">${m.date} · ${m.taskCount} tasks generated</div>
+            <div class="history-item__meta">${m.date} · ${t('hist.taskCount', { n: m.taskCount })}</div>
           </div>
         </div>`).join('') || `
         <div class="empty-state">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-          <div>No meetings match "${filter}"</div>
+          <div>${t('hist.noMatch', { q: esc(filter) })}</div>
         </div>`;
     }
 
@@ -165,19 +177,19 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
           </div>
         </div>
 
-        <div class="section-label">Formal Minutes</div>
+        <div class="section-label">${t('hist.minutes')}</div>
         <div style="line-height: 1.65;">
-          <p><strong>Agenda.</strong> ${m.minutes.agenda}</p>
-          <p style="margin-top: 8px;"><strong>Key Decisions.</strong></p>
+          <p><strong>${t('hist.agenda')}</strong> ${m.minutes.agenda}</p>
+          <p style="margin-top: 8px;"><strong>${t('hist.decisions')}</strong></p>
           <ul style="margin: 4px 0 8px 20px;">
             ${m.minutes.decisions.map(d => `<li style="margin-bottom: 3px;">${d}</li>`).join('')}
           </ul>
-          <p><strong>Summary.</strong> ${m.minutes.summary}</p>
+          <p><strong>${t('hist.summary')}</strong> ${m.minutes.summary}</p>
         </div>
 
         <div class="accordion" id="transcriptAccordion">
           <div class="accordion__summary" onclick="document.getElementById('transcriptAccordion').classList.toggle('is-open')">
-            View Original Manglish Transcript
+            ${t('hist.transcript')}
             <svg class="accordion__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           </div>
           <div class="accordion__body"><p>${m.transcript}</p></div>
@@ -186,14 +198,14 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
         <div class="history-tasks">
           <div class="history-tasks__header">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
-            Tasks Created from This Meeting (${m.tasks.length})
+            ${t('hist.tasksHeader', { n: m.tasks.length })}
           </div>
-          ${m.tasks.map(t => `
+          ${m.tasks.map(task => `
             <div class="history-task-row">
-              <span class="badge ${typeBadgeClass[t.type]}">${t.type}</span>
-              <span class="history-task-row__title">${t.title}</span>
-              <span class="history-task-row__dept">${t.dept}</span>
-              <span class="badge ${t.done ? 'badge--completed' : 'badge--routine'}">${t.done ? 'Completed' : 'In Progress'}</span>
+              <span class="badge ${typeBadgeClass[task.type]}">${task.type}</span>
+              <span class="history-task-row__title">${task.title}</span>
+              <span class="history-task-row__dept">${liveDeptName(task.dept)}</span>
+              <span class="badge ${task.done ? 'badge--completed' : 'badge--routine'}">${task.done ? t('hist.completed') : t('hist.inProgress')}</span>
             </div>`).join('')}
         </div>`;
     }
@@ -208,6 +220,17 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
 
     renderList();
     renderDetail();
+
+    // Re-render the data-driven views when the interface language flips.
+    window.addEventListener('minitai:langchange', () => {
+      renderList(document.getElementById('historySearch').value);
+      renderDetail();
+    });
+    // Renamed departments show up in the task list immediately.
+    window.addEventListener('minitai:deptschange', () => {
+      renderList(document.getElementById('historySearch').value);
+      renderDetail();
+    });
   </script>
 </body>
 </html>

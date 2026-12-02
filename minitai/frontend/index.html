@@ -13,82 +13,87 @@
       <section class="login-brand">
         <div class="login-brand__logo">M</div>
         <h1 class="login-brand__name">MinitAI</h1>
-        <p class="login-brand__tagline">Turn Malay &amp; Manglish Meetings into Actionable Department Tasks</p>
+        <p class="login-brand__tagline" data-i18n="login.tagline">Turn Malay &amp; Manglish Meetings into Actionable Department Tasks</p>
 
         <div class="login-illustration" aria-hidden="true">
           <div class="login-illustration__row">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
-            <div class="login-illustration__text">Records <strong>ms-MY / Manglish</strong> meetings live</div>
+            <div class="login-illustration__text" data-i18n-html="login.illus1">Records <strong>ms-MY / Manglish</strong> meetings live</div>
           </div>
           <div class="login-illustration__row">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-            <div class="login-illustration__text"><strong>ILMU AI</strong> formalizes minutes &amp; extracts tasks</div>
+            <div class="login-illustration__text" data-i18n-html="login.illus2"><strong>ILMU AI</strong> formalizes minutes &amp; extracts tasks</div>
           </div>
           <div class="login-illustration__row">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 14h7v7h-7z"/><path d="M10 10h4M17.5 14v-2a2 2 0 0 0-4 0"/></svg>
-            <div class="login-illustration__text">Tasks auto-segregated into <strong>4 departments</strong></div>
+            <div class="login-illustration__text" data-i18n-html="login.illus3">Tasks auto-segregated into <strong>4 departments</strong></div>
           </div>
         </div>
 
-        <div class="login-brand__footer">Powered by ILMU AI · Built for Malaysian enterprises</div>
+        <div class="login-brand__footer" data-i18n="login.footer.brand">Powered by ILMU AI · Built for Malaysian enterprises</div>
       </section>
 
       <!-- Right: sign-in / registration form -->
       <section class="login-form">
-        <h2 class="login-form__title" id="formTitle">Sign in</h2>
-        <p class="login-form__sub" id="formSub">Use your MinitAI workspace account to continue.</p>
+        <div class="login-form__lang">
+          <div class="lang-switch" role="group" data-i18n-title="shell.lang.aria" title="Interface language">
+            <button type="button" class="lang-switch__btn" data-lang-btn="en" onclick="MinitAILang.setLang('en')">EN</button>
+            <button type="button" class="lang-switch__btn" data-lang-btn="ms" onclick="MinitAILang.setLang('ms')">BM</button>
+          </div>
+          <button type="button" class="theme-toggle" id="loginThemeToggle" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle()"></button>
+        </div>
+        <h2 class="login-form__title" id="formTitle" data-i18n="login.title">Sign in</h2>
+        <p class="login-form__sub" id="formSub" data-i18n="login.sub">Use your MinitAI workspace account to continue.</p>
 
         <div class="form-error" id="loginError" role="alert">
-          Please enter a valid email address and password.
+          <span data-i18n="login.error.default">Please enter a valid email address and password.</span>
         </div>
 
         <form id="loginForm">
           <div class="field" id="fullNameField" style="display: none;">
-            <label class="field__label" for="regFullName">Full Name</label>
-            <input class="input" type="text" id="regFullName" placeholder="e.g. Nurul Aina binti Hassan" autocomplete="name" />
+            <label class="field__label" for="regFullName" data-i18n="login.label.fullname">Full Name</label>
+            <input class="input" type="text" id="regFullName" data-i18n-placeholder="login.ph.fullname" placeholder="e.g. Nurul Aina binti Hassan" autocomplete="name" />
           </div>
 
           <div class="field">
-            <label class="field__label" for="loginEmail">Email or Username</label>
-            <input class="input" type="text" id="loginEmail" placeholder="you@company.com.my" value="aisyah.rahman@ytl.com.my" autocomplete="username" />
+            <label class="field__label" for="loginEmail" data-i18n="login.label.email">Email or Username</label>
+            <input class="input" type="text" id="loginEmail" data-i18n-placeholder="login.ph.email" placeholder="you@company.com.my" value="aisyah.rahman@ytl.com.my" autocomplete="username" />
           </div>
 
           <div class="field">
-            <label class="field__label" for="loginPassword">Password</label>
-            <input class="input" type="password" id="loginPassword" placeholder="••••••••" value="demo1234" autocomplete="current-password" />
+            <label class="field__label" for="loginPassword" data-i18n="login.label.password">Password</label>
+            <input class="input" type="password" id="loginPassword" data-i18n-placeholder="login.ph.password" placeholder="••••••••" value="demo1234" autocomplete="current-password" />
           </div>
 
           <div class="field" id="confirmPasswordField" style="display: none;">
-            <label class="field__label" for="regConfirmPassword">Confirm Password</label>
-            <input class="input" type="password" id="regConfirmPassword" placeholder="••••••••" autocomplete="new-password" />
+            <label class="field__label" for="regConfirmPassword" data-i18n="login.label.confirm">Confirm Password</label>
+            <input class="input" type="password" id="regConfirmPassword" data-i18n-placeholder="login.ph.password" placeholder="••••••••" autocomplete="new-password" />
           </div>
 
           <div class="field">
-            <label class="field__label" for="loginRole">Role</label>
+            <label class="field__label" for="loginRole" data-i18n="login.label.role">Role</label>
             <select class="select" id="loginRole">
-              <option selected>Meeting Host / Manager</option>
-              <option>Department Lead</option>
+              <option selected data-i18n="login.role.host">Meeting Host / Manager</option>
+              <option data-i18n="login.role.lead">Department Lead</option>
             </select>
           </div>
 
           <button type="submit" class="btn btn--primary btn--lg" style="width: 100%; justify-content: center;" id="submitBtn">
-            Sign In
+            <span data-i18n="login.submit">Sign In</span>
           </button>
         </form>
 
-        <p class="demo-link" id="switchModeLink">
-          New to MinitAI? <a href="#" id="toggleRegister">Create an account</a>
-          &nbsp;·&nbsp; Just exploring? <a href="#" id="demoLogin">Demo Quick Login</a>
-        </p>
+        <p class="demo-link" id="switchModeLink"></p>
 
         <div class="login-form__footnote">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-          Secured workspace · YTL / UM Hackathon Workspace
+          <span data-i18n="login.footnote">Secured workspace · YTL / UM Hackathon Workspace</span>
         </div>
       </section>
     </div>
   </div>
 
+  <script src="lang.js"></script>
   <script src="app.js"></script>
   <script>
     let registerMode = false;
@@ -105,7 +110,7 @@
       confirmPassword: document.getElementById('regConfirmPassword'),
       role: document.getElementById('loginRole'),
       submitBtn: document.getElementById('submitBtn'),
-      switchLink: document.getElementById('toggleRegister'),
+      switchLink: document.getElementById('switchModeLink'),
     };
 
     function showError(message) {
@@ -120,19 +125,14 @@
     function setRegisterMode(on) {
       registerMode = on;
       clearError();
-      els.formTitle.textContent = on ? 'Create account' : 'Sign in';
-      els.formSub.textContent = on
-        ? 'Register a MinitAI workspace account for your team.'
-        : 'Use your MinitAI workspace account to continue.';
+      els.formTitle.textContent = on ? t('login.title.create') : t('login.title');
+      els.formSub.textContent = on ? t('login.sub.create') : t('login.sub');
       els.fullNameField.style.display = on ? '' : 'none';
       els.confirmPasswordField.style.display = on ? '' : 'none';
-      els.submitBtn.textContent = on ? 'Create Account' : 'Sign In';
-      els.email.placeholder = on ? 'choose.a.username or you@company.com.my' : 'you@company.com.my';
-      els.password.placeholder = on ? 'min. 6 characters' : '••••••••';
-      els.switchLink.innerHTML = on
-        ? 'Already have an account? <a href="#" id="toggleRegister">Sign in</a> &nbsp;·&nbsp; Just exploring? <a href="#" id="demoLogin">Demo Quick Login</a>'
-        : 'New to MinitAI? <a href="#" id="toggleRegister">Create an account</a> &nbsp;·&nbsp; Just exploring? <a href="#" id="demoLogin">Demo Quick Login</a>';
-      bindSwitchLinks();
+      els.submitBtn.textContent = on ? t('login.submit.create') : t('login.submit');
+      els.email.placeholder = on ? t('login.ph.email.create') : t('login.ph.email');
+      els.password.placeholder = on ? t('login.ph.password.create') : t('login.ph.password');
+      renderSwitchLink();
       if (!on) {
         // Restore the demo-friendly prefill for sign-in mode.
         els.email.value = 'aisyah.rahman@ytl.com.my';
@@ -144,6 +144,13 @@
       }
     }
 
+    function renderSwitchLink() {
+      els.switchLink.innerHTML = registerMode
+        ? `${t('login.has.account')} <a href="#" id="toggleRegister">${t('login.signin')}</a> &nbsp;·&nbsp; ${t('login.exploring')} <a href="#" id="demoLogin">${t('login.demo')}</a>`
+        : `${t('login.new.here')} <a href="#" id="toggleRegister">${t('login.create.account')}</a> &nbsp;·&nbsp; ${t('login.exploring')} <a href="#" id="demoLogin">${t('login.demo')}</a>`;
+      bindSwitchLinks();
+    }
+
     function bindSwitchLinks() {
       const toggle = document.getElementById('toggleRegister');
       if (toggle) toggle.addEventListener('click', (e) => {
@@ -151,6 +158,9 @@
         setRegisterMode(!registerMode);
       });
     }
+
+    // Keep dynamic login strings in step with EN/BM switches.
+    window.addEventListener('minitai:langchange', () => setRegisterMode(registerMode));
 
     function doLogin(name, role) {
       MinitAI.login({ name, role });
@@ -170,13 +180,13 @@
       const fullName = els.fullName.value.trim();
       const role = els.role.value;
 
-      if (!username) return showError('Please choose a username or email address.');
-      if (password.length < 6) return showError('Password must be at least 6 characters.');
-      if (password !== confirm) return showError('Passwords do not match.');
-      if (username.includes('|') || fullName.includes('|')) return showError("Username and full name cannot contain the '|' character.");
+      if (!username) return showError(t('login.err.choose'));
+      if (password.length < 6) return showError(t('login.err.pwlen'));
+      if (password !== confirm) return showError(t('login.err.pwmismatch'));
+      if (username.includes('|') || fullName.includes('|')) return showError(t('login.err.pipe'));
 
       els.submitBtn.disabled = true;
-      els.submitBtn.textContent = 'Creating Account…';
+      els.submitBtn.textContent = t('login.submit.creating');
       try {
         const res = await fetch('http://localhost:8090/api/register', {
           method: 'POST',
@@ -189,12 +199,12 @@
           return;
         }
         const err = await res.json().catch(() => ({}));
-        showError(err.message || 'Registration failed. Please try again.');
+        showError(err.message || t('login.err.regfail'));
       } catch {
         // Server unreachable — demo fallback: persist locally so sign-in still works.
         const localUsers = JSON.parse(localStorage.getItem('minitai.users') || '{}');
         if (localUsers[username.toLowerCase()]) {
-          showError('Username is already taken (offline demo store). Choose another one.');
+          showError(t('login.err.taken'));
         } else {
           localUsers[username.toLowerCase()] = { password, fullName: fullName || prettyName(username), role };
           localStorage.setItem('minitai.users', JSON.stringify(localUsers));
@@ -202,7 +212,7 @@
         }
       } finally {
         els.submitBtn.disabled = false;
-        els.submitBtn.textContent = registerMode ? 'Create Account' : 'Sign In';
+        els.submitBtn.textContent = registerMode ? t('login.submit.create') : t('login.submit');
       }
     }
 
@@ -213,7 +223,7 @@
 
       const email = els.email.value.trim();
       const pw = els.password.value;
-      if (!email || !pw) { showError('Please enter a valid email address and password.'); return; }
+      if (!email || !pw) { showError(t('login.error.default')); return; }
 
       // Offline demo accounts + locally registered users.
       const localUsers = JSON.parse(localStorage.getItem('minitai.users') || '{}');
@@ -234,7 +244,12 @@
       doLogin('Aisyah Rahman', 'Meeting Host / Manager');
     });
 
-    bindSwitchLinks();
+    // Initial switch-link copy + active-language highlight.
+    renderSwitchLink();
+    document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-lang-btn') === MinitAILang.lang);
+    });
+    syncThemeToggle();
   </script>
 </body>
 </html>
