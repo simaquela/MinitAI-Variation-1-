@@ -91,6 +91,8 @@ public class AppServer {
             handleRegister(exchange);
         } else if ("/api/dashboard".equals(path) && "GET".equals(method)) {
             handleDashboard(exchange);
+        } else if ("/api/meetings".equals(path) && "GET".equals(method)) {
+            handleListMeetings(exchange);
         } else if ("/api/departments".equals(path) && "GET".equals(method)) {
             handleListDepartments(exchange);
         } else if ("/api/departments/rename".equals(path) && "POST".equals(method)) {
@@ -225,6 +227,7 @@ public class AppServer {
         o.put("deadlineDays", t.getDeadlineDays());
         o.put("status", t.getStatus());
         o.put("taskType", t.getTaskType());
+        o.put("notes", t.getNotes());               // user's "how to do it" captions
         o.put("priorityScore", t.calculatePriorityScore()); // polymorphic dispatch
         o.put("deadlineWarning", t.getDeadlineWarning());   // polymorphic dispatch
         return o;
@@ -237,7 +240,41 @@ public class AppServer {
         o.put("date", m.getDate());
         o.put("rawTranscript", m.getRawTranscript());
         o.put("formalMinutes", m.getFormalMinutes());
+        Json parts = Json.newArray();
+        String[] names = m.getParticipantList();
+        for (int i = 0; i < names.length; i++) {
+            parts.add(Json.ofString(names[i]));
+        }
+        o.put("participants", parts);
         return o;
+    }
+
+    // ---------------- GET /api/meetings ----------------
+
+    /**
+     * Full meeting archive (id, title, date, transcript, minutes,
+     * participants) plus every task belonging to each meeting — used by the
+     * Meeting History screen so committed meetings (including their attendee
+     * lists and task notes) are visible after a restart.
+     */
+    private void handleListMeetings(HttpExchange exchange) throws IOException {
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
+        Json meetings = Json.newArray();
+        for (int i = 0; i < fileManager.getMeetingCount(); i++) {
+            Meeting m = fileManager.getMeetings()[i];
+            Json mo = meetingToJson(m);
+            Json taskArr = Json.newArray();
+            for (int j = 0; j < fileManager.getTaskCount(); j++) {
+                if (fileManager.getTasks()[j].getMeetingId().equals(m.getMeetingId())) {
+                    taskArr.add(taskToJson(fileManager.getTasks()[j]));
+                }
+            }
+            mo.put("tasks", taskArr);
+            meetings.add(mo);
+        }
+        res.put("meetings", meetings);
+        sendJson(exchange, 200, res);
     }
 
     // ---------------- GET /api/departments ----------------
@@ -321,27 +358,7 @@ public class AppServer {
 
         // Optional participant list: lets the AI attribute each labelled
         // transcript line ("Name: ...") to its speaker in the formal minutes.
-        String[] participants = new String[0];
-        if (body != null) {
-            Json parts = body.get("participants");
-            if (parts != null && parts.isArray()) {
-                int n = parts.length();
-                if (n > 12) n = 12; // sane cap for one meeting's attendee list
-                String[] names = new String[n];
-                int count = 0;
-                for (int i = 0; i < n; i++) {
-                    Json p = parts.get(i);
-                    String name = p == null ? null : p.asString();
-                    if (name == null) continue;
-                    name = name.trim();
-                    if (name.isEmpty() || name.length() > 60 || name.contains("|")) continue;
-                    names[count] = name;
-                    count++;
-                }
-                participants = new String[count];
-                for (int i = 0; i < count; i++) participants[i] = names[i];
-            }
-        }
+        String[] participants = parseParticipants(body == null ? null : body.get("participants"));
 
         try {
             validateTranscript(transcript);
@@ -385,6 +402,31 @@ public class AppServer {
         }
     }
 
+    /**
+     * Normalizes a JSON "participants" array into a clean name array:
+     * trimmed, non-blank, max 12 entries, each <= 60 chars, no '|' (the
+     * .txt storage delimiters). Returns an empty array for null/absent.
+     */
+    private static String[] parseParticipants(Json parts) {
+        if (parts == null || !parts.isArray()) return new String[0];
+        int n = parts.length();
+        if (n > 12) n = 12; // sane cap for one meeting's attendee list
+        String[] names = new String[n];
+        int count = 0;
+        for (int i = 0; i < n; i++) {
+            Json p = parts.get(i);
+            String name = p == null ? null : p.asString();
+            if (name == null) continue;
+            name = name.trim();
+            if (name.isEmpty() || name.length() > 60 || name.contains("|")) continue;
+            names[count] = name;
+            count++;
+        }
+        String[] result = new String[count];
+        for (int i = 0; i < count; i++) result[i] = names[i];
+        return result;
+    }
+
     // ---------------- POST /api/meetings/commit ----------------
 
     private void handleCommit(HttpExchange exchange) throws IOException {
@@ -410,6 +452,15 @@ public class AppServer {
         if (tasksArr == null || !tasksArr.isArray() || tasksArr.length() == 0) {
             trySendError(exchange, 400, "InvalidMeetingException", "At least one reviewed task is required before commit.");
             return;
+        }
+
+        // Attendee list edited on the review screen — stored on the meeting
+        // (semicolon-separated) so the archive keeps who was present.
+        String[] participants = parseParticipants(body.get("participants"));
+        StringBuilder attendeeLine = new StringBuilder();
+        for (int i = 0; i < participants.length; i++) {
+            if (i > 0) attendeeLine.append(';');
+            attendeeLine.append(participants[i]);
         }
 
         // 1. duplicate meeting title check (case-insensitive)
@@ -448,7 +499,7 @@ public class AppServer {
         // 3. persist meeting
         String meetingId = fileManager.nextMeetingId();
         fileManager.addMeeting(new Meeting(meetingId, title.trim(), date.trim(),
-                transcript == null ? "" : transcript, minutes));
+                transcript == null ? "" : transcript, minutes, attendeeLine.toString()));
 
         // 4. persist tasks
         Json savedTasks = Json.newArray();
@@ -461,18 +512,21 @@ public class AppServer {
             String type = IlmuAiService.normalizeType(t.getString("taskType"));
             int deadlineDays = t.getInt("deadlineDays");
             if (deadlineDays < 1) deadlineDays = 5;
+            // User-written working notes ("how the task should be done") from
+            // the review screen / side panel — stored as the notes column.
+            String notes = safe(t.getString("notes"));
 
             String id = fileManager.nextTaskId();
             Task task;
             if ("URGENT".equals(type)) {
                 task = new UrgentTask(id, taskTitle.trim(), safe(t.getString("description")),
-                        department, meetingId, deadlineDays, "PENDING");
+                        department, meetingId, deadlineDays, "PENDING", notes);
             } else if ("CLIENT".equals(type)) {
                 task = new ClientDeliverable(id, taskTitle.trim(), safe(t.getString("description")),
-                        department, meetingId, deadlineDays, "PENDING");
+                        department, meetingId, deadlineDays, "PENDING", notes);
             } else {
                 task = new RoutineTask(id, taskTitle.trim(), safe(t.getString("description")),
-                        department, meetingId, deadlineDays, "PENDING");
+                        department, meetingId, deadlineDays, "PENDING", notes);
             }
             fileManager.addTask(task);
             savedTasks.add(taskToJson(task));
@@ -484,9 +538,19 @@ public class AppServer {
         res.put("ok", Json.ofBool(true));
         res.put("meetingId", meetingId);
         res.put("committedTasks", committed);
+        res.put("participants", participantNamesJson(participants));
         res.put("tasks", savedTasks);
         res.put("aiSource", aiService.isLiveConfigured() ? IlmuAiService.SOURCE_LIVE : IlmuAiService.SOURCE_OFFLINE);
         sendJson(exchange, 200, res);
+    }
+
+    /** Builds a JSON string array from the participant names. */
+    private static Json participantNamesJson(String[] participants) {
+        Json arr = Json.newArray();
+        for (int i = 0; i < participants.length; i++) {
+            arr.add(Json.ofString(participants[i]));
+        }
+        return arr;
     }
 
     private static String safe(String s) { return s == null ? "" : s; }

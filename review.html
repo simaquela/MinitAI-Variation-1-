@@ -23,6 +23,22 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
           <span data-i18n="review.minutes.title">Formalized Meeting Minutes</span>
         </h2>
+
+        <!-- Meeting metadata — editable here so title/participants can be
+             corrected on the review screen without going back to Screen 3.
+             The values flow into the commit payload as-is. -->
+        <div class="review-meta">
+          <div class="field" style="margin-bottom: 10px;">
+            <label class="field__label" for="meetingTitleInput" data-i18n="review.label.meetingTitle">Meeting Title</label>
+            <input class="input" id="meetingTitleInput" />
+          </div>
+          <div class="field">
+            <label class="field__label" for="participantsInput" data-i18n="review.label.participants">Participants</label>
+            <input class="input" id="participantsInput" data-i18n-placeholder="review.participants.ph" placeholder="e.g. Ahmad Fariz, Nurul Aina, Suresh" />
+            <div class="participants-box__hint" data-i18n="review.participants.hint">Comma-separated attendee list — editing it here only fixes spelling/adds names for the formal record; the minutes text is edited directly below.</div>
+          </div>
+        </div>
+
         <div class="minutes-editor" contenteditable="true" id="minutesEditor" aria-label="Editable formal meeting minutes">
           <h3>Agenda</h3>
           <p>Q4 client pitch preparation — task allocation and deadline confirmation across departments.</p>
@@ -93,6 +109,24 @@
     const minutesEditor = document.getElementById('minutesEditor');
     const commitBtn = document.getElementById('commitBtn');
     const panelTitle = document.querySelector('.panel__title');
+    const meetingTitleInput = document.getElementById('meetingTitleInput');
+    const participantsInput = document.getElementById('participantsInput');
+
+    // Seed the editable meeting metadata from the pending handoff.
+    meetingTitleInput.value = pending?.title || 'Untitled Meeting';
+    participantsInput.value = (participants || []).join(', ');
+
+    // Live view of the participants for keyword classification: the review
+    // screen owns its own copy (edited above), initialized from the handoff.
+    let reviewParticipants = participants.slice();
+
+    participantsInput.addEventListener('input', () => {
+      reviewParticipants = participantsInput.value
+        .split(/[,;\n]+/)
+        .map(p => p.trim().replace(/[:.]+$/, ''))
+        .filter(p => p.length > 0)
+        .slice(0, 12);
+    });
 
     function renderLoading() {
       minutesEditor.innerHTML = `<p><strong>${t('review.loadingMin')}</strong></p>`;
@@ -115,6 +149,7 @@
       return {
         title: String(src.title || 'Untitled task').trim(),
         desc: src.description || '',
+        notes: src.notes || '',
         dept,
         type: mapped,
         days,
@@ -154,16 +189,18 @@
       return out;
     }
 
-    /* Classify keywords for styling: names = participant list, departments
-     * (live display names), everything else (deadlines etc.) = generic. */
+    /* Classify keywords for styling: names = participant list (live, from
+     * the editable participants field), departments (live display names),
+     * everything else (deadlines etc.) = generic. */
     function classifyKeywords(rawKeywords) {
       const deptNames = MinitAIDepts.names();
+      const names = reviewParticipants.map(p => p.toLowerCase());
       return (rawKeywords || []).map(kw => {
         const term = String(kw || '').trim();
         if (!term) return null;
         const lower = term.toLowerCase();
         let kind = 'date';
-        if (participants.some(p => p.toLowerCase() === lower)) kind = 'name';
+        if (names.some(p => p === lower)) kind = 'name';
         else if (deptNames.some(d => d.toLowerCase() === lower)) kind = 'dept';
         return { term, kind };
       }).filter(Boolean);
@@ -264,9 +301,15 @@
           <button class="task-row__remove" title="${t('review.remove')}" aria-label="${t('review.remove')}" onclick="removeTask(${i})">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="M6 6l12 12"/></svg>
           </button>
-          <div>
-            <span class="task-row__label">${t('review.label.title')}</span>
-            <input class="input" value="${escapeHtmlText(task.title)}" onchange="reviewTasks[${i}].title = this.value" />
+          <div class="task-row__col-title">
+            <div>
+              <span class="task-row__label">${t('review.label.title')}</span>
+              <input class="input" value="${escapeHtmlText(task.title)}" onchange="reviewTasks[${i}].title = this.value" />
+            </div>
+            <div>
+              <span class="task-row__label">${t('review.label.notes')}</span>
+              <textarea class="input task-row__notes" rows="2" data-i18n-placeholder="review.notes.ph" placeholder="How should this task be done? Add instructions for the team…" onchange="reviewTasks[${i}].notes = this.value">${escapeHtmlText(task.notes)}</textarea>
+            </div>
           </div>
           <div>
             <span class="task-row__label">${t('review.label.dept')}</span>
@@ -300,17 +343,19 @@
     renderRows();
     analyzeTranscript();
 
-    // Reflect the pending meeting title, if arriving from Screen 3.
-    if (pending?.title) {
+    /* Reflect the pending meeting title in the page subtitle (the live,
+     * editable copy is the Meeting Title field at the top of the minutes
+     * panel). */
+    function syncSubtitle() {
+      const title = meetingTitleInput.value.trim() || (pending?.title || 'Untitled Meeting');
       document.querySelector('.page__subtitle').textContent =
-        t('review.subtitlePending', { title: pending.title, date: pending.date });
+        t('review.subtitlePending', { title, date: pending?.date || '' });
     }
+    syncSubtitle();
+    meetingTitleInput.addEventListener('input', syncSubtitle);
     window.addEventListener('minitai:langchange', () => {
       renderRows();
-      if (pending?.title) {
-        document.querySelector('.page__subtitle').textContent =
-          t('review.subtitlePending', { title: pending.title, date: pending.date });
-      }
+      syncSubtitle();
     });
     // Department names changed (rename modal on another tab or this one) —
     // keep the task-row dropdowns and keyword classification in step.
@@ -321,17 +366,22 @@
         showToast({ title: t('review.toast.nothing.title'), message: t('review.toast.nothing.msg') });
         return;
       }
+      // The commit uses the EDITED values from this screen — title and
+      // participants are editable above the minutes, notes live on each
+      // task row.
       const payload = {
-        title: pending?.title || 'Untitled Meeting',
+        title: meetingTitleInput.value.trim() || 'Untitled Meeting',
         date: pending?.date || new Date().toISOString().slice(0, 10),
         transcript: pending?.transcript || '',
         formalMinutes: document.getElementById('minutesEditor').innerText,
+        participants: reviewParticipants,
         // Field names match the Java API contract: department / taskType /
-        // deadlineDays (previously dept/type/days were sent, so every commit
-        // silently fell back to Operations/ROUTINE/5 days server-side).
+        // deadlineDays / notes (previously dept/type/days were sent, so every
+        // commit silently fell back to Operations/ROUTINE/5 days server-side).
         tasks: reviewTasks.map(task => ({
           title: task.title,
           description: task.desc,
+          notes: task.notes,
           department: task.dept,
           taskType: TYPE_TO_API[task.type] || 'ROUTINE',
           deadlineDays: task.days,

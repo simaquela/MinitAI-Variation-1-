@@ -52,11 +52,15 @@ const SP_I18N = {
     'cap.hint': 'Mic recording works anywhere — no captions needed. Caption sync is optional and only reads captions already shown in the meeting tab.',
     'cap.chars': 'characters',
     'cap.speaking': 'Now speaking (click to switch):',
+    'cap.autoSpeaker.on': 'Auto-identify speakers: ON',
+    'cap.autoSpeaker.off': 'Auto-identify speakers: OFF',
+    'cap.autoSpeaker.hint': 'Voice-based switching + name detection — chips always win.',
     'act.analyze': '✦ Analyze with ILMU AI',
     'act.analyzing': 'Analyzing with ILMU AI…',
     'act.analyzeLive': '✦ Analyze with ILMU AI (LIVE)',
     'act.analyzeOffline': '✦ Analyze with ILMU AI (offline)',
     'act.tasks': 'AI-Recommended Tasks',
+    'act.notesPh': 'How should this task be done? Add notes for the team…',
     'act.commit': '✓ Commit to Dashboard',
     'act.committing': 'Committing…',
     'act.committed': '✓ Committed to Dashboard',
@@ -70,6 +74,9 @@ const SP_I18N = {
     'err.commitFailed': 'Commit failed — is the MinitAI Java server running on localhost:8090?',
     'err.capacity': 'DepartmentCapacityExceededException: that department is full (max 5 tasks). Pick another department for one of the tasks.',
     'toast.committed': 'Committed to the dashboard — open localhost:8090 to see the tasks on the board.',
+    'toast.autoPax': 'Participants added automatically: {names}. Click a speaker chip while recording to label who is talking.',
+    'toast.autoSpeaker.on': 'Auto speaker identification ON — labels switch by voice and name cues (per-session, never stored).',
+    'toast.autoSpeaker.off': 'Auto speaker identification OFF — click the chips to label speakers manually.',
     'mic.ready': 'Mic ready — press Record Mic to transcribe the meeting with ILMU ASR.',
     'mic.blocked': "Microphone is blocked. Click the tune (site settings) icon in Chrome's address bar → Microphone → Allow, then reopen this panel.",
     'mic.blockedRetry': "Microphone is blocked for this extension. Click the site-settings (tune) icon in Chrome's address bar → Microphone → Allow, then press Record again.",
@@ -121,11 +128,15 @@ const SP_I18N = {
     'cap.hint': 'Rakaman mic berfungsi di mana-mana — tiada sarikata diperlukan. Penyegerakan sarikata adalah pilihan dan hanya membaca sarikata yang telah dipaparkan dalam tab mesyuarat.',
     'cap.chars': 'aksara',
     'cap.speaking': 'Sedang bercakap (klik untuk bertukar):',
+    'cap.autoSpeaker.on': 'Pengecaman pembicara automatik: AKTIF',
+    'cap.autoSpeaker.off': 'Pengecaman pembicara automatik: MATI',
+    'cap.autoSpeaker.hint': 'Penukaran berasaskan suara + pengesanan nama — cip sentiasa diutamakan.',
     'act.analyze': '✦ Analisis dengan ILMU AI',
     'act.analyzing': 'Menganalisis dengan ILMU AI…',
     'act.analyzeLive': '✦ Analisis dengan ILMU AI (LANGSUNG)',
     'act.analyzeOffline': '✦ Analisis dengan ILMU AI (luar talian)',
     'act.tasks': 'Tugas Disyorkan AI',
+    'act.notesPh': 'Bagaimana tugas ini perlu dilaksanakan? Tambah nota untuk pasukan…',
     'act.commit': '✓ Komit ke Papan Pemuka',
     'act.committing': 'Sedang komit…',
     'act.committed': '✓ Dikomit ke Papan Pemuka',
@@ -139,6 +150,9 @@ const SP_I18N = {
     'err.commitFailed': 'Komit gagal — adakah pelayan Java MinitAI berjalan di localhost:8090?',
     'err.capacity': 'DepartmentCapacityExceededException: jabatan tersebut penuh (maks 5 tugas). Pilih jabatan lain untuk salah satu tugas.',
     'toast.committed': 'Dikomit ke papan pemuka — buka localhost:8090 untuk melihat tugas di papan.',
+    'toast.autoPax': 'Peserta ditambah secara automatik: {names}. Klik cip pembicara semasa merakam untuk melabelkan siapa sedang bercakap.',
+    'toast.autoSpeaker.on': 'Pengecaman pembicara automatik AKTIF — label bertukar mengikut suara dan isyarat nama (sesi-sahaja, tidak disimpan).',
+    'toast.autoSpeaker.off': 'Pengecaman pembicara automatik MATI — klik cip untuk melabelkan pembicara secara manual.',
     'mic.ready': 'Mic sedia — tekan Rakam Mic untuk mentranskripsi mesyuarat dengan ILMU ASR.',
     'mic.blocked': 'Mikrofon disekat. Klik ikon tala (tetapan tapak) dalam bar alamat Chrome → Mikrofon → Benarkan, kemudian buka semula panel ini.',
     'mic.blockedRetry': 'Mikrofon disekat untuk ekstensi ini. Klik ikon tetapan tapak (tala) dalam bar alamat Chrome → Mikrofon → Benarkan, kemudian tekan Rakam semula.',
@@ -401,8 +415,11 @@ let transcribedWords = 0;
 
 /* ---------- Participants & speaker labelling ----------
  * Same model as the web app: a participant list plus a "now speaking"
- * pointer — each recorded chunk is prefixed with "Name:" so the analysis
- * can attribute every part of the minutes. */
+ * pointer — each recorded chunk becomes its own "Name:" line so the
+ * analysis can attribute every part of the minutes.
+ *
+ * AUTO-POPULATION: when recording starts with an empty list, the signed-in
+ * user plus the last remembered attendees fill it in (still editable). */
 let participants = [];
 let speakingIdx = -1;
 
@@ -413,14 +430,38 @@ function parseParticipants(raw) {
     .slice(0, 12);
 }
 
+/* Seeds the participant list: signed-in user first, then the remembered
+ * attendee list from the previous session (deduped, newest-first). */
+function autoFillParticipants() {
+  const names = [];
+  const seen = {};
+  const add = (name) => {
+    name = String(name || '').trim();
+    if (name && !seen[name.toLowerCase()] && names.length < 12) {
+      seen[name.toLowerCase()] = true;
+      names.push(name);
+    }
+  };
+  add(panelUser ? (panelUser.name || panelUser.username) : null);
+  add(participants.slice(0, 12)); // restoreSession may have loaded old names
+  if (!names.length) return false;
+  participants = names;
+  els.participantsInput.value = names.join(', ');
+  renderSpeakerChips();
+  persistPanelState();
+  showToastPanel(tt('toast.autoPax', { names: names.join(', ') }));
+  return true;
+}
+
 function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function renderSpeakerChips() {
-  els.speakerChips.querySelectorAll('.speaker-chip').forEach(c => c.remove());
+  els.speakerChips.querySelectorAll('.speaker-chip, .speaker-chips__label').forEach(c => c.remove());
   if (!participants.length) {
     els.speakerChips.style.display = 'none';
+    renderAutoSpeakerUi();
     return;
   }
   els.speakerChips.style.display = 'flex';
@@ -436,17 +477,211 @@ function renderSpeakerChips() {
     chip.addEventListener('click', () => setSpeaking(i));
     els.speakerChips.appendChild(chip);
   });
+  renderAutoSpeakerUi();
 }
 
 function setSpeaking(i) {
+  const changed = speakingIdx !== i;
   speakingIdx = speakingIdx === i ? -1 : i;
   renderSpeakerChips();
   persistPanelState();
+  // A different speaker was picked — end the current transcript line so
+  // the next chunk starts a fresh, correctly-labelled one.
+  if (changed && recording) {
+    const trimmed = els.transcript.value.replace(/[ \t]+$/, '');
+    if (trimmed && !trimmed.endsWith('\n')) {
+      els.transcript.value = trimmed + '\n';
+      updateCount();
+    }
+  }
 }
 
 function currentSpeakerPrefix() {
   if (speakingIdx >= 0 && participants[speakingIdx]) return participants[speakingIdx] + ': ';
   return '';
+}
+
+/* ---------- Speaker auto-identification (permission-based) ----------
+ * Automatic switching runs only after the user opts in via the
+ * "Auto-identify speakers" button. Manual chip clicks always win.
+ * Decides per chunk: (1) VOICE PRINT — the chunk's mean pitch
+ * (autocorrelation-based) is matched against each participant's rolling
+ * pitch profile (EMA-updated, per-session, never stored); (2) NAME
+ * DETECTION — chunk text starting with a participant name ("Saya Ahmad
+ * Fariz…", already server-snapped to the exact spelling) switches to
+ * that person. Profiles reset when the participant list changes. */
+let autoSpeaker = false;
+const AUTO_SPEAKER_KEY = 'minitai.autoSpeaker';
+
+function renderAutoSpeakerUi() {
+  const bar = document.getElementById('paxModeBar');
+  const btn = document.getElementById('autoSpeakerBtn');
+  const label = document.getElementById('autoSpeakerLabel');
+  if (!bar || !btn || !label) return;
+  btn.classList.toggle('is-on', autoSpeaker);
+  label.textContent = tt(autoSpeaker ? 'cap.autoSpeaker.on' : 'cap.autoSpeaker.off');
+  bar.style.display = participants.length ? 'flex' : 'none';
+}
+
+(function wireAutoSpeaker() {
+  const btn = document.getElementById('autoSpeakerBtn');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    autoSpeaker = !autoSpeaker;
+    chrome.storage.local.set({ [AUTO_SPEAKER_KEY]: autoSpeaker ? '1' : '0' }).catch(() => {});
+    renderAutoSpeakerUi();
+    showToastPanel(tt(autoSpeaker ? 'toast.autoSpeaker.on' : 'toast.autoSpeaker.off'));
+  });
+  chrome.storage.local.get(AUTO_SPEAKER_KEY).then((store) => {
+    autoSpeaker = store[AUTO_SPEAKER_KEY] === '1';
+    renderAutoSpeakerUi();
+  }).catch(() => {});
+})();
+
+// Pitch profiles: speakingIdx → {mean}. Per-session only.
+let voiceProfiles = {};
+let candidateSamples = 0;
+const CANDIDATE_CONFIRM = 30;  // ~0.35s of voiced frames confirms a switch
+const PROFILE_TOLERANCE = 45;  // Hz band around a profile's mean
+
+function resetVoiceProfiles() {
+  voiceProfiles = {};
+  candidateSamples = 0;
+}
+
+/* Mean pitch (Hz) of a PCM chunk: short-lag autocorrelation over 40ms
+ * voiced frames, compared on a MEAN-REMOVED copy of each frame (a raw
+ * strongly-DC signal never passes the periodicity gate); 0 when no
+ * periodic energy was found. */
+function estimatePitch(samples, sampleRate) {
+  const frame = Math.floor(sampleRate * 0.04);
+  if (frame < 160 || samples.length < frame) return 0;
+  const step = Math.floor(frame / 2);
+  const work = new Float32Array(frame);
+  let sum = 0;
+  let voiced = 0;
+  for (let off = 0; off + frame <= samples.length; off += step) {
+    let energy = 0;
+    let mean = 0;
+    for (let i = 0; i < frame; i++) {
+      const v = samples[off + i];
+      mean += v;
+      energy += v * v;
+    }
+    if (energy / frame < 1e-5) continue;
+    mean /= frame;
+    let norm = 0;
+    for (let i = 0; i < frame; i++) {
+      work[i] = samples[off + i] - mean;
+      norm += work[i] * work[i];
+    }
+    if (norm < 1e-6) continue;
+    const minLag = Math.floor(sampleRate / 500);
+    const maxLag = Math.floor(sampleRate / 80);
+    let bestLag = -1;
+    let bestVal = 0;
+    for (let lag = minLag; lag <= maxLag && off + frame + lag <= samples.length; lag++) {
+      let corr = 0;
+      for (let i = 0; i < frame; i++) corr += work[i] * samples[off + lag + i];
+      const score = corr / norm;
+      if (score > bestVal) { bestVal = score; bestLag = lag; }
+    }
+    // Octave correction: autocorrelation also peaks at 2× the true period;
+    // when the half-lag scores almost as high, the shorter lag is the period.
+    if (bestLag > 0) {
+      const halfLag = Math.round(bestLag / 2);
+      if (halfLag >= minLag) {
+        let corr = 0;
+        for (let i = 0; i < frame; i++) corr += work[i] * samples[off + halfLag + i];
+        const halfScore = corr / norm;
+        if (halfScore > bestVal * 0.9) bestLag = halfLag;
+      }
+    }
+    if (bestLag > 0 && bestVal > 0.30) {
+      sum += sampleRate / bestLag;
+      voiced++;
+    }
+  }
+  return voiced >= 6 ? sum / voiced : 0;
+}
+
+/* Applies a chunk's pitch to the profiles; switches the label when the
+ * voice matches a different participant or a genuinely new voice appears. */
+function updateSpeakerFromVoice(pitchHz) {
+  if (!autoSpeaker || !pitchHz || participants.length < 2) return -1;
+  const current = speakingIdx >= 0 && participants[speakingIdx] ? voiceProfiles[speakingIdx] : null;
+  if (current) {
+    if (Math.abs(pitchHz - current.mean) <= PROFILE_TOLERANCE) {
+      current.mean = current.mean * 0.85 + pitchHz * 0.15;
+      candidateSamples = 0;
+      return -1;
+    }
+    const matched = matchProfile(pitchHz);
+    if (matched >= 0) {
+      if (matched !== speakingIdx) switchSpeakerTo(matched);
+      candidateSamples = 0;
+      return matched;
+    }
+    // Out of every band: gather evidence before switching (intonation
+    // spikes happen mid-sentence).
+    candidateSamples++;
+    if (candidateSamples >= CANDIDATE_CONFIRM) {
+      const nextFree = firstUnprofiled();
+      if (nextFree >= 0) switchSpeakerTo(nextFree);
+      candidateSamples = 0;
+      return nextFree;
+    }
+    return -1;
+  }
+  if (speakingIdx >= 0 && participants[speakingIdx]) {
+    voiceProfiles[speakingIdx] = { mean: pitchHz };
+    return -1;
+  }
+  const nextFree = firstUnprofiled();
+  if (nextFree >= 0) switchSpeakerTo(nextFree);
+  return nextFree;
+}
+
+function matchProfile(pitchHz) {
+  let best = -1;
+  let bestDist = Infinity;
+  for (const key in voiceProfiles) {
+    const idx = parseInt(key, 10);
+    if (!participants[idx]) continue;
+    const dist = Math.abs(pitchHz - voiceProfiles[key].mean);
+    if (dist <= PROFILE_TOLERANCE && dist < bestDist) { best = idx; bestDist = dist; }
+  }
+  return best;
+}
+
+function firstUnprofiled() {
+  for (let i = 0; i < participants.length; i++) {
+    if (!voiceProfiles[i]) return i;
+  }
+  return -1;
+}
+
+/* Name self-identification in the chunk text ("Saya Ahmad Fariz…"). */
+function updateSpeakerFromText(text) {
+  if (!autoSpeaker || !text || participants.length < 2) return -1;
+  const clean = String(text).trim().replace(/^[^A-Za-z]+/, '');
+  const lower = clean.toLowerCase();
+  for (let i = 0; i < participants.length; i++) {
+    const first = participants[i].toLowerCase().split(' ')[0];
+    if (!first || first.length < 3) continue;
+    const re = new RegExp(`^(saya\\s+|ini\\s+|i'?m\\s+|nama saya\\s+)?${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|,|$)`, 'i');
+    if (re.test(lower) && i !== speakingIdx) {
+      switchSpeakerTo(i);
+      return i;
+    }
+  }
+  return -1;
+}
+
+/* Switch with the same line-break semantics as a manual chip click. */
+function switchSpeakerTo(i) {
+  if (i < 0 || i >= participants.length || i === speakingIdx) return;
+  setSpeaking(i);
 }
 
 function persistPanelState() {
@@ -456,8 +691,11 @@ function persistPanelState() {
 }
 
 els.participantsInput.addEventListener('input', () => {
+  const before = participants.join('|');
   participants = parseParticipants(els.participantsInput.value);
   if (speakingIdx >= participants.length) speakingIdx = participants.length ? 0 : -1;
+  // A changed attendee list invalidates the per-session voice prints.
+  if (participants.join('|') !== before) resetVoiceProfiles();
   renderSpeakerChips();
   persistPanelState();
 });
@@ -518,11 +756,14 @@ function updateCount() {
   els.charCount.textContent = els.transcript.value.length;
   saveSession();
 }
+/* Each transcribed chunk lands on its OWN line, prefixed with the current
+ * speaker ("Name:") — the running transcript reads as a clean
+ * speaker-by-speaker log instead of one giant paragraph. */
 function appendTranscript(text) {
   if (!text) return;
-  const prefixed = currentSpeakerPrefix() + text;
-  const current = els.transcript.value.trimEnd();
-  els.transcript.value = current ? current + ' ' + prefixed : prefixed;
+  const line = currentSpeakerPrefix() + text.trim();
+  const current = els.transcript.value.replace(/\s+$/, '');
+  els.transcript.value = current ? current + '\n' + line : line;
   updateCount();
 }
 els.transcript.addEventListener('input', updateCount);
@@ -654,6 +895,9 @@ async function transcribeChunkWithIlmu(blob, seq) {
     }
     if (text) {
       asrFailures = 0;
+      // The text may identify the speaker ("Saya Ahmad Fariz…") — the
+      // server already snapped ASR name drift to the attendee list.
+      updateSpeakerFromText(text);
       transcribedWords += text.split(/\s+/).length;
       appendTranscript(text);
       // Guard on `recording`: a chunk can resolve after the user pressed
@@ -772,6 +1016,8 @@ async function startIlmuWavCapture() {
   chunkSeq = 0;
   transcribedWords = 0;
   session.startedAt = Date.now();
+  resetVoiceProfiles();
+  renderAutoSpeakerUi();
   let chunkSamples = 0;
   let soundSamples = 0;
   let firstChunk = true;
@@ -804,6 +1050,9 @@ async function startIlmuWavCapture() {
       const merged = new Float32Array(chunkSamples);
       let off = 0;
       for (const b of pcmBuffer) { merged.set(b, off); off += b.length; }
+      // Voice-print pass on this chunk's own audio so the label switches
+      // before the incoming text is written as a new line.
+      updateSpeakerFromVoice(estimatePitch(merged, sampleRate));
       // send THIS chunk prefixed with the PREVIOUS chunk's tail, then keep
       // this chunk's last 1s as the tail for the next one
       const wav = encodeWavWithOverlap(merged, sampleRate, overlapTail);
@@ -829,6 +1078,9 @@ async function startIlmuWavCapture() {
   recording = true;
   els.micBtn.classList.add('is-recording');
   els.micLabel.textContent = tt('cap.stop');
+  // Auto-populate the attendee list the moment recording starts — the
+  // signed-in user + the remembered list, still editable while recording.
+  if (!participants.length) autoFillParticipants();
   showMicStatus(tt('st.rec', { src: sourceLabel(), n: 0 }), 'live');
 
   silenceWatchdog = setTimeout(() => {
@@ -1076,6 +1328,8 @@ function normalizeTask(t) {
     department: DEPTS.includes(department) ? department : DEPTS.list[DEPTS.list.length - 1] || 'Operations',
     type: TYPES.includes(mappedType) ? mappedType : 'RoutineTask',
     deadlineDays,
+    // User-editable working notes ("how the task should be done").
+    notes: t.notes || '',
   };
 }
 
@@ -1117,12 +1371,14 @@ function renderTasks() {
           </select>
           <input type="number" min="1" max="60" data-field="deadlineDays" value="${t.deadlineDays}" title="Deadline (days)" />
         </div>
+        <textarea class="sp-task-row__notes" rows="2" data-field="notes" placeholder="${tt('act.notesPh')}">${escapeHtml(t.notes || '')}</textarea>
       </div>`).join('')
     : `<div class="sp-empty">${tt('act.noTasks')}</div>`;
 }
 
-/* Delegated edit handling: one listener covers all current and future rows. */
-els.taskList.addEventListener('change', (e) => {
+/* Delegated edit handling: one listener covers all current and future rows.
+ * `input` (not just change) so notes typed into the textarea persist live. */
+els.taskList.addEventListener('input', (e) => {
   const row = e.target.closest('.sp-task-row');
   const field = e.target.getAttribute('data-field');
   if (!row || !field) return;
@@ -1136,6 +1392,8 @@ els.taskList.addEventListener('change', (e) => {
     task.type = e.target.value;
   } else if (field === 'deadlineDays') {
     task.deadlineDays = parseInt(e.target.value, 10) || 1;
+  } else if (field === 'notes') {
+    task.notes = e.target.value;
   }
   session.taskRows = tasks;
   saveSession();
@@ -1161,14 +1419,18 @@ els.commitBtn.addEventListener('click', async () => {
         date: new Date().toISOString().slice(0, 10),
         transcript: els.transcript.value,
         formalMinutes: 'Committed via MinitAI Chrome side panel.',
+        // The attendee list travels with the meeting so the archive keeps
+        // who was present.
+        participants,
         // Field names match the Java API contract: department / taskType /
-        // deadlineDays (previously department values went through but the
-        // type + deadline were sent under different keys and lost).
+        // deadlineDays / notes (previously department values went through but
+        // the type + deadline were sent under different keys and lost).
         tasks: tasks.map(t => ({
           title: t.title,
           department: t.department,
           taskType: TYPE_TO_API[t.type] || 'ROUTINE',
           deadlineDays: t.deadlineDays,
+          notes: t.notes || '',
         })),
       }),
     });

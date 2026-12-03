@@ -69,6 +69,15 @@
           <div class="speaker-chips" id="speakerChips">
             <span class="speaker-chips__label" data-i18n="trans.nowSpeaking">Now speaking (click to switch):</span>
           </div>
+          <!-- Speaker-labelling mode: automatic (voice-based switching, with
+               your permission) or manual (chip clicks only). -->
+          <div class="pax-mode-bar" id="paxModeBar" style="display:none;">
+            <button type="button" class="pax-mode-btn" id="autoSpeakerBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+              <span id="autoSpeakerLabel" data-i18n="trans.autoSpeaker.on">Auto-identify speakers: ON</span>
+            </button>
+            <span class="pax-mode-hint" data-i18n="trans.autoSpeaker.hint">Voice-based switching + name detection — always correct a label by clicking a chip.</span>
+          </div>
         </div>
 
         <div class="toolbar-row">
@@ -175,10 +184,46 @@
      * attribute each part to the right person. The pointer is switched by
      * clicking a chip (or automatically never — diarization is the user's
      * click, honest and simple). Uploaded transcripts can be labelled in
-     * one click with a round-robin distribution. */
+     * one click with a round-robin distribution.
+     *
+     * AUTO-POPULATION: when recording starts with an empty participant
+     * list, the signed-in user (from the session shell) plus the last
+     * remembered attendee list fill it in automatically — the list is
+     * then editable live while the meeting runs. */
     let participants = [];
     let speakingIdx = -1; // -1 = unlabelled
     const SPEAKERS_KEY = 'minitai.participants';
+
+    /* Seeds the participant list from the session: the signed-in user
+     * first, then any previously used names (deduped, newest-first). */
+    function autoFillParticipants() {
+      const names = [];
+      const seen = {};
+      const add = (name) => {
+        name = String(name || '').trim();
+        if (name && !seen[name.toLowerCase()] && names.length < 12) {
+          seen[name.toLowerCase()] = true;
+          names.push(name);
+        }
+      };
+      add(MinitAI.user?.name);
+      try {
+        const saved = JSON.parse(localStorage.getItem(SPEAKERS_KEY) || 'null');
+        if (saved && Array.isArray(saved.list)) saved.list.forEach(add);
+      } catch { /* corrupted entry — ignore */ }
+      if (!names.length) return false;
+      participants = names;
+      participantsInput.value = names.join(', ');
+      renderSpeakerChips();
+      persistParticipants();
+      showToast({
+        title: t('trans.toast.autoPax.title'),
+        message: t('trans.toast.autoPax.msg', { names: names.join(', ') }),
+        type: 'success',
+        timeout: 4500,
+      });
+      return true;
+    }
 
     function parseParticipants(raw) {
       return raw.split(/[,;\n]+/)
@@ -205,12 +250,7 @@
         speakerChips.appendChild(chip);
       });
       if (!participants.length && speakingIdx !== -1) speakingIdx = -1;
-    }
-
-    function setSpeaking(i) {
-      speakingIdx = speakingIdx === i ? -1 : i; // click again to unlabel
-      renderSpeakerChips();
-      persistParticipants();
+      if (typeof renderAutoSpeakerUi === 'function') renderAutoSpeakerUi();
     }
 
     function currentSpeakerPrefix() {
@@ -218,10 +258,230 @@
       return '';
     }
 
+    /* ---------- Speaker auto-identification ----------
+     * PERMISSION: automatic speaker switching only runs after the user
+     * opts in (the "Auto-identify speakers" button / the record-start
+     * permission bar). Manual chip clicks always win over the engine.
+     *
+     * HOW IT DECIDES who is talking, per recorded chunk:
+     * 1. VOICE PRINT: the chunk's mean pitch (Hz, autocorrelation-based
+     *    and voiced-frame-averaged) is compared against each known
+     *    participant's rolling pitch profile. A profile is seeded from
+     *    the first chunks assigned to that speaker and updated with an
+     *    exponential moving average — so the print adapts while never
+     *    lurching. A new speaker is declared when the pitch leaves every
+     *    profile's tolerance band for ~a second of speech.
+     * 2. BEST MATCH: when the pitch is ambiguous (inside overlapping
+     *    bands), the closest profile (and a stable-change hold-off so
+     *    normal intra-speaker pitch variance can't flip labels) keeps
+     *    the label correct.
+     * 3. NAME DETECTION: the ASR text itself often contains the cue —
+     *    "Saya Ahmad Fariz…" / "Ini Nurul Aina…". When a participant
+     *    name starts a chunk (the server already snaps ASR drift to the
+     *    attendee list), the label switches to that person outright.
+     * Everything is per-session; nothing is stored after the meeting. */
+    let autoSpeaker = false;
+    const AUTO_SPEAKER_KEY = 'minitai.autoSpeaker';
+    const autoSpeakerBtn = document.getElementById('autoSpeakerBtn');
+    const autoSpeakerLabel = document.getElementById('autoSpeakerLabel');
+    const paxModeBar = document.getElementById('paxModeBar');
+
+    function renderAutoSpeakerUi() {
+      autoSpeakerBtn.classList.toggle('is-on', autoSpeaker);
+      autoSpeakerLabel.textContent = t(autoSpeaker ? 'trans.autoSpeaker.on' : 'trans.autoSpeaker.off');
+      paxModeBar.style.display = participants.length ? 'flex' : 'none';
+    }
+    autoSpeakerBtn.addEventListener('click', () => {
+      autoSpeaker = !autoSpeaker;
+      try { localStorage.setItem(AUTO_SPEAKER_KEY, autoSpeaker ? '1' : '0'); } catch { /* storage blocked */ }
+      renderAutoSpeakerUi();
+      showToast({
+        title: t('trans.toast.autoSpeaker.title'),
+        message: t(autoSpeaker ? 'trans.toast.autoSpeaker.on' : 'trans.toast.autoSpeaker.off'),
+        type: 'success',
+        timeout: 4000,
+      });
+    });
+    try { autoSpeaker = localStorage.getItem(AUTO_SPEAKER_KEY) === '1'; } catch { /* storage blocked */ }
+
+    // Pitch profiles: speakingIdx → {mean, weight}. Built live per meeting.
+    let voiceProfiles = {};
+    let candidateSpeaker = -1;   // suspected new speaker (pitch out of band)
+    let candidateSamples = 0;    // voiced frames seen while suspecting
+    const CANDIDATE_CONFIRM = 30;  // ~0.35s of voiced frames confirms a switch
+    const PROFILE_TOLERANCE = 45;  // Hz band around a profile's mean
+
+    function resetVoiceProfiles() {
+      voiceProfiles = {};
+      candidateSpeaker = -1;
+      candidateSamples = 0;
+    }
+
+    /* Mean pitch (Hz) of a PCM chunk via short-lag autocorrelation over
+     * 40ms voiced frames; 0 when no periodic (voiced) energy was found.
+     * Frames are compared against a MEAN-REMOVED copy of themselves (the
+     * correlation of a strongly periodic signal with itself — including
+     * its DC offset — is dominated by the zero-lag-like energy and never
+     * crosses the periodicity gate; mean removal isolates the true
+     * periodic component, verified live with synthetic 110/210 Hz tones). */
+    function estimatePitch(samples, sampleRate) {
+      const frame = Math.floor(sampleRate * 0.04);
+      if (frame < 160 || samples.length < frame) return 0;
+      const step = Math.floor(frame / 2);
+      const work = new Float32Array(frame); // mean-removed frame buffer
+      let sum = 0;
+      let voiced = 0;
+      for (let off = 0; off + frame <= samples.length; off += step) {
+        let energy = 0;
+        let mean = 0;
+        for (let i = 0; i < frame; i++) {
+          const v = samples[off + i];
+          mean += v;
+          energy += v * v;
+        }
+        if (energy / frame < 1e-5) continue; // silence — not a voiced frame
+        mean /= frame;
+        let norm = 0;
+        for (let i = 0; i < frame; i++) {
+          work[i] = samples[off + i] - mean;
+          norm += work[i] * work[i];
+        }
+        if (norm < 1e-6) continue;
+        // autocorrelation for lags 2ms..12.5ms (80–500 Hz human pitch)
+        const minLag = Math.floor(sampleRate / 500);
+        const maxLag = Math.floor(sampleRate / 80);
+        let bestLag = -1;
+        let bestVal = 0;
+        for (let lag = minLag; lag <= maxLag && off + frame + lag <= samples.length; lag++) {
+          let corr = 0;
+          for (let i = 0; i < frame; i++) corr += work[i] * samples[off + lag + i];
+          const score = corr / norm;
+          if (score > bestVal) { bestVal = score; bestLag = lag; }
+        }
+        // Octave correction: the autocorrelation of a periodic signal also
+        // peaks at 2×, 3× … the true period. When a lag near bestLag/2
+        // scores almost as high, the shorter lag is the true period (e.g.
+        // 210 Hz read as 105 Hz without this — verified with synth tones).
+        if (bestLag > 0) {
+          const halfLag = Math.round(bestLag / 2);
+          if (halfLag >= minLag) {
+            let corr = 0;
+            for (let i = 0; i < frame; i++) corr += work[i] * samples[off + halfLag + i];
+            const halfScore = corr / norm;
+            if (halfScore > bestVal * 0.9) bestLag = halfLag;
+          }
+        }
+        if (bestLag > 0 && bestVal > 0.30) { // periodic enough → voiced frame
+          sum += sampleRate / bestLag;
+          voiced++;
+        }
+      }
+      return voiced >= 6 ? sum / voiced : 0; // need ~0.12s of voiced audio
+    }
+
+    /* Applies a chunk's pitch to the running profiles; returns the index
+     * the engine believes was speaking, or -1 to keep the current label. */
+    function updateSpeakerFromVoice(pitchHz) {
+      if (!autoSpeaker || !pitchHz || participants.length < 2) return -1;
+      const current = speakingIdx >= 0 && participants[speakingIdx] ? voiceProfiles[speakingIdx] : null;
+      if (current) {
+        if (Math.abs(pitchHz - current.mean) <= PROFILE_TOLERANCE) {
+          // Inside the current speaker's band — strengthen the profile.
+          current.mean = current.mean * 0.85 + pitchHz * 0.15;
+          current.weight = Math.min(1, current.weight + 0.05);
+          candidateSpeaker = -1;
+          candidateSamples = 0;
+          return -1;
+        }
+        // Outside the band: either another participant or a false suspect.
+        const matched = matchProfile(pitchHz);
+        if (matched >= 0) {
+          if (matched !== speakingIdx) switchSpeakerTo(matched, 'voice-match');
+          candidateSpeaker = -1;
+          candidateSamples = 0;
+          return matched;
+        }
+        // Unknown pitch: collect evidence before switching (single
+        // out-of-band frames happen mid-sentence from intonation).
+        if (candidateSpeaker < 0) { candidateSpeaker = speakingIdx; candidateSamples = 0; }
+        candidateSamples++;
+        if (candidateSamples >= CANDIDATE_CONFIRM) {
+          // A genuinely different voice — best guess: the participant
+          // whose profile is still missing (or the least-confirmed one).
+          const nextFree = firstUnprofiled();
+          if (nextFree >= 0) switchSpeakerTo(nextFree, 'voice-new');
+          candidateSpeaker = -1;
+          candidateSamples = 0;
+          return nextFree;
+        }
+        return -1;
+      }
+      // No profile for the current speaker yet — seed it with this pitch.
+      if (speakingIdx >= 0 && participants[speakingIdx]) {
+        voiceProfiles[speakingIdx] = { mean: pitchHz, weight: 0.5 };
+        return -1;
+      }
+      const nextFree = firstUnprofiled();
+      if (nextFree >= 0) switchSpeakerTo(nextFree, 'voice-new');
+      return nextFree;
+    }
+
+    function matchProfile(pitchHz) {
+      let best = -1;
+      let bestDist = Infinity;
+      for (const key in voiceProfiles) {
+        const idx = parseInt(key, 10);
+        if (!participants[idx]) continue;
+        const dist = Math.abs(pitchHz - voiceProfiles[key].mean);
+        if (dist <= PROFILE_TOLERANCE && dist < bestDist) { best = idx; bestDist = dist; }
+      }
+      return best;
+    }
+
+    function firstUnprofiled() {
+      for (let i = 0; i < participants.length; i++) {
+        if (!voiceProfiles[i]) return i;
+      }
+      // everyone profiled — pick the profile farthest from this pitch? No:
+      // stay put; an unprofiled voice is more likely a labelling miss.
+      return -1;
+    }
+
+    /* Name self-identification: chunk text starting with (or right after
+     * "saya"/"ini"/"i'm" containing) a participant name → switch to them. */
+    function updateSpeakerFromText(text) {
+      if (!autoSpeaker || !text || participants.length < 2) return -1;
+      const clean = String(text).trim().replace(/^[^A-Za-z]+/, '');
+      const lower = clean.toLowerCase();
+      for (let i = 0; i < participants.length; i++) {
+        const name = participants[i].toLowerCase();
+        const first = name.split(' ')[0];
+        if (!first || first.length < 3) continue;
+        // "Ahmad Fariz: ..." / "Saya Ahmad Fariz ..." / "ini nurul aina..."
+        const re = new RegExp(`^(saya\\s+|ini\\s+|i'?m\\s+|nama saya\\s+)?${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|,|$)`, 'i');
+        if (re.test(lower) && i !== speakingIdx) {
+          switchSpeakerTo(i, 'name');
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    /* Switch with the same line-break semantics as a manual chip click. */
+    function switchSpeakerTo(i, reason) {
+      if (i < 0 || i >= participants.length || i === speakingIdx) return;
+      setSpeaking(i);
+      if (reason === 'name' || reason === 'voice-match' || reason === 'voice-new') {
+        // the switch itself logs nothing; the transcript line shows it
+      }
+    }
+
     participantsInput.addEventListener('input', () => {
       const before = participants.join('|');
       participants = parseParticipants(participantsInput.value);
       if (speakingIdx >= participants.length) speakingIdx = participants.length ? 0 : -1;
+      // A changed attendee list invalidates the per-session voice prints.
+      if (participants.join('|') !== before) resetVoiceProfiles();
       renderSpeakerChips();
       persistParticipants();
       if (participants.join('|') !== before && participants.length) {
@@ -292,17 +552,38 @@
     transcriptEl.addEventListener('input', updateCounts);
     updateCounts();
 
+    /* Each transcribed chunk lands on its OWN line, prefixed with the
+     * current speaker ("Name:") — a running transcript reads as a clean
+     * speaker-by-speaker log instead of one giant paragraph, and the
+     * analysis prompt gets one labelled line per utterance. */
     function appendTranscript(text) {
       if (!text) return;
-      const prefixed = currentSpeakerPrefix() + text;
-      const current = transcriptEl.value.trimEnd();
-      transcriptEl.value = current ? current + ' ' + prefixed : prefixed;
+      const line = currentSpeakerPrefix() + text.trim();
+      const current = transcriptEl.value.replace(/\s+$/, '');
+      transcriptEl.value = current ? current + '\n' + line : line;
       updateCounts();
+    }
+
+    /* A different speaker was selected — finish the current line so the
+     * next chunk starts a fresh, correctly-labelled one. */
+    function setSpeaking(i) {
+      const changed = speakingIdx !== i;
+      speakingIdx = speakingIdx === i ? -1 : i; // click again to unlabel
+      renderSpeakerChips();
+      persistParticipants();
+      if (changed && recording) {
+        const trimmed = transcriptEl.value.replace(/[ \t]+$/, '');
+        if (trimmed && !trimmed.endsWith('\n')) {
+          transcriptEl.value = trimmed + '\n';
+          updateCounts();
+        }
+      }
     }
 
     /* Re-render dynamic bits when the interface language flips. */
     window.addEventListener('minitai:langchange', () => {
       renderSpeakerChips();
+      renderAutoSpeakerUi();
       updateCounts();
       const labelKey = recording ? 'trans.record.stop' : 'trans.record.start';
       recordLabel.textContent = t(labelKey);
@@ -429,6 +710,10 @@
         );
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.text) {
+          // The text itself may identify the speaker ("Saya Ahmad Fariz…")
+          // — the server has already snapped ASR name drift to the exact
+          // attendee list, so this cue is reliable.
+          updateSpeakerFromText(data.text);
           transcribedWords += data.text.trim().split(/\s+/).length;
           appendTranscript(data.text);
           asrConsecutiveFailures = 0;
@@ -607,6 +892,10 @@
           const merged = new Float32Array(chunkSamples);
           let off = 0;
           for (const b of pcmBuffer) { merged.set(b, off); off += b.length; }
+          // Voice-print pass on this chunk's own audio (before the ASR
+          // round-trip) so the engine can switch the label in time for
+          // the line the incoming text will be written on.
+          updateSpeakerFromVoice(estimatePitch(merged, sampleRate));
           // send THIS chunk prefixed with the PREVIOUS chunk's tail, then
           // keep this chunk's last 1s as the tail for the next one
           const wav = encodeWavWithOverlap(merged, sampleRate, overlapTail);
@@ -676,6 +965,27 @@
       recordBtn.classList.add('is-recording');
       recordLabel.textContent = t('trans.record.stop');
       liveIndicator.style.display = 'inline';
+      // Auto-populate the attendee list the moment transcription starts —
+      // the user + the remembered list, still editable while recording.
+      if (!participants.length) autoFillParticipants();
+      // Fresh voice profiles per meeting; show the auto/manual mode bar and,
+      // on first ever use, ask permission for voice-based identification.
+      resetVoiceProfiles();
+      renderAutoSpeakerUi();
+      if (autoSpeaker) {
+        showToast({
+          title: t('trans.toast.autoSpeaker.title'),
+          message: t('trans.toast.autoSpeaker.active'),
+          type: 'success',
+          timeout: 4000,
+        });
+      } else if (participants.length >= 2) {
+        showToast({
+          title: t('trans.toast.autoSpeaker.title'),
+          message: t('trans.toast.autoSpeaker.ask'),
+          timeout: 12000,
+        });
+      }
       const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish (BM + EN)' };
       showAsrStatus(
         t('trans.status.rec', { src: sourceLabel(), n: 0 }) + ` · ILMU ASR v4.2 (${langNames[asrLangEl.value] || 'BM'})`,
@@ -700,6 +1010,8 @@
       recordLabel.textContent = t('trans.record.start');
       liveIndicator.style.display = 'none';
       stopFallbackRecognition();
+      // Voice prints are per-session: dropped when the meeting ends.
+      resetVoiceProfiles();
       // Flush whatever speech was buffered after the last 5s boundary:
       // without this, the final sentence of a meeting was lost whenever
       // recording stopped mid-chunk.

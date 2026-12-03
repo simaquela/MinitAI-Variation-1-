@@ -10,6 +10,11 @@ public class RoutineTask extends Task {
         super(taskId, title, description, departmentName, meetingId, deadlineDays, status);
     }
 
+    public RoutineTask(String taskId, String title, String description, String departmentName,
+                       String meetingId, int deadlineDays, String status, String notes) {
+        super(taskId, title, description, departmentName, meetingId, deadlineDays, status, notes);
+    }
+
     @Override
     public int calculatePriorityScore() {
         return 40 + Math.max(0, 10 - deadlineDays);

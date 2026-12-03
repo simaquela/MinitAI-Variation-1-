@@ -122,7 +122,15 @@ public class FileManager {
         String[] lines = readLines(MEETINGS_FILE);
         for (int i = 0; i < lines.length; i++) {
             String[] parts = lines[i].split("\\|", -1);
-            if (parts.length >= 5) {
+            if (parts.length >= 6) {
+                // id|title|date|transcript|minutes|participants (";"-separated)
+                meetings[meetingCount] = new Meeting(parts[0], parts[1], parts[2],
+                        unescape(parts[3]), unescape(parts[4]), unescape(parts[5]));
+                meetingCount++;
+                int seq = parseSeq(parts[0], 'M');
+                if (seq > meetingSeq) meetingSeq = seq;
+            } else if (parts.length >= 5) {
+                // Legacy 5-field rows have no participant list.
                 meetings[meetingCount] = new Meeting(parts[0], parts[1], parts[2],
                         unescape(parts[3]), unescape(parts[4]));
                 meetingCount++;
@@ -139,9 +147,12 @@ public class FileManager {
             if (parts.length >= 8) {
                 int deadlineDays = 5;
                 try { deadlineDays = Integer.parseInt(parts[6].trim()); } catch (NumberFormatException e) { /* default */ }
+                // Column 9 (optional) is the user's working notes ("how to do it").
+                String notes = parts.length >= 9 ? unescape(parts[8]) : "";
                 tasks[taskCount] = Task.fromType(parts[7].trim(), parts[0], parts[1],
                         unescape(parts[2]), parts[3], parts[4], deadlineDays,
-                        "COMPLETED".equalsIgnoreCase(parts[5].trim()) ? "COMPLETED" : "PENDING");
+                        "COMPLETED".equalsIgnoreCase(parts[5].trim()) ? "COMPLETED" : "PENDING",
+                        notes);
                 taskCount++;
                 int seq = parseSeq(parts[0], 'T');
                 if (seq > taskSeq) taskSeq = seq;
@@ -242,7 +253,8 @@ public class FileManager {
         for (int i = 0; i < meetingCount; i++) {
             Meeting m = meetings[i];
             lines[i] = escape(m.getMeetingId()) + "|" + escape(m.getTitle()) + "|" + escape(m.getDate())
-                    + "|" + escape(m.getRawTranscript()) + "|" + escape(m.getFormalMinutes());
+                    + "|" + escape(m.getRawTranscript()) + "|" + escape(m.getFormalMinutes())
+                    + "|" + escape(m.getParticipants());
         }
         writeLines(MEETINGS_FILE, lines, meetingCount);
     }
@@ -254,7 +266,8 @@ public class FileManager {
             Task t = tasks[i];
             lines[i] = escape(t.getTaskId()) + "|" + escape(t.getTitle()) + "|" + escape(t.getDescription())
                     + "|" + escape(t.getDepartmentName()) + "|" + escape(t.getMeetingId())
-                    + "|" + escape(t.getStatus()) + "|" + t.getDeadlineDays() + "|" + t.getTaskType();
+                    + "|" + escape(t.getStatus()) + "|" + t.getDeadlineDays() + "|" + t.getTaskType()
+                    + "|" + escape(t.getNotes());
         }
         writeLines(TASKS_FILE, lines, taskCount);
     }

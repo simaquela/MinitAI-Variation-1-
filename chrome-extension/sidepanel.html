@@ -76,6 +76,12 @@
         <input class="sp-input" id="participantsInput" placeholder="e.g. Ahmad Fariz, Nurul Aina" />
       </div>
       <div class="sp-speaker-chips" id="speakerChips"></div>
+      <div class="sp-mode-bar" id="paxModeBar" style="display:none;">
+        <button type="button" class="sp-mode-btn" id="autoSpeakerBtn">
+          <span id="autoSpeakerLabel" data-sp-i18n="cap.autoSpeaker.on">Auto-identify speakers: ON</span>
+        </button>
+        <span class="sp-mode-hint" data-sp-i18n="cap.autoSpeaker.hint">Voice-based switching + name detection — chips always win.</span>
+      </div>
 
       <label class="sp-toggle-row sp-toggle-row--voices">
         <span data-sp-i18n="cap.allVoices">All participants — also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)</span>

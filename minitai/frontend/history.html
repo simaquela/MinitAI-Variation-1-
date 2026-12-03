@@ -11,7 +11,7 @@
     <div class="page__title-row">
       <div>
         <h1 class="page__title" data-i18n="hist.title">Meeting History &amp; Archive</h1>
-        <p class="page__subtitle" data-i18n="hist.subtitle">48 meetings processed · Full minutes, original transcripts, and task outcomes</p>
+        <p class="page__subtitle" id="histSubtitle" data-i18n="hist.subtitle">48 meetings processed · Full minutes, original transcripts, and task outcomes</p>
       </div>
     </div>
 
@@ -35,7 +35,14 @@
   <script>
     renderShell('history');
 
-    const MEETINGS = [
+    /* ---------- Data sources ----------
+     * Primary: the Java backend's /api/meetings (the REAL committed archive —
+     * meetings.txt with participants, minutes, transcripts and task notes).
+     * Fallback: the demo meetings below (server unreachable or empty store).
+     * Both are normalized to the same shape, so the views render either way. */
+    const API = 'http://localhost:8090';
+
+    const DEMO_MEETINGS = [
       {
         id: 'MTG-001', title: 'Weekly Sync — Q4 Client Pitch Preparation', date: '2026-11-27', taskCount: 4,
         minutes: {
@@ -126,12 +133,64 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
       },
     ];
 
-    let selectedId = MEETINGS[0].id;
+    let MEETINGS = DEMO_MEETINGS;
+    let selectedId = MEETINGS.length ? MEETINGS[0].id : null;
 
     const typeBadgeClass = { UrgentTask: 'badge--urgent', ClientDeliverable: 'badge--client', RoutineTask: 'badge--routine' };
 
     function esc(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    /* Convert a /api/meetings record into the view shape used below. */
+    function normalizeMeeting(m) {
+      return {
+        id: m.meetingId || m.id,
+        title: m.title || 'Untitled Meeting',
+        date: m.date || '',
+        participants: Array.isArray(m.participants) ? m.participants : [],
+        minutes: {
+          agenda: '', decisions: [], summary: '',
+          full: m.formalMinutes || '',
+        },
+        transcript: m.rawTranscript || '',
+        tasks: (m.tasks || []).map(task => ({
+          title: task.title,
+          dept: task.department,
+          notes: task.notes || '',
+          type: TYPE_LABELS[task.taskType] || 'RoutineTask',
+          done: task.status === 'COMPLETED',
+        })),
+        get taskCount() { return this.tasks.length; },
+      };
+    }
+
+    const TYPE_LABELS = { URGENT: 'UrgentTask', CLIENT: 'ClientDeliverable', ROUTINE: 'RoutineTask' };
+
+    /* Load the live archive; fall back to the demo data on failure. */
+    async function loadMeetings() {
+      try {
+        const res = await fetch(`${API}/api/meetings`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const live = (data.meetings || []).map(normalizeMeeting);
+        if (live.length) {
+          MEETINGS = live;
+          historySource = 'live';
+          selectedId = MEETINGS[0].id;
+          document.getElementById('histSubtitle').textContent = t('hist.live');
+        } else {
+          document.getElementById('histSubtitle').textContent = t('hist.demo');
+        }
+      } catch {
+        MEETINGS = DEMO_MEETINGS;
+        historySource = 'demo';
+        selectedId = MEETINGS.length ? MEETINGS[0].id : null;
+        document.getElementById('histSubtitle').textContent = t('hist.demo');
+        showToast({ title: t('hist.title'), message: t('hist.loadFail') });
+      }
+      renderList(document.getElementById('historySearch').value);
+      renderDetail();
     }
 
     /* Demo meetings carry canonical department names; show the user's current
@@ -151,7 +210,7 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
           <span class="history-item__id">${m.id}</span>
           <div>
             <div class="history-item__title">${m.title}</div>
-            <div class="history-item__meta">${m.date} · ${t('hist.taskCount', { n: m.taskCount })}</div>
+                <div class="history-item__meta">${m.date} · ${t('hist.taskCount', { n: m.tasks ? m.tasks.length : m.taskCount })}</div>
           </div>
         </div>`).join('') || `
         <div class="empty-state">
@@ -163,6 +222,7 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
     function renderDetail() {
       const m = MEETINGS.find(x => x.id === selectedId);
       if (!m) return;
+      const hasStructured = !!(m.minutes.agenda || m.minutes.decisions.length || m.minutes.summary);
       document.getElementById('historyDetail').innerHTML = `
         <div class="page__title-row" style="margin-bottom: 12px;">
           <div>
@@ -173,11 +233,19 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
                 ${m.date}
               </span>
             </div>
-            <h2 style="font-size: 18px; font-weight: 600;">${m.title}</h2>
+            <h2 style="font-size: 18px; font-weight: 600;">${esc(m.title)}</h2>
           </div>
         </div>
 
-        <div class="section-label">${t('hist.minutes')}</div>
+        <div class="section-label">${t('hist.participants')}</div>
+        <div class="speaker-chips">
+          ${m.participants && m.participants.length
+            ? m.participants.map(p => `<span class="speaker-chip">${esc(p)}</span>`).join(' ')
+            : `<span style="font-size: 12.5px; color: var(--ink-muted);">${t('hist.noParticipants')}</span>`}
+        </div>
+
+        <div class="section-label" style="margin-top: 14px;">${t('hist.minutes')}</div>
+        ${hasStructured ? `
         <div style="line-height: 1.65;">
           <p><strong>${t('hist.agenda')}</strong> ${m.minutes.agenda}</p>
           <p style="margin-top: 8px;"><strong>${t('hist.decisions')}</strong></p>
@@ -185,14 +253,15 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
             ${m.minutes.decisions.map(d => `<li style="margin-bottom: 3px;">${d}</li>`).join('')}
           </ul>
           <p><strong>${t('hist.summary')}</strong> ${m.minutes.summary}</p>
-        </div>
+        </div>` : `
+        <div style="line-height: 1.65; white-space: pre-wrap; font-size: 13px;">${esc(m.minutes.full)}</div>`}
 
         <div class="accordion" id="transcriptAccordion">
           <div class="accordion__summary" onclick="document.getElementById('transcriptAccordion').classList.toggle('is-open')">
             ${t('hist.transcript')}
             <svg class="accordion__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           </div>
-          <div class="accordion__body"><p>${m.transcript}</p></div>
+          <div class="accordion__body"><p style="white-space: pre-wrap;">${esc(m.transcript)}</p></div>
         </div>
 
         <div class="history-tasks">
@@ -203,10 +272,11 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
           ${m.tasks.map(task => `
             <div class="history-task-row">
               <span class="badge ${typeBadgeClass[task.type]}">${task.type}</span>
-              <span class="history-task-row__title">${task.title}</span>
+              <span class="history-task-row__title">${esc(task.title)}</span>
               <span class="history-task-row__dept">${liveDeptName(task.dept)}</span>
               <span class="badge ${task.done ? 'badge--completed' : 'badge--routine'}">${task.done ? t('hist.completed') : t('hist.inProgress')}</span>
-            </div>`).join('')}
+            </div>
+            ${task.notes ? `<div class="history-task-notes"><strong>${t('hist.notes')}:</strong> ${esc(task.notes)}</div>` : ''}`).join('')}
         </div>`;
     }
 
@@ -220,17 +290,28 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
 
     renderList();
     renderDetail();
+    loadMeetings();
 
     // Re-render the data-driven views when the interface language flips.
     window.addEventListener('minitai:langchange', () => {
       renderList(document.getElementById('historySearch').value);
       renderDetail();
+      syncHistorySubtitle();
     });
     // Renamed departments show up in the task list immediately.
     window.addEventListener('minitai:deptschange', () => {
       renderList(document.getElementById('historySearch').value);
       renderDetail();
     });
+
+    /* Subtitle reflects the active data source; re-applied after a language
+     * flip without re-fetching. */
+    function syncHistorySubtitle() {
+      const el = document.getElementById('histSubtitle');
+      if (!el) return;
+      el.textContent = t(historySource === 'live' ? 'hist.live' : 'hist.demo');
+    }
+    let historySource = 'demo';
   </script>
 </body>
 </html>

@@ -798,6 +798,16 @@ mark.kw--dept {
   color: var(--blue-600);
 }
 
+/* Editable meeting metadata (title + participants) above the minutes editor */
+.review-meta {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--canvas);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+[data-theme="dark"] .review-meta { background: var(--surface); }
+
 .task-row {
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
@@ -810,6 +820,23 @@ mark.kw--dept {
   align-items: end;
   position: relative;
 }
+.task-row__col-title {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.task-row__notes {
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 52px;
+  border-style: dashed;
+  background: var(--canvas);
+  color: var(--ink-secondary);
+}
+.task-row__notes:focus { border-style: solid; }
+[data-theme="dark"] .task-row__notes { background: var(--surface); }
 .task-row__remove {
   position: absolute; top: 8px; right: 8px;
   width: 22px; height: 22px;
@@ -899,6 +926,20 @@ mark.kw--dept {
 .history-tasks { margin-top: 16px; }
 .history-tasks__header { font-weight: 600; font-size: 14px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
 .history-tasks__header svg { width: 16px; height: 16px; color: var(--indigo-600); }
+
+/* Working notes ("how to do it") shown under a committed task row */
+.history-task-notes {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  background: var(--canvas);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-m);
+  padding: 7px 10px;
+  margin: -4px 0 10px 0;
+  line-height: 1.5;
+}
+.history-task-notes strong { color: var(--ink-muted); text-transform: uppercase; font-size: 10.5px; letter-spacing: .4px; }
+[data-theme="dark"] .history-task-notes { background: var(--surface); }
 .history-task-row {
   display: flex; align-items: center; gap: 10px;
   border: 1px solid var(--border);
@@ -1078,6 +1119,43 @@ mark.kw--dept {
   animation: pulse-dot 1.4s infinite;
 }
 .speaker-chip--none { border-style: dashed; }
+
+/* ================= Speaker auto-identification mode bar ================= */
+.pax-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--canvas);
+}
+[data-theme="dark"] .pax-mode-bar { background: var(--surface); }
+.pax-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-muted);
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.pax-mode-btn svg { width: 13px; height: 13px; }
+.pax-mode-btn:hover { color: var(--indigo-700); border-color: var(--indigo-600); }
+.pax-mode-btn.is-on {
+  background: var(--indigo-700);
+  border-color: var(--indigo-700);
+  color: #fff;
+}
+.pax-mode-hint { font-size: 11px; color: var(--ink-muted); flex: 1; min-width: 160px; line-height: 1.4; }
 
 /* ================= Theme toggle (topbar / login) ================= */
 .theme-toggle {
