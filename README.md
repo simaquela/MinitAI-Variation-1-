@@ -2,6 +2,13 @@
 
 Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU AI.
 
+> **Teams round (2026-12-04, ninth round).** MinitAI now works like a small Microsoft Teams: every user has a private **Personal** workspace plus any number of **teams**, and managers and staff talk inside the app.
+> 1. **Workspaces.** A workspace is a separate set of meetings, tasks, departments and messages in its own folder (`personal/<username>/`, `teams/T-n/`). A switcher at the top of the sidebar moves between Personal and each team; every API call carries `?ws=`. The data all accounts shared before this round became **Default team** (Meeting Hosts are its managers, everyone else a member), so nothing was lost.
+> 2. **Teams with invite codes.** A Meeting Host creates a team and gets a 6-character invite code; staff join with the code. Team managers run meetings, delete tasks, promote/demote members, remove people and make a new code; members update tasks, comment and chat; anyone except the owner can leave.
+> 3. **Team channel + task comments + @mentions.** Each team has a `#general` channel (the page polls every 4 s) and every task has a comment thread (button on each task card). `@username` mentions are found in Java; unread posts and new mentions show as badges in the sidebar and the switcher, and the channel lists "You were mentioned" since the last visit. MinitAI itself posts a note when someone joins/leaves or a meeting is saved. Guests see a read-only sample channel.
+>
+> Permissions now come from the workspace: the abstract `Workspace` class and its subclasses `PersonalWorkspace`, `TeamWorkspace` and `SampleWorkspace` override `canView`/`canEdit`/`canManage` (polymorphism). New classes: `Workspace` (+3 subclasses), `Team`, `TeamMember`, `Message` (+ `ChannelMessage`, `TaskComment`), `TeamStore`, and the exceptions `TeamNotFoundException`, `InvalidTeamException`, `InvalidMessageException` (55 classes, 17 custom exceptions). New files `teams.txt`, `team_members.txt`, `messages.txt`; new page `team.html`; console options 12–15.
+
 > **Productivity round (2026-12-03, eighth round).** Business & Productivity features, a redesigned UI and a first-run tutorial:
 > 1. **Real due dates + overdue reminders.** Every task now stores a calendar `dueDate` (meeting date + deadline days, or a date picked on the review screen) and a `completedDate` — new columns 10–11 in tasks.txt; older rows are migrated on load. "Due in 3 days" therefore stays correct after a restart. Java computes `getDaysLeft()`, `isOverdue()` and a due bucket (OVERDUE / TODAY / THIS_WEEK / LATER / DONE); priority scores now rise as the real date approaches (overdue ranks highest). The dashboard opens with **Today's focus** (overdue, due today, next 7 days — sorted in Java with a selection sort); reports gained an Overdue column and due dates.
 > 2. **Meeting-to-meeting follow-up.** Analysis receives the open tasks from earlier meetings. When the new transcript says one is finished ("login bug tu dah fix", "invoice sudah dihantar"), ILMU AI returns it in `completedTaskIds` (offline: `FollowUpDetector` keyword matching). The review screen lists these with the quoted evidence; ticked ones are closed in the same commit (freeing department capacity), and the minutes get a "Follow-up on earlier tasks" section. The New Meeting page shows the open tasks to chase as an agenda.
@@ -94,12 +101,12 @@ The login screen also has a **Demo Quick Login** link (signs in as `admin` throu
 | Rule | Where |
 |------|-------|
 | Java backend for all logic, GUI frontend | `minitai/src/minitai/**` (Java), `minitai/frontend/` (HTML/CSS/JS GUI that only calls the REST API) |
-| ≥10 classes, Week 1–10 topics | 42 classes: models, services, storage, console, server, 14 custom exceptions |
+| ≥10 classes, Week 1–10 topics | 55 classes: models, services, storage, console, server, 17 custom exceptions |
 | Text menu with `Scanner` | `console/ConsoleMenu.java` — login/register, role-based menus, input validation loops |
-| Plain arrays + `int` counters, no Java Collections | `FileManager` (`User[]`, `Meeting[]`, `Task[]`, `Department[]` + counters), `Department.tasks[]`, `ConfigLoader` parallel arrays; loops for search/add/delete (left-shift); selection sort for Today's focus (`getOpenTasksByDueDate`); score arrays for Ask MinitAI retrieval |
-| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask` (`calculatePriorityScore()`, `getDeadlineWarning()` — both use the shared due-date helpers `urgencyBonus()` / `commonDeadlineWarning()` in `Task`); `User` → `MeetingHost` / `DepartmentLead` / `GuestUser` (`canManageMeetings()`, `canEditTasks()`, `isGuest()`, `getRole()`, `getWelcomeMessage()`) |
-| Custom exceptions | `AIServiceException`, `DepartmentCapacityExceededException`, `DuplicateMeetingException`, `InvalidTranscriptException`, `InvalidAudioException`, `InvalidCredentialsException`, `InvalidRegistrationException`, `InvalidMeetingException`, `MeetingNotFoundException`, `TaskNotFoundException`, `UnauthorizedActionException`, `InvalidDepartmentNameException`, `DepartmentNotFoundException`, `InvalidQuestionException` |
-| Text-file persistence, reload on restart | `users.txt`, `departments.txt`, `meetings.txt`, `tasks.txt` (formats below) |
+| Plain arrays + `int` counters, no Java Collections | `FileManager` (`User[]`, `Meeting[]`, `Task[]`, `Department[]`, `Message[]` + counters), `TeamStore` (`Team[]`), `Team` (`TeamMember[]`), `WorkspaceService` (opened `Workspace[]`), `Department.tasks[]`, `ConfigLoader` parallel arrays; loops for search/add/delete (left-shift); selection sort for Today's focus (`getOpenTasksByDueDate`); score arrays for Ask MinitAI retrieval |
+| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask` (`calculatePriorityScore()`, `getDeadlineWarning()` — both use the shared due-date helpers `urgencyBonus()` / `commonDeadlineWarning()` in `Task`); `User` → `MeetingHost` / `DepartmentLead` / `GuestUser` (`canManageMeetings()`, `canEditTasks()`, `canCreateTeams()`, `isGuest()`, `getRole()`, `getWelcomeMessage()`); `Workspace` → `PersonalWorkspace` / `TeamWorkspace` / `SampleWorkspace` (`canView()`, `canEdit()`, `canManage()`, `roleOf()`, `hasChannel()`, `getReportPrefix()`, `manageRefusal()`); `Message` → `ChannelMessage` / `TaskComment` (`getKind()`, `getThreadId()`, `getThreadLabel()`) |
+| Custom exceptions | `AIServiceException`, `DepartmentCapacityExceededException`, `DuplicateMeetingException`, `InvalidTranscriptException`, `InvalidAudioException`, `InvalidCredentialsException`, `InvalidRegistrationException`, `InvalidMeetingException`, `MeetingNotFoundException`, `TaskNotFoundException`, `UnauthorizedActionException`, `InvalidDepartmentNameException`, `DepartmentNotFoundException`, `InvalidQuestionException`, `TeamNotFoundException`, `InvalidTeamException`, `InvalidMessageException` |
+| Text-file persistence, reload on restart | `users.txt`, `teams.txt`, `team_members.txt`, and per workspace `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt` (formats below) |
 | Reports saved to file | `ReportGenerator` → `reports/meeting_<id>.txt`, `reports/summary_<timestamp>.txt` (GUI buttons + console options 6/7) |
 | One AI helper class | `service/AIHelper.java` — `String ask(String prompt)` (and `transcribe(...)` for speech); **every** AI request goes through it: meeting analysis + follow-up detection (`IlmuAiService`) and Ask MinitAI (`MeetingAssistant`) |
 | `HttpURLConnection` + String-based JSON | `AIHelper.post()` uses `java.net.HttpURLConnection`; JSON built with string concatenation + `escapeJson`, parsed with `indexOf`/`substring` (`extractStringField`) |
@@ -110,7 +117,18 @@ The login screen also has a **Demo Quick Login** link (signs in as `admin` throu
 
 ## Users, Roles and Business Rules
 
-| Role | Can do |
+Every user works in one **workspace** at a time: their private **Personal** workspace, or a **team** they belong to. What they may do depends on their role *in that workspace*:
+
+| Workspace role | Can do |
+|------|--------|
+| **Personal (owner)** | Everything in their own workspace (meetings, tasks, reports). Nobody else can open it |
+| **Team manager** | Create meetings (AI analysis + commit), delete tasks, rename departments, promote/demote and remove members, make a new invite code, plus everything a member can do |
+| **Team member** | View the board / history / Today's focus, toggle task status, comment on tasks, post in the channel, ask MinitAI, export reports, leave the team |
+| **Sample team viewer** (guest) | Read the sample board, history, channel and comments; every change throws `UnauthorizedActionException` |
+
+The account role still matters:
+
+| Account role | Can do |
 |------|--------|
 | **Meeting Host / Manager** | Create meetings (AI analysis + commit, confirm follow-ups), delete tasks, rename departments, toggle task status, ask MinitAI, export reports |
 | **Department Lead** | View board / history / Today's focus, search, ask MinitAI, toggle task status, export reports — creating meetings, deleting tasks or renaming departments throws `UnauthorizedActionException` |
@@ -124,6 +142,10 @@ The login screen also has a **Demo Quick Login** link (signs in as `admin` throu
 - Every task has a real due date. A due date picked on the review screen may not be before the meeting date; otherwise it is meeting date + deadline days.
 - Follow-ups: only an earlier task that is still PENDING can be closed by a later meeting, and only after the Meeting Host ticks it on the review screen. A meeting may be saved with no new tasks if it closes at least one follow-up.
 - Ask MinitAI answers only from the user's own workspace (guests: the sample data); questions must be 3–500 characters (`InvalidQuestionException`).
+- Teams: only a Meeting Host can **create** a team (`canCreateTeams()`; a Department Lead gets `UnauthorizedActionException`). Anyone with an account can **join** with the invite code (`TeamNotFoundException` for a wrong code, `InvalidTeamException` when already a member). Team names are 1–40 characters. The owner always stays a manager and cannot leave or be removed. A team holds at most 50 members.
+- A user who is not a member of a team, or who opens someone else's Personal workspace, gets `UnauthorizedActionException` (HTTP 403).
+- Messages and comments are 1–1000 characters (`InvalidMessageException`); only teams have a channel. Deleting a task deletes its comments.
+- Unread counts and @mentions are computed in Java from each member's `lastReadSeq` (opening the channel marks it read).
 
 ## Text File Formats (`minitai/`)
 
@@ -133,14 +155,19 @@ All records are one line each, fields separated by `|`. Newlines inside text are
 |------|--------|
 | `config.txt` | `KEY=VALUE` lines (`ILMU_API_KEY`, `ILMU_API_URL`, `ILMU_MODEL`, `ILMU_ASR_URL`, `ILMU_ASR_MODEL`, `ILMU_TTS_MODEL`, `SERVER_PORT`); `#` = comment |
 | `users.txt` | `username\|password\|fullName\|role` |
+| `teams.txt` | `teamId\|name\|inviteCode\|ownerUsername\|createdDate\|dataDir` (`dataDir` empty for Default team = the files in `minitai/`; other teams use `teams/T-n`) |
+| `team_members.txt` | `teamId\|username\|role\|joinedDate\|lastReadSeq` (role `MANAGER`/`MEMBER`; `lastReadSeq` = newest channel message the member has seen) |
+| `messages.txt` (in each workspace folder) | `kind\|seq\|threadId\|authorUsername\|authorName\|timestamp\|text` (kind `CHANNEL` with threadId `general`, or `TASK` with threadId = task id; timestamp `yyyy-MM-dd HH:mm`; author `minitai` = a note from MinitAI itself) |
+| `personal/<username>/`, `teams/T-n/` | One folder per workspace with its own `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt` (created on first save) |
 | `departments.txt` | `routingKey\|displayName` |
 | `meetings.txt` | `meetingId\|title\|date\|rawTranscript\|formalMinutes\|participant1;participant2;…` |
 | `tasks.txt` | `taskId\|title\|description\|department\|meetingId\|status\|deadlineDays\|taskType\|notes\|dueDate\|completedDate` (status `PENDING`/`COMPLETED`, type `URGENT`/`CLIENT`/`ROUTINE`, dates `yyyy-MM-dd`, completedDate empty while pending; rows without a dueDate get meeting date + deadlineDays when loaded) |
 | `ai_log.txt` | Blocks of `[yyyy-MM-dd HH:mm:ss] AI REPLY \| source` + request + reply (or `FALLBACK \| feature` + message), separated by a dashed line |
 | `reports/meeting_<id>.txt` | Meeting report: details, participants, formal minutes, task table with priority and deadline warnings, progress |
 | `reports/summary_<timestamp>.txt` | Department summary: per-department pending/completed/type counts (2D int array), capacity, pending tasks sorted by priority |
-| `demo/departments.txt`, `demo/meetings.txt`, `demo/tasks.txt` | Guest-mode sample workspace, same formats as above, loaded read-only (`new FileManager("demo", true)`); its dates are shifted in memory so the newest sample meeting is always 3 days ago |
+| `demo/departments.txt`, `demo/meetings.txt`, `demo/tasks.txt`, `demo/messages.txt` | Guest-mode sample workspace (with a sample channel and task comments), same formats as above, loaded read-only (`new FileManager("demo", true)`); its dates are shifted in memory so the newest sample meeting is always 3 days ago |
 | `reports/sample_meeting_<id>.txt`, `reports/sample_summary_<timestamp>.txt` | Reports exported by a Guest from the sample data |
+| `reports/team_T-n_…`, `reports/personal_<username>_…` | Reports exported from another team or a Personal workspace (Default team keeps the plain names); the report header names the workspace |
 
 ## Console Menu (Scanner)
 
@@ -159,9 +186,13 @@ Runs in the same console as the server. Main menu: `1 Login`, `2 Register`, `3 L
 | 9 | Delete a task | Meeting Host |
 | 10 | Today's focus: overdue, due today and due in the next 7 days | all |
 | 11 | Ask MinitAI a question about past meetings (answer + cited sources) | all |
+| 12 | Switch workspace (Personal / teams, with unread counts), create a team (`C`, Meeting Host) or join one with an invite code (`J`) | all except Guest |
+| 13 | Team channel: the newest 15 posts and new @mentions, then write a message | team workspaces |
+| 14 | Task comments: read a task's comments and add one | all (Guest read-only) |
+| 15 | Team members; managers also see the invite code and can promote/demote (`P`), remove (`R`) or make a new code (`N`); anyone can leave (`L`) | team workspaces |
 | 0 | Logout | all |
 
-Option 8 also lists earlier tasks the meeting reported as done and asks which to close on commit (`Y`, `N` or numbers like `1,3`).
+The menu header shows the current workspace and the user's role in it; options 5, 8 and 9 appear only when that role allows them. Option 8 also lists earlier tasks the meeting reported as done and asks which to close on commit (`Y`, `N` or numbers like `1,3`).
 
 Invalid input (letters instead of numbers, out-of-range choices, unknown IDs) is caught and the menu asks again — the program never crashes.
 
@@ -175,9 +206,12 @@ Invalid input (letters instead of numbers, out-of-range choices, unknown IDs) is
 | 3 | New Meeting / AI Transcribe | `minitai/frontend/transcribe.html` | Starts empty with today's date; **open tasks to follow up** agenda; **Live ILMU ASR v4.2 voice transcription** (EN / BM) in 5-second chunks, `.txt` upload, sample transcript loader, Manglish→department mapping preview. If ILMU ASR is unavailable, an **optional** "Use browser speech recognition" button appears (Chrome Web Speech, clearly labelled as not ILMU AI; off unless clicked; every recognised line is logged to `ai_log.txt` by the backend) |
 | 4 | Human-in-the-Loop Review | `minitai/frontend/review.html` | Editable **meeting title + participants** above the minutes, editable formal minutes with **AI keyword highlighting** (participants/departments/deadlines), AI-recommended task rows with **how-to-do-it notes** and a **due-date picker**, and **earlier tasks reported done** (with the quoted evidence) to confirm before commit |
 | 6 | Ask MinitAI | `minitai/frontend/ask.html` | Ask about past meetings in BM or English; answer with cited `[M-x]`/`[T-x]` sources that open the meeting history; example questions |
+| 7 | Team | `minitai/frontend/team.html` | The team's `#general` channel (live, @mentions highlighted, task/meeting ids link to the history), "You were mentioned" strip, member list with roles; managers see the invite code (copy / new code) and can promote, demote or remove members. Below: your workspaces, **Create a team** (Meeting Host) and **Join a team** with an invite code |
 | 5 | Meeting History & Archive | `minitai/frontend/history.html` | Live archive from `/api/meetings` (search runs in Java), Export Meeting Report button: master-detail list with formal minutes, participant chips, original transcript accordion, and task outcomes with how-to notes |
 
-All screens share a persistent navigation shell (labelled sidebar with Dashboard / New meeting / Ask MinitAI / Meeting history / Take the tour / Log out, plus a top bar with meeting search, live ILMU AI status pill (from `/api/status`), theme and language switches, and the user).
+Task cards on the Dashboard and Department pages have a **comments** button that opens the task's comment thread.
+
+All screens share a persistent navigation shell (labelled sidebar with the **workspace switcher**, Dashboard / New meeting / Ask MinitAI / Meeting history / Team (with an unread badge) / Take the tour / Log out, plus a top bar with meeting search, live ILMU AI status pill (from `/api/status`), theme and language switches, and the user).
 
 ### Try the full flow
 
@@ -191,10 +225,11 @@ All screens share a persistent navigation shell (labelled sidebar with Dashboard
 8. Log out and click **Login as guest** to browse the built-in sample meetings and tasks without an account (read-only).
 9. **Follow-up:** record a second meeting that says an earlier task is finished (e.g. "Login bug tu dah fix") — the review screen lists it under "Earlier tasks reported done"; approve and the task is closed.
 10. **Ask MinitAI:** open Ask MinitAI and try "What is overdue right now?" — the answer cites its sources.
+11. **Teams:** as `admin`, open **Team** → Create a team ("Sales Team") and copy the invite code. Log in as `lead` → Team → Join a team with the code. Write `@lead` in the channel as admin; lead sees the badge and the highlighted mention. Comment on a task card from either account. Use the switcher (top of the sidebar) to go back to Default team or Personal — each has its own board.
 
 ## REST API
 
-Every protected call carries the signed-in `username`; the Java backend looks the user up in `users.txt` and applies the role rules (`UnauthorizedActionException`, HTTP 403). Errors always come back as `{"ok":false,"exception":"<JavaExceptionName>","message":"…"}` and the GUI shows the exception name.
+Every protected call carries the signed-in `username` and the workspace as `?ws=` (`P-<username>` for Personal, a team id such as `T-2`, or `SAMPLE`; POST bodies may send `workspaceId` instead). Without `ws` the user's default workspace is used (first team, otherwise Personal; guests always get the sample). The Java backend looks the user up in `users.txt`, checks they belong to the workspace and applies its role rules (`UnauthorizedActionException`, HTTP 403). Errors always come back as `{"ok":false,"exception":"<JavaExceptionName>","message":"…"}` and the GUI shows the exception name.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -217,6 +252,19 @@ Every protected call carries the signed-in `username`; the Java backend looks th
 | `DELETE` | `/api/tasks?taskId=&username=` | Meeting Host only (`TaskNotFoundException` 404) |
 | `POST` | `/api/reports/meeting` | Body `{"username","meetingId"}` → saves `reports/meeting_<id>.txt` (`MeetingNotFoundException`) |
 | `POST` | `/api/reports/summary` | Body `{"username"}` → saves `reports/summary_<timestamp>.txt` |
+| `GET` | `/api/workspaces?username=` | Personal + the user's teams, each with `kind`, `role`, `canManage`, `canEdit`, `hasChannel`, `memberCount`, `unread`, `mentions`; plus `defaultWorkspace`, `canCreateTeams` |
+| `POST` | `/api/teams` | Body `{"username","name"}` → new team + `inviteCode` (Meeting Host only; `InvalidTeamException`) |
+| `POST` | `/api/teams/join` | Body `{"username","code"}` (`TeamNotFoundException` 404, `InvalidTeamException`) |
+| `GET` | `/api/teams/members?username=&ws=` | Members with roles; `inviteCode` only for managers |
+| `POST` | `/api/teams/members/role` | Body `{"username","member","role"}` — managers; the owner stays a manager |
+| `POST` | `/api/teams/members/remove` | Body `{"username","member"}` — managers remove others; `member` = yourself means leave |
+| `POST` | `/api/teams/invite/reset` | Body `{"username"}` → new `inviteCode` (managers) |
+| `GET` | `/api/channel?username=&ws=&after=` | Channel posts newer than `after` (the page polls with the last `seq`), the user's new `mentions`, `latestSeq`, `canPost`; marks the channel read |
+| `POST` | `/api/channel` | Body `{"username","text"}` (`InvalidMessageException`) |
+| `GET` | `/api/tasks/comments?username=&ws=&taskId=` | A task's comments + `canComment` |
+| `POST` | `/api/tasks/comments` | Body `{"username","taskId","text"}` |
+
+Login and register replies also carry `defaultWorkspace` and `workspace` (the workspace to open first), and every task in `/api/dashboard` and `/api/meetings` carries `commentCount`. `/api/dashboard` adds a `workspace` object with the user's permissions there.
 
 **CORS is enabled globally** (`Access-Control-Allow-Origin: *`, `GET, POST, DELETE, OPTIONS`, `Content-Type` header allowed, OPTIONS preflight handled) in `minitai/src/minitai/server/AppServer.java`, so the Chrome extension can call `localhost:8090` without CORS errors.
 
@@ -271,9 +319,9 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
     │   ├── server/AppServer.java   # HTTP server + JSON API + CORS
     │   ├── console/ConsoleMenu.java # Scanner text menu (role-based)
     │   ├── service/                # AIHelper (all AI calls), WorkspaceService (business rules), ReportGenerator, IlmuAiService, FollowUpDetector, MeetingAssistant, AskResult, IlmuAsrService, AsrTextNormalizer, AsrAccuracyBenchmark, LiveAsrEval, AnalyzeResult, Json
-    │   ├── model/                  # Task (Urgent/Client/Routine), User (MeetingHost/DepartmentLead/GuestUser), Meeting, Department, Report
+    │   ├── model/                  # Task (Urgent/Client/Routine), User (MeetingHost/DepartmentLead/GuestUser), Workspace (Personal/Team/Sample), Team, TeamMember, Message (ChannelMessage/TaskComment), Meeting, Department, Report
     │   ├── exception/              # DepartmentCapacityExceededException, DuplicateMeetingException, ...
-    │   └── storage/                # FileManager (txt persistence, arrays + counters), ConfigLoader (config.txt)
+    │   └── storage/                # FileManager (txt persistence per workspace, arrays + counters), TeamStore (teams.txt + team_members.txt), ConfigLoader (config.txt)
     └── frontend/                  # Served at localhost:8090
         ├── index.html              # Screen 1: Login
         ├── dashboard.html          # Screen 2: Department Kanban dashboard
@@ -281,8 +329,9 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
         ├── review.html             # Screen 4: Human-in-the-loop review
         ├── history.html            # Screen 5: Meeting history & archive
         ├── ask.html                # Screen 6: Ask MinitAI
+        ├── team.html               # Screen 7: Team channel, members, create / join a team
         ├── styles.css              # Design system (OKLCH tokens, components, tour)
-        └── app.js                  # Shared shell, icons, toasts, session state, due-date helpers, guided tour
+        └── app.js                  # Shared shell, workspace switcher, task comments dialog, icons, toasts, session state, due-date helpers, guided tour
 ```
 
 ## Design Notes

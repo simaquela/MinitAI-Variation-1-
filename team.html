@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Team · MinitAI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="page team" id="page">
+    <header class="page-head">
+      <div>
+        <h1 class="page__title" id="teamTitle">Team</h1>
+        <p class="page__subtitle" id="teamSub">&nbsp;</p>
+      </div>
+    </header>
+
+    <!-- Team workspace: channel + members. Hidden in Personal. -->
+    <div class="team-layout" id="teamLayout" hidden>
+      <section class="channel" aria-labelledby="channelTitle">
+        <header class="channel__head">
+          <h2 class="section-title" id="channelTitle">#general</h2>
+          <p class="section-sub" data-i18n="team.channel.sub">Everyone in the team sees this channel. Type @username to get someone's attention.</p>
+        </header>
+        <div class="mention-strip" id="mentionStrip" hidden></div>
+        <ul class="msg-list channel__list" id="channelList" aria-live="polite" aria-label="Channel messages">
+          <li class="msg-list__empty" data-i18n="chat.loading">Loading…</li>
+        </ul>
+        <form class="composer" id="channelForm" autocomplete="off" hidden>
+          <label for="channelInput" class="sr-only" data-i18n="team.channel.label">Message</label>
+          <textarea id="channelInput" class="composer__input" rows="2" maxlength="1000"
+            data-i18n-placeholder="team.channel.ph" placeholder="Write to the team… (Enter to send, Shift+Enter for a new line)"></textarea>
+          <button type="submit" class="btn btn--primary" id="channelSend">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+            <span data-i18n="chat.send">Send</span>
+          </button>
+        </form>
+        <p class="composer__readonly" id="channelReadonly" hidden data-i18n="team.channel.readonly">Sample channel (read-only). Log in to chat with your own team.</p>
+      </section>
+
+      <aside class="team-side">
+        <section class="side-card" aria-labelledby="membersTitle">
+          <div class="side-card__head">
+            <h2 class="side-card__title" id="membersTitle" data-i18n="team.members">Members</h2>
+            <span class="side-card__count" id="memberCount"></span>
+          </div>
+          <div class="invite" id="inviteBox" hidden>
+            <span class="invite__label" data-i18n="team.invite.label">Invite code</span>
+            <div class="invite__row">
+              <code class="invite__code" id="inviteCode">——————</code>
+              <button type="button" class="btn btn--subtle btn--sm" id="copyInvite" data-i18n="team.invite.copy">Copy</button>
+              <button type="button" class="link-btn link-btn--muted" id="resetInvite" data-i18n="team.invite.reset">New code</button>
+            </div>
+            <p class="invite__hint" data-i18n="team.invite.hint">Share this code. People join from Team → Join a team.</p>
+          </div>
+          <ul class="member-list" id="memberList"></ul>
+          <button type="button" class="link-btn link-btn--danger" id="leaveBtn" hidden data-i18n="team.leave">Leave this team</button>
+        </section>
+      </aside>
+    </div>
+
+    <!-- Your teams: switch, create, join. Always shown (below the channel in a team). -->
+    <section class="teams-panel" id="join" aria-labelledby="teamsTitle">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="teamsTitle" data-i18n="team.yours">Your workspaces</h2>
+          <p class="section-sub" data-i18n="team.yours.sub">Personal is only yours. Each team has its own meetings, tasks and channel.</p>
+        </div>
+      </div>
+      <div class="teams-grid">
+        <ul class="ws-list" id="wsList"></ul>
+        <div class="team-forms" id="teamForms">
+          <form class="team-form" id="createForm" autocomplete="off" hidden>
+            <h3 class="team-form__title" data-i18n="team.create.title">Create a team</h3>
+            <p class="team-form__hint" data-i18n="team.create.hint">You become its manager and get an invite code for your staff.</p>
+            <label class="field">
+              <span class="field__label" data-i18n="team.create.name">Team name</span>
+              <input type="text" id="createName" class="input" maxlength="40" required data-i18n-placeholder="team.create.ph" placeholder="e.g. Sales Team" />
+            </label>
+            <button type="submit" class="btn btn--primary" data-i18n="team.create.btn">Create team</button>
+          </form>
+          <form class="team-form" id="joinForm" autocomplete="off">
+            <h3 class="team-form__title" data-i18n="team.join.title">Join a team</h3>
+            <p class="team-form__hint" data-i18n="team.join.hint">Ask your manager for the 6-character invite code.</p>
+            <label class="field">
+              <span class="field__label" data-i18n="team.join.code">Invite code</span>
+              <input type="text" id="joinCode" maxlength="6" required autocapitalize="characters" spellcheck="false" placeholder="ABC234" class="input invite-input" />
+            </label>
+            <button type="submit" class="btn btn--subtle" data-i18n="team.join.btn">Join team</button>
+          </form>
+          <p class="team-form__guest" id="guestNote" hidden data-i18n="team.guest">Guests see a sample team. Log in with your own account to create or join a team.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="lang.js"></script>
+  <script src="app.js"></script>
+  <script>
+    const API = 'http://localhost:8090';
+    const POLL_MS = 4000;
+    let lastSeq = 0;
+    let members = [];
+    let pollTimer = null;
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    async function postJson(path, payload) {
+      const res = await fetch(`${API}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: MinitAI.username(), ...payload }),
+      });
+      return res;
+    }
+
+    /* ---------- header ---------- */
+    function renderHeader() {
+      const ws = MinitAI.ws || {};
+      const title = document.getElementById('teamTitle');
+      const sub = document.getElementById('teamSub');
+      if (ws.kind === 'TEAM' || ws.kind === 'SAMPLE') {
+        title.textContent = MinitAI.workspaceName();
+        sub.textContent = t(ws.canManage ? 'team.sub.manager' : ws.kind === 'SAMPLE' ? 'team.sub.sample' : 'team.sub.member');
+      } else {
+        title.textContent = t('team.title');
+        sub.textContent = t('team.sub.personal');
+      }
+    }
+
+    /* ---------- channel ---------- */
+    function nearBottom(list) {
+      return list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    }
+
+    async function loadChannel(first) {
+      const list = document.getElementById('channelList');
+      let data;
+      try {
+        const res = await fetch(`${API}/api/channel?username=${encodeURIComponent(MinitAI.username())}&after=${lastSeq}`);
+        data = await res.json();
+        if (!res.ok) {
+          if (first) list.innerHTML = `<li class="msg-list__empty">${esc(data.message || '')}</li>`;
+          return;
+        }
+      } catch {
+        if (first) list.innerHTML = `<li class="msg-list__empty">${esc(t('login.err.server'))}</li>`;
+        return;
+      }
+      const msgs = data.messages || [];
+      const stick = first || nearBottom(list);
+      if (first) {
+        list.innerHTML = msgs.length ? '' : `<li class="msg-list__empty">${esc(t('team.channel.empty'))}</li>`;
+        renderMentions(data.mentions || []);
+        document.getElementById('channelForm').hidden = !data.canPost;
+        document.getElementById('channelReadonly').hidden = !!data.canPost;
+      }
+      if (msgs.length) {
+        const empty = list.querySelector('.msg-list__empty');
+        if (empty) empty.remove();
+        list.insertAdjacentHTML('beforeend', msgs.map(m => MinitAIText.row(m)).join(''));
+        lastSeq = Math.max(lastSeq, msgs[msgs.length - 1].seq);
+        if (stick) list.scrollTop = list.scrollHeight;
+        if (!first) MinitAIWorkspaces.refresh(); // reading clears the unread badge
+      }
+      lastSeq = Math.max(lastSeq, data.latestSeq || 0);
+    }
+
+    /* "You were mentioned" strip: @mentions since the last visit (channel + task comments). */
+    function renderMentions(mentions) {
+      const strip = document.getElementById('mentionStrip');
+      if (!mentions.length) { strip.hidden = true; return; }
+      strip.hidden = false;
+      strip.innerHTML = `<strong>${esc(t(mentions.length === 1 ? 'team.mentions1' : 'team.mentions', { n: mentions.length }))}</strong>
+        <ul>${mentions.slice(-5).map(m => `<li><span class="mention-strip__where">${m.kind === 'TASK'
+          ? `<a class="ref-link" href="history.html?task=${encodeURIComponent(m.threadId)}">${esc(m.threadId)}</a>` : '#general'}</span>
+          <strong>${esc(m.authorName)}:</strong> ${MinitAIText.render(m.text)}</li>`).join('')}</ul>`;
+    }
+
+    function startPolling() {
+      clearInterval(pollTimer);
+      pollTimer = setInterval(() => { if (!document.hidden) loadChannel(false); }, POLL_MS);
+    }
+
+    function wireComposer() {
+      const form = document.getElementById('channelForm');
+      const input = document.getElementById('channelInput');
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+      });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text) return;
+        const btn = document.getElementById('channelSend');
+        btn.disabled = true;
+        try {
+          const res = await postJson('/api/channel', { text });
+          if (!res.ok) { await MinitAI.showApiError(res, t('team.err.post')); return; }
+          input.value = '';
+          await loadChannel(false);
+          const list = document.getElementById('channelList');
+          list.scrollTop = list.scrollHeight;
+        } catch {
+          showToast({ title: t('team.err.post'), message: t('login.err.server') });
+        } finally {
+          btn.disabled = false;
+          input.focus();
+        }
+      });
+    }
+
+    /* ---------- members ---------- */
+    async function loadMembers() {
+      let data;
+      try {
+        const res = await fetch(`${API}/api/teams/members?username=${encodeURIComponent(MinitAI.username())}`);
+        data = await res.json();
+        if (!res.ok) return;
+      } catch { return; }
+      members = data.members || [];
+      const manager = !!data.canManage;
+      document.getElementById('memberCount').textContent = String(members.length);
+      const box = document.getElementById('inviteBox');
+      box.hidden = !data.inviteCode;
+      if (data.inviteCode) document.getElementById('inviteCode').textContent = data.inviteCode;
+
+      const roleLabel = (m) => m.isOwner ? t('team.owner') : t(m.role === 'MANAGER' ? 'ws.role.manager' : 'ws.role.member');
+      document.getElementById('memberList').innerHTML = members.map(m => `
+        <li class="member">
+          <span class="member__avatar" aria-hidden="true">${esc(MinitAIText.initials(m.fullName))}</span>
+          <span class="member__main">
+            <span class="member__name">${esc(m.fullName)}${m.isYou ? ` <span class="member__you">${esc(t('team.you'))}</span>` : ''}</span>
+            <span class="member__meta">@${esc(m.username)} · <span class="role-tag role-tag--${m.role === 'MANAGER' ? 'manager' : 'member'}">${esc(roleLabel(m))}</span></span>
+          </span>
+          ${manager && !m.isOwner && !m.isYou ? `
+          <span class="member__actions">
+            <button type="button" class="link-btn link-btn--muted" onclick="setRole('${esc(m.username)}', '${m.role === 'MANAGER' ? 'MEMBER' : 'MANAGER'}')">${esc(t(m.role === 'MANAGER' ? 'team.makeMember' : 'team.makeManager'))}</button>
+            <button type="button" class="icon-btn icon-btn--delete" title="${esc(t('team.remove'))}" aria-label="${esc(t('team.removeNamed', { name: m.fullName }))}" onclick="removeMember('${esc(m.username)}')">${ICONS.x}</button>
+          </span>` : ''}
+        </li>`).join('');
+      const me = members.find(m => m.isYou);
+      document.getElementById('leaveBtn').hidden = !me || me.isOwner;
+    }
+
+    async function setRole(username, role) {
+      const res = await postJson('/api/teams/members/role', { member: username, role });
+      if (!res.ok) { await MinitAI.showApiError(res, t('team.err.role')); return; }
+      showToast({ title: t('team.toast.role'), message: '', type: 'success', timeout: 3500 });
+      loadMembers();
+    }
+
+    async function removeMember(username) {
+      const m = members.find(x => x.username === username);
+      if (!window.confirm(t('team.confirm.remove', { name: m ? m.fullName : username }))) return;
+      const res = await postJson('/api/teams/members/remove', { member: username });
+      if (!res.ok) { await MinitAI.showApiError(res, t('team.err.remove')); return; }
+      loadMembers();
+      loadChannel(false);
+    }
+
+    async function leaveTeam() {
+      if (!window.confirm(t('team.confirm.leave', { name: MinitAI.workspaceName() }))) return;
+      const res = await postJson('/api/teams/members/remove', { member: MinitAI.username() });
+      if (!res.ok) { await MinitAI.showApiError(res, t('team.err.remove')); return; }
+      const data = await res.json().catch(() => ({}));
+      MinitAI.switchWorkspace({ id: data.defaultWorkspace || `P-${MinitAI.username()}` }, 'team.html');
+    }
+
+    /* ---------- your workspaces + create / join ---------- */
+    async function loadWorkspaceList() {
+      await MinitAIWorkspaces.refresh();
+      const list = MinitAIWorkspaces.list;
+      const cur = MinitAI.workspaceId();
+      document.getElementById('wsList').innerHTML = list.map(w => `
+        <li class="ws-row ${w.id === cur ? 'is-current' : ''}">
+          <span class="ws-menu__avatar ${w.kind === 'PERSONAL' ? 'is-personal' : ''}" aria-hidden="true">${esc(MinitAI.workspaceName(w).slice(0, 1).toUpperCase())}</span>
+          <span class="ws-row__main">
+            <span class="ws-row__name">${esc(MinitAI.workspaceName(w))}</span>
+            <span class="ws-row__meta">${esc(MinitAI.workspaceRole(w))}${w.kind === 'TEAM' ? ' · ' + esc(t(w.memberCount === 1 ? 'ws.members1' : 'ws.members', { n: w.memberCount })) : ''}${w.unread ? ' · ' + esc(t('ws.unread', { n: w.unread })) : ''}</span>
+          </span>
+          ${w.id === cur ? `<span class="ws-row__current">${esc(t('team.current'))}</span>`
+            : `<button type="button" class="btn btn--subtle btn--sm" data-open="${esc(w.id)}">${esc(t('team.open'))}</button>`}
+        </li>`).join('');
+      document.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('click', () => {
+        const w = list.find(x => x.id === btn.getAttribute('data-open'));
+        if (w) MinitAI.switchWorkspace(w, w.hasChannel ? 'team.html' : 'dashboard.html');
+      }));
+      const guest = MinitAI.isGuest();
+      document.getElementById('createForm').hidden = guest || !MinitAIWorkspaces.canCreateTeams;
+      document.getElementById('joinForm').hidden = guest;
+      document.getElementById('guestNote').hidden = !guest;
+    }
+
+    function wireForms() {
+      document.getElementById('createForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('createName').value.trim();
+        if (!name) return;
+        const res = await postJson('/api/teams', { name });
+        if (!res.ok) { await MinitAI.showApiError(res, t('team.err.create')); return; }
+        const ws = await res.json();
+        sessionStorage.setItem('minitai.teamCreated', ws.inviteCode || '');
+        MinitAI.switchWorkspace(ws, 'team.html');
+      });
+      const codeInput = document.getElementById('joinCode');
+      codeInput.addEventListener('input', () => { codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+      document.getElementById('joinForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const code = codeInput.value.trim();
+        if (!code) return;
+        const res = await postJson('/api/teams/join', { code });
+        if (!res.ok) { await MinitAI.showApiError(res, t('team.err.join')); return; }
+        const ws = await res.json();
+        sessionStorage.setItem('minitai.teamJoined', ws.name || '');
+        MinitAI.switchWorkspace(ws, 'team.html');
+      });
+      document.getElementById('copyInvite').addEventListener('click', async () => {
+        const code = document.getElementById('inviteCode').textContent;
+        try {
+          await navigator.clipboard.writeText(code);
+          showToast({ title: t('team.toast.copied'), message: esc(code), type: 'success', timeout: 3000 });
+        } catch { /* clipboard blocked: the code is still visible to copy by hand */ }
+      });
+      document.getElementById('resetInvite').addEventListener('click', async () => {
+        if (!window.confirm(t('team.confirm.reset'))) return;
+        const res = await postJson('/api/teams/invite/reset', {});
+        if (!res.ok) { await MinitAI.showApiError(res, t('team.err.role')); return; }
+        loadMembers();
+      });
+      document.getElementById('leaveBtn').addEventListener('click', leaveTeam);
+    }
+
+    function showArrivalToasts() {
+      const code = sessionStorage.getItem('minitai.teamCreated');
+      if (code !== null) {
+        sessionStorage.removeItem('minitai.teamCreated');
+        showToast({ title: t('team.toast.created'), message: esc(t('team.toast.createdMsg', { code })), type: 'success', timeout: 9000 });
+      }
+      const joined = sessionStorage.getItem('minitai.teamJoined');
+      if (joined !== null) {
+        sessionStorage.removeItem('minitai.teamJoined');
+        showToast({ title: t('team.toast.joined', { name: joined }), message: esc(t('team.toast.joinedMsg')), type: 'success', timeout: 6000 });
+      }
+    }
+
+    /* ---------- boot ---------- */
+    renderShell('team');
+    renderHeader();
+    wireForms();
+    loadWorkspaceList();
+    if (MinitAI.hasChannel()) {
+      document.getElementById('teamLayout').hidden = false;
+      wireComposer();
+      loadChannel(true).then(startPolling);
+      if (MinitAI.ws.kind === 'TEAM') loadMembers();
+      else document.querySelector('.team-side').hidden = true;
+    }
+    showArrivalToasts();
+    if (location.hash === '#join') {
+      setTimeout(() => document.getElementById('join').scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+    }
+    window.addEventListener('minitai:langchange', () => { renderHeader(); loadWorkspaceList(); if (MinitAI.ws?.kind === 'TEAM') loadMembers(); });
+  </script>
+</body>
+</html>

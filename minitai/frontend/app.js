@@ -127,6 +127,7 @@ const ICONS = {
   help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.1-2.5 3.6"/><circle cx="12" cy="17" r="0.4" fill="currentColor"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18"/><path d="M8 2.5v4M16 2.5v4"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 20.5l1.6-4.3A8 8 0 0 1 3.6 11.5 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/></svg>',
   arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
 };
 
@@ -148,14 +149,65 @@ const ICONS = {
     return this.user && this.user.username ? this.user.username : null;
   },
 
-  /** Only a Meeting Host / Manager may create meetings, delete tasks or rename departments. */
+  /* ---- Workspaces (Personal or a team) ----
+   * Each user works in one workspace at a time; every API call carries its
+   * id as ?ws= (see the fetch wrapper below). What the user may do there
+   * (canManage / canEdit / hasChannel) is decided in Java and stored here. */
+  ws: null,
+
+  wsKey() {
+    return `minitai.ws.${this.username() || 'anon'}`;
+  },
+
+  workspaceId() {
+    return this.ws && this.ws.id ? this.ws.id : null;
+  },
+
+  setWorkspace(ws) {
+    if (!ws || !ws.id) return;
+    this.ws = {
+      id: ws.id, name: ws.name, kind: ws.kind, role: ws.role,
+      canManage: !!ws.canManage, canEdit: !!ws.canEdit, hasChannel: !!ws.hasChannel,
+      memberCount: ws.memberCount || 0,
+    };
+    localStorage.setItem(this.wsKey(), JSON.stringify(this.ws));
+  },
+
+  /** Switches workspace and opens a page in it (the dashboard by default). */
+  switchWorkspace(ws, target) {
+    this.setWorkspace(ws);
+    window.location.href = target || 'dashboard.html';
+  },
+
+  /** Display name: "Personal", "Sample team" or the team's name. */
+  workspaceName(ws = this.ws) {
+    if (!ws) return '';
+    if (ws.kind === 'PERSONAL') return t('ws.personal');
+    if (ws.kind === 'SAMPLE') return t('ws.sample');
+    return ws.name;
+  },
+
+  /** Role in the workspace, in plain words. */
+  workspaceRole(ws = this.ws) {
+    const key = { OWNER: 'ws.role.owner', MANAGER: 'ws.role.manager', MEMBER: 'ws.role.member', VIEWER: 'ws.role.viewer' }[ws && ws.role];
+    return key ? t(key) : '';
+  },
+
+  /** May create meetings, delete tasks and rename departments here (team managers, Personal owner). */
   canManage() {
+    if (this.ws) return !!this.ws.canManage;
     return !!this.user && String(this.user.role || '').startsWith('Meeting Host');
   },
 
-  /** Guests (read-only sample data) cannot change task status. */
+  /** May change task status, comment and chat here (guests cannot). */
   canEdit() {
+    if (this.ws) return !!this.ws.canEdit;
     return !!this.user && !this.isGuest();
+  },
+
+  /** Only team workspaces (and the guest sample) have a channel. */
+  hasChannel() {
+    return !!(this.ws && this.ws.hasChannel);
   },
 
   /** True for "Login as guest" (built-in sample data from demo/*.txt). */
@@ -238,6 +290,9 @@ const ICONS = {
   login(user) {
     this.user = user;
     this.lastSessionAt = Date.now();
+    // start in the workspace Java picked (first team, otherwise Personal)
+    if (user.workspace) this.setWorkspace(user.workspace);
+    else this.ws = JSON.parse(localStorage.getItem(this.wsKey()) || 'null');
     localStorage.setItem('minitai.user', JSON.stringify(user));
     localStorage.setItem('minitai.userBroadcast', JSON.stringify({ at: this.lastSessionAt, user }));
   },
@@ -251,6 +306,22 @@ const ICONS = {
     window.location.href = 'index.html';
   },
 };
+try {
+  MinitAI.ws = JSON.parse(localStorage.getItem(MinitAI.wsKey()) || 'null');
+} catch { MinitAI.ws = null; }
+
+/* Every call to the Java API carries the current workspace as ?ws=, so each
+ * page shows and changes only that workspace's data. */
+(() => {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    if (typeof input === 'string' && input.startsWith(MinitAIDepts.API + '/api/') && !/[?&]ws=/.test(input)) {
+      const id = MinitAI.workspaceId();
+      if (id) input += (input.includes('?') ? '&' : '?') + 'ws=' + encodeURIComponent(id);
+    }
+    return nativeFetch(input, init);
+  };
+})();
 MinitAIDepts.refresh(); // needs MinitAI.username() for guest sample data
 try {
   const broadcast = JSON.parse(localStorage.getItem('minitai.userBroadcast') || 'null');
@@ -297,7 +368,6 @@ function renderShell(activeId) {
         </div>
         <div class="topbar__spacer"></div>
         <div class="topbar__right">
-          <span class="workspace-badge">${ICONS.workspace} <span data-i18n="shell.workspace">YTL / UM Hackathon Workspace</span></span>
           <span class="status-pill" id="aiStatusPill" title="ILMU AI status"><span class="status-pill__dot"></span> <span id="aiStatusText">ILMU AI…</span></span>
           <button type="button" class="theme-toggle" id="themeToggleBtn" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle()">${ICONS.moon}</button>
           <div class="lang-switch" role="group" data-i18n-title="shell.lang.aria" title="Interface language">
@@ -316,11 +386,24 @@ function renderShell(activeId) {
       <div class="app__body">
         <nav class="sidebar" aria-label="Main">
           <a class="sidebar__brand" href="dashboard.html"><span class="sidebar__mark">M</span><span class="sidebar__name">MinitAI</span></a>
+          <div class="ws-switch" id="wsSwitch">
+            <button type="button" class="ws-switch__btn" id="wsSwitchBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="wsMenu">
+              <span class="ws-switch__avatar" id="wsAvatar" aria-hidden="true">${escapeHtmlApp((MinitAI.workspaceName() || '·').slice(0, 1).toUpperCase())}</span>
+              <span class="ws-switch__text">
+                <span class="ws-switch__name" id="wsName">${escapeHtmlApp(MinitAI.workspaceName() || '…')}</span>
+                <span class="ws-switch__role" id="wsRole">${escapeHtmlApp(MinitAI.workspaceRole())}</span>
+              </span>
+              <span class="ws-switch__dot" id="wsDot" hidden></span>
+              ${ICONS.chevron}
+            </button>
+            <div class="ws-menu" id="wsMenu" role="menu" hidden></div>
+          </div>
           <div class="sidebar__nav">
             ${navLink('dashboard', 'dashboard', 'shell.nav.dashboard', 'Dashboard', 'dashboard.html')}
             ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
             ${navLink('ask', 'ask', 'shell.nav.ask', 'Ask MinitAI', 'ask.html')}
             ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}
+            ${navLink('team', 'chat', 'shell.nav.team', 'Team', 'team.html').replace('</a>', '<span class="nav-badge" id="teamBadge" hidden></span></a>')}
           </div>
           <div class="sidebar__foot">
             <button type="button" class="sidebar__link" id="tourBtn" onclick="MinitAITour.start(true)">
@@ -384,12 +467,285 @@ function renderShell(activeId) {
     pageRoot.appendChild(el);
   }
 
+  MinitAIWorkspaces.init();
+
   // Guest mode: make it obvious that the board shows built-in SAMPLE data (demo/*.txt).
   if (MinitAI.isGuest()) {
     pageRoot.insertAdjacentHTML('afterbegin', `<div class="guest-banner">${ICONS.info} <span>${t('guest.banner')}</span>
       <a href="#" onclick="MinitAI.logout(); return false;">${t('guest.banner.login')}</a></div>`);
   }
 }
+
+/* ---------- Workspace switcher (sidebar) ----------
+ * Lists Personal + the user's teams from GET /api/workspaces, with unread
+ * channel posts and @mentions counted in Java. If the stored workspace is
+ * gone (left the team) or its permissions changed, the page reloads in the
+ * right workspace. */
+const MinitAIWorkspaces = {
+  list: [],
+  canCreateTeams: false,
+  timer: null,
+
+  init() {
+    const notice = sessionStorage.getItem('minitai.wsNotice');
+    if (notice) {
+      sessionStorage.removeItem('minitai.wsNotice');
+      setTimeout(() => showToast({ title: t('ws.moved.title'), message: escapeHtmlApp(notice), type: 'success' }), 300);
+    }
+    const btn = document.getElementById('wsSwitchBtn');
+    const menu = document.getElementById('wsMenu');
+    if (!btn || !menu) return;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleMenu(menu.hidden);
+    });
+    document.addEventListener('click', (e) => {
+      if (!menu.hidden && !menu.contains(e.target)) this.toggleMenu(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !menu.hidden) { this.toggleMenu(false); btn.focus(); }
+    });
+    this.refresh();
+    // unread counts stay fresh while the page is open
+    this.timer = setInterval(() => { if (!document.hidden) this.refresh(); }, 20000);
+  },
+
+  toggleMenu(open) {
+    const btn = document.getElementById('wsSwitchBtn');
+    const menu = document.getElementById('wsMenu');
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      const first = menu.querySelector('[role="menuitem"]');
+      if (first) first.focus();
+    }
+  },
+
+  async refresh() {
+    if (!MinitAI.username()) return;
+    let data;
+    try {
+      const res = await fetch(`${MinitAIDepts.API}/api/workspaces?username=${encodeURIComponent(MinitAI.username())}`);
+      if (!res.ok) return;
+      data = await res.json();
+    } catch { return; }
+    this.list = data.workspaces || [];
+    this.canCreateTeams = !!data.canCreateTeams;
+    const before = MinitAI.ws;
+    let current = this.list.find(w => before && w.id === before.id);
+    if (!current) current = this.list.find(w => w.id === data.defaultWorkspace) || this.list[0];
+    if (!current) return;
+    MinitAI.setWorkspace(current);
+    const changed = !before || before.id !== current.id || before.canManage !== !!current.canManage
+      || before.canEdit !== !!current.canEdit || before.hasChannel !== !!current.hasChannel;
+    if (changed) {
+      if (before && before.id !== current.id) {
+        sessionStorage.setItem('minitai.wsNotice', t('ws.moved', { name: MinitAI.workspaceName(current) }));
+      }
+      location.reload();
+      return;
+    }
+    this.render();
+  },
+
+  render() {
+    const cur = MinitAI.ws;
+    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    set('wsName', MinitAI.workspaceName(cur));
+    set('wsRole', MinitAI.workspaceRole(cur));
+    set('wsAvatar', (MinitAI.workspaceName(cur) || '·').slice(0, 1).toUpperCase());
+
+    // Team link badge: unread posts in the current team; a dot on the switcher for other workspaces.
+    const here = this.list.find(w => w.id === cur.id) || {};
+    const badge = document.getElementById('teamBadge');
+    if (badge) {
+      const n = (here.unread || 0);
+      badge.hidden = n === 0;
+      badge.textContent = n > 99 ? '99+' : String(n);
+      badge.classList.toggle('is-mention', (here.mentions || 0) > 0);
+      badge.title = here.mentions ? t('ws.mentions', { n: here.mentions }) : t('ws.unread', { n });
+    }
+    const elsewhere = this.list.some(w => w.id !== cur.id && (w.unread || w.mentions));
+    const dot = document.getElementById('wsDot');
+    if (dot) dot.hidden = !elsewhere;
+
+    const menu = document.getElementById('wsMenu');
+    if (!menu) return;
+    const items = this.list.map(w => {
+      const isCur = w.id === cur.id;
+      const count = w.unread ? `<span class="ws-menu__count ${w.mentions ? 'is-mention' : ''}">${w.mentions ? '@' : ''}${w.unread}</span>` : '';
+      return `<button type="button" role="menuitem" class="ws-menu__item ${isCur ? 'is-current' : ''}" data-ws="${escapeAttr(w.id)}">
+          <span class="ws-menu__avatar ${w.kind === 'PERSONAL' ? 'is-personal' : ''}" aria-hidden="true">${escapeHtmlApp(MinitAI.workspaceName(w).slice(0, 1).toUpperCase())}</span>
+          <span class="ws-menu__text"><span class="ws-menu__name">${escapeHtmlApp(MinitAI.workspaceName(w))}</span>
+            <span class="ws-menu__role">${escapeHtmlApp(MinitAI.workspaceRole(w))}${w.kind === 'TEAM' ? ' · ' + escapeHtmlApp(t(w.memberCount === 1 ? 'ws.members1' : 'ws.members', { n: w.memberCount })) : ''}</span></span>
+          ${count}${isCur ? ICONS.check : ''}
+        </button>`;
+    }).join('');
+    menu.innerHTML = `<div class="ws-menu__label">${escapeHtmlApp(t('ws.menu.label'))}</div>${items}
+      ${MinitAI.isGuest() ? '' : `<div class="ws-menu__sep"></div>
+      <a role="menuitem" class="ws-menu__item ws-menu__item--action" href="team.html#join">${ICONS.plus}<span>${escapeHtmlApp(t(this.canCreateTeams ? 'ws.menu.createJoin' : 'ws.menu.join'))}</span></a>`}`;
+    menu.querySelectorAll('[data-ws]').forEach(el => {
+      el.addEventListener('click', () => {
+        const w = this.list.find(x => x.id === el.getAttribute('data-ws'));
+        if (!w || w.id === cur.id) { this.toggleMenu(false); return; }
+        // stay on the same kind of page; the team page needs a team
+        const page = location.pathname.split('/').pop() || 'dashboard.html';
+        const keep = ['dashboard.html', 'history.html', 'ask.html', 'team.html', 'transcribe.html'];
+        let target = keep.includes(page) ? page : 'dashboard.html';
+        if (target === 'transcribe.html' && !w.canManage) target = 'dashboard.html';
+        MinitAI.switchWorkspace(w, target);
+      });
+    });
+  },
+};
+
+/* ---------- Message text (channel + comments) ----------
+ * Escapes the text, then highlights @mentions and links task / meeting ids
+ * (T-3, M-1) to the meeting history. Display only: mentions are matched in Java. */
+const MinitAIText = {
+  render(text) {
+    const me = (MinitAI.username() || '').toLowerCase();
+    return escapeHtmlApp(text)
+      .replace(/(^|[^\w.-])@([A-Za-z0-9_.-]+)/g, (m, pre, name) =>
+        `${pre}<span class="mention ${name.toLowerCase() === me ? 'is-you' : ''}">@${name}</span>`)
+      .replace(/\b(T-\d+)\b/g, '<a class="ref-link" href="history.html?task=$1">$1</a>')
+      .replace(/\b(M-\d+)\b/g, '<a class="ref-link" href="history.html?meeting=$1">$1</a>')
+      .replace(/\n/g, '<br>');
+  },
+
+  /** "2026-12-04 09:30" -> "Today 09:30" / "Thu, 3 Dec 09:30". */
+  when(ts) {
+    if (!ts) return '';
+    const [d, time] = ts.split(' ');
+    const today = new Date();
+    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    return `${d === iso ? t('chat.today') : MinitAI.fmtDate(d)} ${time || ''}`.trim();
+  },
+
+  initials(name) {
+    return String(name || '?').split(' ').map(p => p[0]).slice(0, 2).join('').toUpperCase();
+  },
+
+  /** One message row (shared by the channel and the comment dialog). */
+  row(m) {
+    if (m.system) {
+      return `<li class="msg msg--system" data-seq="${m.seq}"><span>${this.render(m.text)}</span><time>${escapeHtmlApp(this.when(m.timestamp))}</time></li>`;
+    }
+    return `<li class="msg ${m.mine ? 'is-mine' : ''} ${m.mentionsYou ? 'mentions-you' : ''}" data-seq="${m.seq}">
+        <span class="msg__avatar" aria-hidden="true">${escapeHtmlApp(this.initials(m.authorName))}</span>
+        <div class="msg__body">
+          <div class="msg__head"><strong>${escapeHtmlApp(m.authorName)}</strong><span class="msg__user">@${escapeHtmlApp(m.author)}</span><time>${escapeHtmlApp(this.when(m.timestamp))}</time></div>
+          <p class="msg__text">${this.render(m.text)}</p>
+        </div>
+      </li>`;
+  },
+};
+
+/* ---------- Task comments dialog ----------
+ * Opened from a task card. Lists GET /api/tasks/comments and posts new ones
+ * (POST); anyone who can edit the workspace may comment. */
+const MinitAIComments = {
+  async open(task, onChange) {
+    this.close();
+    const lastFocus = document.activeElement;
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+      <div class="modal comments" role="dialog" aria-modal="true" aria-labelledby="commentsTitle">
+        <div class="comments__head">
+          <div>
+            <h2 class="modal__title" id="commentsTitle">${escapeHtmlApp(task.title)}</h2>
+            <p class="modal__sub">${escapeHtmlApp(task.taskId)} · ${escapeHtmlApp(task.department || '')} · ${MinitAI.dueChip(task)}</p>
+          </div>
+          <button type="button" class="icon-btn" data-close aria-label="${escapeAttr(t('chat.close'))}">${ICONS.x}</button>
+        </div>
+        <ul class="msg-list comments__list" id="commentsList" aria-live="polite"><li class="msg-list__empty">${escapeHtmlApp(t('chat.loading'))}</li></ul>
+        ${MinitAI.canEdit() ? `
+        <form class="composer" id="commentsForm" autocomplete="off">
+          <label for="commentsInput" class="sr-only">${escapeHtmlApp(t('comments.label'))}</label>
+          <textarea id="commentsInput" class="composer__input" rows="2" maxlength="1000" placeholder="${escapeAttr(t('comments.placeholder'))}"></textarea>
+          <button type="submit" class="btn btn--primary">${ICONS.send}<span>${escapeHtmlApp(t('chat.send'))}</span></button>
+        </form>` : `<p class="composer__readonly">${escapeHtmlApp(t('comments.readonly'))}</p>`}
+      </div>`;
+    document.body.appendChild(overlay);
+    this.overlay = overlay;
+    this.onKey = (e) => { if (e.key === 'Escape') this.close(lastFocus); };
+    document.addEventListener('keydown', this.onKey);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay || e.target.closest('[data-close]')) this.close(lastFocus); });
+
+    const list = overlay.querySelector('#commentsList');
+    const load = async () => {
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/tasks/comments?username=${encodeURIComponent(MinitAI.username())}&taskId=${encodeURIComponent(task.taskId)}`);
+        const data = await res.json();
+        if (!res.ok) { list.innerHTML = `<li class="msg-list__empty">${escapeHtmlApp(data.message || '')}</li>`; return 0; }
+        const items = data.comments || [];
+        list.innerHTML = items.length ? items.map(m => MinitAIText.row(m)).join('')
+          : `<li class="msg-list__empty">${escapeHtmlApp(t('comments.empty'))}</li>`;
+        list.scrollTop = list.scrollHeight;
+        return items.length;
+      } catch {
+        list.innerHTML = `<li class="msg-list__empty">${escapeHtmlApp(t('login.err.server'))}</li>`;
+        return 0;
+      }
+    };
+    await load();
+
+    const form = overlay.querySelector('#commentsForm');
+    if (!form) return;
+    const input = form.querySelector('textarea');
+    input.focus();
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      const btn = form.querySelector('button');
+      btn.disabled = true;
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/tasks/comments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: MinitAI.username(), taskId: task.taskId, text }),
+        });
+        if (!res.ok) { await MinitAI.showApiError(res, t('comments.err')); return; }
+        input.value = '';
+        const n = await load();
+        if (onChange) onChange(n);
+      } catch {
+        showToast({ title: t('comments.err'), message: t('login.err.server') });
+      } finally {
+        btn.disabled = false;
+        input.focus();
+      }
+    });
+  },
+
+  close(returnFocus) {
+    if (this.overlay) this.overlay.remove();
+    this.overlay = null;
+    if (this.onKey) document.removeEventListener('keydown', this.onKey);
+    this.onKey = null;
+    if (returnFocus && returnFocus.focus) returnFocus.focus();
+  },
+
+  /** Small "comments" button for a task card. */
+  button(task) {
+    const n = task.commentCount || 0;
+    return `<button type="button" class="link-btn link-btn--muted task-card__comments" data-comments="${escapeAttr(task.taskId)}"
+      aria-label="${escapeAttr(t('comments.open', { title: task.title }))}">${ICONS.chat}<span>${n ? n : escapeHtmlApp(t('comments.add'))}</span></button>`;
+  },
+};
+
+// one click handler for every task card's comments button
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-comments]');
+  if (!btn || typeof window.findTaskForComments !== 'function') return;
+  const task = window.findTaskForComments(btn.getAttribute('data-comments'));
+  if (task) MinitAIComments.open(task, () => { if (typeof window.onCommentsChanged === 'function') window.onCommentsChanged(); });
+});
 
 /* ---------- First-run tutorial ----------
  * A short guided tour that points at the real controls. Starts by itself

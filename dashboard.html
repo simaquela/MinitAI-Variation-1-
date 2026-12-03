@@ -111,7 +111,7 @@
       const n = (v) => v ?? 0;
       const plural = (key, v) => t(n(v) === 1 ? key + '1' : key, { n: n(v) });
       document.getElementById('dashSummary').textContent =
-        [today, plural('sum.open', s.activeTasks), plural('sum.done', s.completedTasks), plural('sum.meetings', s.meetings)].join(' · ');
+        [MinitAI.workspaceName(), today, plural('sum.open', s.activeTasks), plural('sum.done', s.completedTasks), plural('sum.meetings', s.meetings)].join(' · ');
     }
 
     /* Today's focus: overdue / due today / next 7 days (sorted in Java). */
@@ -137,7 +137,7 @@
             </ol>
             ${MinitAI.canManage()
               ? `<a class="btn btn--primary" href="transcribe.html">${ICONS.mic}<span>${esc(t('onboard.cta'))}</span></a>`
-              : `<p class="muted">${esc(t('onboard.lead'))}</p>`}
+              : `<p class="muted">${esc(t(MinitAI.ws && MinitAI.ws.kind === 'TEAM' ? 'onboard.member' : 'onboard.lead'))}</p>`}
           </div>`;
         return;
       }
@@ -211,6 +211,7 @@
             <div class="task-card__actions">
               ${MinitAI.canEdit() ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
                   ${done ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
+              ${MinitAIComments.button(task)}
               <button type="button" class="link-btn link-btn--muted task-card__expand" aria-expanded="false"
                 onclick="toggleCardDetail('${esc(task.taskId)}', this)">
                 <span>${esc(t('dash.expand.label'))}</span>${ICONS.chevron}
@@ -301,6 +302,10 @@
         showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
       }
     }
+
+    // task cards' comment buttons (handled in app.js)
+    window.findTaskForComments = findTask;
+    window.onCommentsChanged = () => loadDashboard();
 
     /* ---------- Boot ---------- */
     renderShell('dashboard');

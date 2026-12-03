@@ -5,35 +5,60 @@ import java.io.IOException;
 import minitai.exception.DepartmentCapacityExceededException;
 import minitai.exception.DuplicateMeetingException;
 import minitai.exception.InvalidCredentialsException;
+import minitai.exception.InvalidMessageException;
+import minitai.exception.InvalidTeamException;
 import minitai.exception.InvalidMeetingException;
 import minitai.exception.InvalidRegistrationException;
 import minitai.exception.InvalidTranscriptException;
 import minitai.exception.MeetingNotFoundException;
 import minitai.exception.TaskNotFoundException;
+import minitai.exception.TeamNotFoundException;
 import minitai.exception.UnauthorizedActionException;
+import minitai.model.ChannelMessage;
 import minitai.model.Department;
 import minitai.model.DepartmentLead;
 import minitai.model.GuestUser;
 import minitai.model.Meeting;
 import minitai.model.MeetingHost;
+import minitai.model.Message;
+import minitai.model.PersonalWorkspace;
 import minitai.model.Report;
+import minitai.model.SampleWorkspace;
 import minitai.model.Task;
+import minitai.model.TaskComment;
+import minitai.model.Team;
+import minitai.model.TeamMember;
+import minitai.model.TeamWorkspace;
 import minitai.model.User;
+import minitai.model.Workspace;
 import minitai.storage.FileManager;
+import minitai.storage.TeamStore;
 
 /**
  * All MinitAI business rules in one place, shared by the web GUI
  * (AppServer REST API) and the Scanner console menu (ConsoleMenu):
- * login / registration, role permissions, meeting analysis and commit,
- * task status changes, deletion, and report export.
+ * login / registration, workspaces (personal + teams), role permissions,
+ * meeting analysis and commit, task status changes, deletion, report export,
+ * and team communication (channel messages and task comments).
+ *
+ * Every data action names a Workspace. The Workspace subclass decides who
+ * may view, edit or manage it (polymorphism); the workspace's own
+ * FileManager holds its meetings, tasks, departments and messages.
  *
  * Methods that change data are synchronized because the console menu and
  * the HTTP server can run at the same time.
  */
 public class WorkspaceService {
 
-    private final FileManager fileManager;      // real workspace (users.txt, meetings.txt, tasks.txt …)
+    private final FileManager fileManager;      // main folder: users.txt + the Default team's data
     private final FileManager demoFileManager;  // read-only sample workspace (demo/*.txt) for guests
+    private final TeamStore teams;              // teams.txt + team_members.txt
+    private final SampleWorkspace sample;
+
+    // opened workspaces (each loads its folder once), plain array + counter
+    private static final int MAX_OPEN = 300;
+    private final Workspace[] open = new Workspace[MAX_OPEN];
+    private int openCount = 0;
     private final GuestUser guestUser = new GuestUser();
     private final IlmuAiService aiService;
     private final ReportGenerator reportGenerator;
@@ -42,33 +67,310 @@ public class WorkspaceService {
 
     public WorkspaceService(FileManager fileManager, FileManager demoFileManager,
                             IlmuAiService aiService, ReportGenerator reportGenerator,
-                            MeetingAssistant assistant) {
+                            MeetingAssistant assistant, TeamStore teams) {
         this.fileManager = fileManager;
         this.demoFileManager = demoFileManager;
         this.aiService = aiService;
         this.reportGenerator = reportGenerator;
         this.assistant = assistant;
+        this.teams = teams;
+        this.sample = new SampleWorkspace(demoFileManager);
+        // first start after the upgrade: the shared data becomes "Default team"
+        teams.ensureDefaultTeam(fileManager.getUsers(), fileManager.getUserCount());
     }
 
     /**
      * "Ask MinitAI": answers a question from the user's own workspace (guests
      * ask about the sample data). Every role may ask - it only reads data.
      */
-    public synchronized AskResult ask(User user, String question)
+    public synchronized AskResult ask(User user, Workspace ws, String question)
             throws minitai.exception.InvalidQuestionException {
-        return assistant.ask(dataFor(user), question);
+        return assistant.ask(ws.getData(), question);
     }
 
-    /** Pending tasks most urgent first, from the data this user may see. */
-    public synchronized Task[] openTasksFor(User user) {
-        return dataFor(user).getOpenTasksByDueDate();
+    /** Pending tasks most urgent first, from one workspace. */
+    public synchronized Task[] openTasksFor(Workspace ws) {
+        return ws.getData().getOpenTasksByDueDate();
     }
 
     public FileManager getFileManager() { return fileManager; }
 
-    /** Guests see the read-only sample workspace; everyone else sees the real data (polymorphic isGuest()). */
-    public FileManager dataFor(User user) {
-        return user != null && user.isGuest() ? demoFileManager : fileManager;
+    // ---------------- workspaces ----------------
+
+    /**
+     * Opens the workspace a request names, after checking the user may see it.
+     * Guests always get the sample workspace. A blank id means the user's
+     * default workspace (first team, otherwise Personal).
+     *
+     * @param workspaceId "P-<username>" (personal), a team id like "T-2", or blank
+     */
+    public synchronized Workspace workspaceFor(User user, String workspaceId)
+            throws UnauthorizedActionException, TeamNotFoundException {
+        if (user == null) throw new UnauthorizedActionException("Please log in first.");
+        if (user.isGuest()) return sample;
+        if (workspaceId == null || workspaceId.trim().isEmpty() || SampleWorkspace.ID.equals(workspaceId.trim())) {
+            return defaultWorkspaceFor(user);
+        }
+        String id = workspaceId.trim();
+        if (id.startsWith(PersonalWorkspace.PREFIX)) {
+            if (!id.substring(PersonalWorkspace.PREFIX.length()).equalsIgnoreCase(user.getUsername())) {
+                throw new UnauthorizedActionException("A personal workspace is visible only to its owner.");
+            }
+            return personalWorkspace(user);
+        }
+        Team team = teams.findTeam(id);
+        if (team == null) throw new TeamNotFoundException("No team with id '" + id + "' exists.");
+        Workspace ws = teamWorkspace(team);
+        if (!ws.canView(user)) {
+            throw new UnauthorizedActionException("You are not a member of " + team.getName() + ".");
+        }
+        return ws;
+    }
+
+    /** First team the user belongs to, otherwise their personal workspace. */
+    public synchronized Workspace defaultWorkspaceFor(User user) {
+        if (user.isGuest()) return sample;
+        Team[] mine = teams.teamsOf(user.getUsername());
+        return mine.length > 0 ? teamWorkspace(mine[0]) : personalWorkspace(user);
+    }
+
+    /** Every workspace a user can switch to: Personal first, then their teams. */
+    public synchronized Workspace[] workspacesOf(User user) {
+        if (user.isGuest()) return new Workspace[] { sample };
+        Team[] mine = teams.teamsOf(user.getUsername());
+        Workspace[] result = new Workspace[mine.length + 1];
+        result[0] = personalWorkspace(user);
+        for (int i = 0; i < mine.length; i++) result[i + 1] = teamWorkspace(mine[i]);
+        return result;
+    }
+
+    /** Linear search in the opened workspaces. */
+    private Workspace findOpen(String id) {
+        for (int i = 0; i < openCount; i++) {
+            if (open[i].getWorkspaceId().equalsIgnoreCase(id)) return open[i];
+        }
+        return null;
+    }
+
+    private void remember(Workspace ws) {
+        if (openCount < MAX_OPEN) open[openCount++] = ws;
+    }
+
+    private Workspace personalWorkspace(User user) {
+        Workspace ws = findOpen(PersonalWorkspace.PREFIX + user.getUsername());
+        if (ws != null) return ws;
+        String dir = "personal/" + FileManager.safeFolderName(user.getUsername());
+        ws = new PersonalWorkspace(user.getUsername(), new FileManager(dir, false, false));
+        remember(ws);
+        return ws;
+    }
+
+    private Workspace teamWorkspace(Team team) {
+        Workspace ws = findOpen(team.getTeamId());
+        if (ws != null) return ws;
+        // the Default team keeps using the main folder's files (already loaded)
+        FileManager data = team.getDataDir().isEmpty() ? fileManager : new FileManager(team.getDataDir(), false, false);
+        ws = new TeamWorkspace(team, data);
+        remember(ws);
+        return ws;
+    }
+
+    /** Unread channel posts for this user in a workspace (0 outside teams). */
+    public synchronized int unreadFor(User user, Workspace ws) {
+        TeamMember m = memberRecord(user, ws);
+        return m == null ? 0 : ws.getData().countUnreadChannel(m.getLastReadSeq(), user.getUsername());
+    }
+
+    /** New @mentions of this user in a workspace since they last read the channel. */
+    public synchronized Message[] mentionsFor(User user, Workspace ws) {
+        TeamMember m = memberRecord(user, ws);
+        return m == null ? new Message[0] : ws.getData().getMentions(m.getLastReadSeq(), user.getUsername());
+    }
+
+    private static TeamMember memberRecord(User user, Workspace ws) {
+        if (!(ws instanceof TeamWorkspace) || user.isGuest()) return null;
+        return ((TeamWorkspace) ws).getTeam().findMember(user.getUsername());
+    }
+
+    // ---------------- teams ----------------
+
+    /** Creates a team; the creator becomes its first manager (Meeting Host only). */
+    public synchronized Workspace createTeam(User user, String name)
+            throws UnauthorizedActionException, InvalidTeamException {
+        if (!user.canCreateTeams()) {
+            throw new UnauthorizedActionException("A " + user.getRole() + " cannot create teams. "
+                    + "Ask a " + MeetingHost.ROLE + " for an invite code, then join their team.");
+        }
+        if (name == null || name.trim().isEmpty()) throw new InvalidTeamException("Team name is required.");
+        if (name.trim().length() > 40) throw new InvalidTeamException("Team name must be at most 40 characters.");
+        if (name.contains("|")) throw new InvalidTeamException("Team name cannot contain '|'.");
+        for (int i = 0; i < teams.getTeamCount(); i++) {
+            Team t = teams.getTeams()[i];
+            if (t.isOwner(user.getUsername()) && t.getName().equalsIgnoreCase(name.trim())) {
+                throw new InvalidTeamException("You already have a team called '" + name.trim() + "'.");
+            }
+        }
+        Team team = teams.createTeam(name.trim(), user.getUsername());
+        if (team == null) throw new InvalidTeamException("The team limit has been reached.");
+        return teamWorkspace(team);
+    }
+
+    /** Joins the team that uses this invite code, as a MEMBER. */
+    public synchronized Workspace joinTeam(User user, String inviteCode)
+            throws UnauthorizedActionException, TeamNotFoundException, InvalidTeamException {
+        if (user.isGuest()) throw new UnauthorizedActionException("Guests cannot join teams. Log in first.");
+        if (inviteCode == null || inviteCode.trim().isEmpty()) {
+            throw new TeamNotFoundException("Enter the 6-character invite code from your manager.");
+        }
+        Team team = teams.findByInviteCode(inviteCode.trim());
+        if (team == null) {
+            throw new TeamNotFoundException("No team uses invite code '" + inviteCode.trim()
+                    + "'. Check the code with your manager.");
+        }
+        if (team.findMember(user.getUsername()) != null) {
+            throw new InvalidTeamException("You are already a member of " + team.getName() + ".");
+        }
+        // new members start with the channel "read", so old posts do not all show as unread
+        Workspace ws = teamWorkspace(team);
+        if (!team.addMember(new TeamMember(user.getUsername(), TeamMember.MEMBER, TeamStore.today(),
+                ws.getData().getLatestMessageSeq()))) {
+            throw new InvalidTeamException(team.getName() + " is full (" + Team.MAX_MEMBERS + " members).");
+        }
+        teams.save();
+        postSystemNote(ws, user.getFullName() + " joined the team.");
+        return ws;
+    }
+
+    /** The team behind a workspace, or an InvalidTeamException outside teams. */
+    private static Team teamOf(Workspace ws) throws InvalidTeamException {
+        if (!(ws instanceof TeamWorkspace)) throw new InvalidTeamException("This is not a team workspace.");
+        return ((TeamWorkspace) ws).getTeam();
+    }
+
+    /** Promotes a member to MANAGER or makes a manager a MEMBER (managers only). */
+    public synchronized TeamMember setMemberRole(User user, Workspace ws, String username, String role)
+            throws UnauthorizedActionException, InvalidTeamException {
+        Team team = teamOf(ws);
+        requireManager(user, ws, "change member roles");
+        TeamMember target = team.findMember(username);
+        if (target == null) throw new InvalidTeamException("'" + username + "' is not in this team.");
+        String newRole = TeamMember.MANAGER.equals(role) ? TeamMember.MANAGER : TeamMember.MEMBER;
+        if (TeamMember.MEMBER.equals(newRole) && team.isOwner(target.getUsername())) {
+            throw new InvalidTeamException("The team owner always stays a manager.");
+        }
+        target.setRole(newRole);
+        teams.save();
+        return target;
+    }
+
+    /**
+     * Removes a member. Managers may remove others; anyone may remove
+     * themselves (leave). The owner cannot be removed or leave.
+     */
+    public synchronized void removeMember(User user, Workspace ws, String username)
+            throws UnauthorizedActionException, InvalidTeamException {
+        Team team = teamOf(ws);
+        boolean self = username != null && username.equalsIgnoreCase(user.getUsername());
+        if (!self) requireManager(user, ws, "remove members");
+        TeamMember target = team.findMember(username);
+        if (target == null) throw new InvalidTeamException("'" + username + "' is not in this team.");
+        if (team.isOwner(target.getUsername())) {
+            throw new InvalidTeamException(self ? "The team owner cannot leave the team."
+                    : "The team owner cannot be removed.");
+        }
+        team.removeMember(target.getUsername());
+        teams.save();
+        String name = fullNameOf(target.getUsername());
+        postSystemNote(ws, self ? name + " left the team." : name + " was removed from the team.");
+    }
+
+    /** Gives the team a new invite code; the old one stops working (managers only). */
+    public synchronized String resetInviteCode(User user, Workspace ws)
+            throws UnauthorizedActionException, InvalidTeamException {
+        Team team = teamOf(ws);
+        requireManager(user, ws, "change the invite code");
+        team.setInviteCode(teams.newInviteCode());
+        teams.save();
+        return team.getInviteCode();
+    }
+
+    /** Display name of an account (the username when unknown). */
+    public synchronized String fullNameOf(String username) {
+        User u = fileManager.findUser(username);
+        return u == null ? username : u.getFullName();
+    }
+
+    // ---------------- channel and task comments ----------------
+
+    /** Rejects blank or too-long messages. */
+    private static String validateMessage(String text) throws InvalidMessageException {
+        if (text == null || text.trim().isEmpty()) throw new InvalidMessageException("Message cannot be blank.");
+        if (text.trim().length() > Message.MAX_LENGTH) {
+            throw new InvalidMessageException("Message must be at most " + Message.MAX_LENGTH + " characters.");
+        }
+        return text.trim();
+    }
+
+    private static String now() {
+        return java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+    }
+
+    /** A note from MinitAI itself in the channel (joins, leaves, saved meetings). */
+    private void postSystemNote(Workspace ws, String text) {
+        if (!ws.hasChannel() || ws.getData().isReadOnly()) return;
+        FileManager data = ws.getData();
+        data.addMessage(new ChannelMessage(data.nextMessageSeq(), "minitai", "MinitAI", now(), text));
+    }
+
+    /** Posts to the team channel (any member; not in Personal or the sample). */
+    public synchronized Message postChannelMessage(User user, Workspace ws, String text)
+            throws UnauthorizedActionException, InvalidMessageException {
+        if (!ws.hasChannel()) throw new InvalidMessageException("Only team workspaces have a channel.");
+        requireEditor(user, ws);
+        String clean = validateMessage(text);
+        FileManager data = ws.getData();
+        Message m = new ChannelMessage(data.nextMessageSeq(), user.getUsername(), user.getFullName(), now(), clean);
+        if (!data.addMessage(m)) throw new InvalidMessageException("The channel is full.");
+        markChannelRead(user, ws, m.getSeq());
+        return m;
+    }
+
+    /** Channel posts after afterSeq (newest 200), and marks them read for this user. */
+    public synchronized Message[] channel(User user, Workspace ws, int afterSeq) throws InvalidMessageException {
+        if (!ws.hasChannel()) throw new InvalidMessageException("Only team workspaces have a channel.");
+        Message[] list = ws.getData().getChannelMessages(afterSeq, 200);
+        markChannelRead(user, ws, ws.getData().getLatestMessageSeq());
+        return list;
+    }
+
+    private void markChannelRead(User user, Workspace ws, int seq) {
+        TeamMember m = memberRecord(user, ws);
+        if (m != null && seq > m.getLastReadSeq()) {
+            m.markRead(seq);
+            teams.save();
+        }
+    }
+
+    /** Comments under a task (anyone who can see the workspace). */
+    public synchronized Message[] taskComments(Workspace ws, String taskId) throws TaskNotFoundException {
+        if (taskId == null || ws.getData().findTask(taskId) == null) {
+            throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        }
+        return ws.getData().getCommentsForTask(taskId.trim());
+    }
+
+    /** Adds a comment under a task (anyone who can edit the workspace). */
+    public synchronized Message addTaskComment(User user, Workspace ws, String taskId, String text)
+            throws UnauthorizedActionException, InvalidMessageException, TaskNotFoundException {
+        requireEditor(user, ws);
+        Task task = ws.getData().findTask(taskId);
+        if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        String clean = validateMessage(text);
+        FileManager data = ws.getData();
+        Message m = new TaskComment(data.nextMessageSeq(), task.getTaskId(), user.getUsername(),
+                user.getFullName(), now(), clean);
+        if (!data.addMessage(m)) throw new InvalidMessageException("Too many messages in this workspace.");
+        return m;
     }
 
     /** "Login as guest": no password, read-only sample data. */
@@ -126,18 +428,17 @@ public class WorkspaceService {
         return user;
     }
 
-    /** Business rule: only roles that can manage meetings may continue (polymorphic check). */
-    /** Business rule: only roles that can edit tasks (not a Guest) may change task status. */
-    public static void requireEditor(User user) throws UnauthorizedActionException {
-        if (!user.canEditTasks()) {
-            throw new UnauthorizedActionException("A " + user.getRole() + " can only view the sample data. Log in to change tasks.");
+    /** Business rule: only people who can edit this workspace may change tasks, comment or chat. */
+    public static void requireEditor(User user, Workspace ws) throws UnauthorizedActionException {
+        if (!ws.canEdit(user)) {
+            throw new UnauthorizedActionException(ws.manageRefusal(user, "change tasks"));
         }
     }
 
-    public static void requireManager(User user, String action) throws UnauthorizedActionException {
-        if (!user.canManageMeetings()) {
-            throw new UnauthorizedActionException("A " + user.getRole() + " cannot " + action
-                    + ". Ask a " + MeetingHost.ROLE + ".");
+    /** Business rule: the workspace decides who may manage it (polymorphic canManage). */
+    public static void requireManager(User user, Workspace ws, String action) throws UnauthorizedActionException {
+        if (!ws.canManage(user)) {
+            throw new UnauthorizedActionException(ws.manageRefusal(user, action));
         }
     }
 
@@ -158,23 +459,19 @@ public class WorkspaceService {
      * Runs the AI feature (or the offline fallback) on a transcript.
      * Only a Meeting Host may create meetings.
      */
-    public AnalyzeResult analyze(User user, String transcript, String title, String[] participants,
+    public AnalyzeResult analyze(User user, Workspace ws, String transcript, String title, String[] participants,
                                  String minutesLanguage) throws UnauthorizedActionException, InvalidTranscriptException {
-        requireManager(user, "create meetings");
+        requireManager(user, ws, "create meetings");
         validateTranscript(transcript);
         // Earlier open tasks go along so the AI can spot ones reported as finished.
-        Task[] open = openTasks();
-        return aiService.analyzeTranscript(transcript, title, participants, minutesLanguage, departmentMapping(),
-                open, open.length);
-    }
-
-    /** Pending tasks of the real workspace, most urgent first. */
-    public synchronized Task[] openTasks() {
-        return fileManager.getOpenTasksByDueDate();
+        Task[] openTasks = openTasksFor(ws);
+        return aiService.analyzeTranscript(transcript, title, participants, minutesLanguage, departmentMapping(ws),
+                openTasks, openTasks.length);
     }
 
     /** routingKey -> display name pairs, so AI output uses renamed department labels. */
-    public synchronized String[][] departmentMapping() {
+    public synchronized String[][] departmentMapping(Workspace ws) {
+        FileManager fileManager = ws.getData();
         int n = fileManager.getDepartmentCount();
         String[][] mapping = new String[n][];
         for (int i = 0; i < n; i++) {
@@ -185,7 +482,8 @@ public class WorkspaceService {
     }
 
     /** Maps a department reference (routing key or display name) to its live display name. */
-    public synchronized String resolveLiveDepartment(String reference) {
+    public synchronized String resolveLiveDepartment(Workspace ws, String reference) {
+        FileManager fileManager = ws.getData();
         if (reference == null || reference.trim().isEmpty()) return "Operations";
         Department dept = fileManager.resolveDepartment(reference);
         if (dept != null) return dept.getName();
@@ -201,12 +499,12 @@ public class WorkspaceService {
      * @param drafts     reviewed tasks (department may be a routing key or display name)
      * @param draftCount number of filled slots in drafts
      */
-    public synchronized Meeting commitMeeting(User user, String title, String date, String transcript,
+    public synchronized Meeting commitMeeting(User user, Workspace ws, String title, String date, String transcript,
                                               String formalMinutes, String participantsLine,
                                               Task[] drafts, int draftCount)
             throws UnauthorizedActionException, InvalidMeetingException,
                    DuplicateMeetingException, DepartmentCapacityExceededException {
-        return commitMeeting(user, title, date, transcript, formalMinutes, participantsLine,
+        return commitMeeting(user, ws, title, date, transcript, formalMinutes, participantsLine,
                 drafts, draftCount, new String[0], 0);
     }
 
@@ -218,13 +516,14 @@ public class WorkspaceService {
      * Each new task gets a real due date: its own dueDate if the reviewer set
      * one, otherwise meeting date + deadlineDays.
      */
-    public synchronized Meeting commitMeeting(User user, String title, String date, String transcript,
+    public synchronized Meeting commitMeeting(User user, Workspace ws, String title, String date, String transcript,
                                               String formalMinutes, String participantsLine,
                                               Task[] drafts, int draftCount,
                                               String[] completeIds, int completeCount)
             throws UnauthorizedActionException, InvalidMeetingException,
                    DuplicateMeetingException, DepartmentCapacityExceededException {
-        requireManager(user, "commit meetings");
+        requireManager(user, ws, "commit meetings");
+        FileManager fileManager = ws.getData();
         if (Task.parseDate(date) == null) {
             throw new InvalidMeetingException("Meeting date must be a real date (yyyy-MM-dd).");
         }
@@ -272,7 +571,7 @@ public class WorkspaceService {
         }
         for (int i = 0; i < draftCount; i++) {
             if (drafts[i] == null || drafts[i].getTitle() == null || drafts[i].getTitle().trim().isEmpty()) continue;
-            String live = resolveLiveDepartment(drafts[i].getDepartmentName());
+            String live = resolveLiveDepartment(ws, drafts[i].getDepartmentName());
             drafts[i].setDepartmentName(live);
             for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
                 if (departments[d].getName().equals(live)) {
@@ -329,6 +628,10 @@ public class WorkspaceService {
             fileManager.addTask(saved);
         }
         fileManager.rebuildDepartmentTasks();
+        // the team channel announces the new meeting
+        postSystemNote(ws, user.getFullName() + " saved the meeting \"" + meeting.getTitle() + "\" ("
+                + meeting.getMeetingId() + ") with " + fileManager.getTasksForMeeting(meetingId).length + " new task(s)"
+                + (closingCount > 0 ? " and closed " + closingCount + " earlier task(s)." : "."));
         return meeting;
     }
 
@@ -338,9 +641,10 @@ public class WorkspaceService {
      * Marks a task COMPLETED, or re-opens it as PENDING. Re-opening is refused
      * when the department already has its maximum of pending tasks.
      */
-    public synchronized Task toggleTask(User user, String taskId)
+    public synchronized Task toggleTask(User user, Workspace ws, String taskId)
             throws TaskNotFoundException, DepartmentCapacityExceededException, UnauthorizedActionException {
-        requireEditor(user);
+        requireEditor(user, ws);
+        FileManager fileManager = ws.getData();
         Task task = fileManager.findTask(taskId);
         if (task == null) throw new TaskNotFoundException(taskId);
         if ("COMPLETED".equals(task.getStatus())) {
@@ -355,40 +659,43 @@ public class WorkspaceService {
         return toggled;
     }
 
-    /** Deletes a task (Meeting Host only). */
-    public synchronized void deleteTask(User user, String taskId)
+    /** Deletes a task and its comments (workspace managers only). */
+    public synchronized void deleteTask(User user, Workspace ws, String taskId)
             throws UnauthorizedActionException, TaskNotFoundException {
-        requireManager(user, "delete tasks");
+        requireManager(user, ws, "delete tasks");
+        FileManager fileManager = ws.getData();
         fileManager.deleteTask(taskId == null ? "" : taskId.trim());
+        fileManager.deleteCommentsFor(taskId == null ? "" : taskId.trim());
         fileManager.rebuildDepartmentTasks();
     }
 
     /** Renames a department's display name (Meeting Host only). */
-    public synchronized Department renameDepartment(User user, String routingKey, String newName)
+    public synchronized Department renameDepartment(User user, Workspace ws, String routingKey, String newName)
             throws UnauthorizedActionException, minitai.exception.DepartmentNotFoundException,
                    minitai.exception.InvalidDepartmentNameException {
-        requireManager(user, "rename departments");
-        return fileManager.renameDepartment(routingKey, newName);
+        requireManager(user, ws, "rename departments");
+        return ws.getData().renameDepartment(routingKey, newName);
     }
 
     // ---------------- reports ----------------
 
     /** Saves reports/meeting_<id>.txt for one meeting. */
-    public synchronized Report exportMeetingReport(User user, String meetingId)
+    public synchronized Report exportMeetingReport(User user, Workspace ws, String meetingId)
             throws MeetingNotFoundException, IOException {
-        FileManager data = dataFor(user);
+        FileManager data = ws.getData();
         Meeting meeting = data.findMeeting(meetingId);
         if (meeting == null) throw new MeetingNotFoundException(meetingId);
         return reportGenerator.writeMeetingReport(meeting,
-                data.getTasksForMeeting(meeting.getMeetingId()), user.getFullName(), user.isGuest());
+                data.getTasksForMeeting(meeting.getMeetingId()), user.getFullName(), ws.getName(),
+                ws.getReportPrefix(), user.isGuest());
     }
 
     /** Saves reports/summary_<timestamp>.txt with statistics for every department. */
-    public synchronized Report exportSummaryReport(User user) throws IOException {
-        FileManager data = dataFor(user);
+    public synchronized Report exportSummaryReport(User user, Workspace ws) throws IOException {
+        FileManager data = ws.getData();
         data.rebuildDepartmentTasks();
         return reportGenerator.writeSummaryReport(data.getDepartments(), data.getDepartmentCount(),
                 data.getTasks(), data.getTaskCount(), data.getMeetingCount(),
-                user.getFullName(), user.isGuest());
+                user.getFullName(), ws.getName(), ws.getReportPrefix(), user.isGuest());
     }
 }

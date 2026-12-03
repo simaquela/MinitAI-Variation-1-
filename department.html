@@ -156,6 +156,8 @@
         return;
       }
 
+      window.findTaskForComments = (id) => dep.tasks.find(task => task.taskId === id);
+      window.onCommentsChanged = () => loadDepartment();
       const active = dep.pendingCount; // counted by the Java backend
       renderExplainer(active, dep.capacity);
 
@@ -174,6 +176,7 @@
           <div class="task-card__actions">
             ${MinitAI.canEdit() ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
               ${task.status === 'COMPLETED' ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
+            ${MinitAIComments.button(task)}
             ${MinitAI.canManage() ? `<button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
               onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
           </div>
