@@ -16,3 +16,7 @@ Thumbs.db
 
 # Agent session tooling
 .jscheck/
+
+# Local AI config (holds the real API key)
+config.txt
+minitai/config.txt
