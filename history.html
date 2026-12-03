@@ -46,7 +46,6 @@
     let selectedId = null;
     let historySource = 'demo'; // 'live' once meetings arrive from the backend
 
-    const typeBadgeClass = { UrgentTask: 'badge--urgent', ClientDeliverable: 'badge--client', RoutineTask: 'badge--routine' };
 
     function esc(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -65,17 +64,23 @@
         },
         transcript: m.rawTranscript || '',
         tasks: (m.tasks || []).map(task => ({
+          id: task.taskId,
           title: task.title,
           dept: task.department,
           notes: task.notes || '',
-          type: TYPE_LABELS[task.taskType] || 'RoutineTask',
+          raw: task, // keeps dueDate / dueBucket for the due chip
           done: task.status === 'COMPLETED',
         })),
         get taskCount() { return this.tasks.length; },
       };
     }
 
-    const TYPE_LABELS = { URGENT: 'UrgentTask', CLIENT: 'ClientDeliverable', ROUTINE: 'RoutineTask' };
+    // Deep links from Ask MinitAI sources: history.html?meeting=M-2 or ?task=T-7
+    const params = new URLSearchParams(location.search);
+    let linkMeeting = params.get('meeting');
+    let linkTask = params.get('task');
+    // ?q= from the top search box
+    if (params.get('q')) document.getElementById('historySearch').value = params.get('q');
 
     /* Load the archive from the Java backend. The search box is sent as ?q=,
      * so the keyword search (a linear search over meetings) runs in Java. */
@@ -87,6 +92,13 @@
         const data = await res.json();
         MEETINGS = (data.meetings || []).map(normalizeMeeting);
         historySource = MEETINGS.length || q ? 'live' : 'demo';
+        if (linkTask) {
+          const owner = MEETINGS.find(m => m.tasks.some(task => task.id === linkTask));
+          if (owner) selectedId = owner.id;
+        } else if (linkMeeting && MEETINGS.find(m => m.id === linkMeeting)) {
+          selectedId = linkMeeting;
+        }
+        linkMeeting = null; // only the first load follows the link
         if (!MEETINGS.find(m => m.id === selectedId)) selectedId = MEETINGS.length ? MEETINGS[0].id : null;
       } catch {
         MEETINGS = [];
@@ -97,6 +109,8 @@
       syncHistorySubtitle();
       renderList(q);
       renderDetail();
+      const linked = linkTask && document.getElementById(`task-${linkTask}`);
+      if (linked) linked.scrollIntoView({ block: 'center' });
     }
 
     /* Demo meetings carry canonical department names; show the user's current
@@ -112,10 +126,10 @@
 
       document.getElementById('historyItems').innerHTML = items.map(m => `
         <div class="history-item ${m.id === selectedId ? 'is-selected' : ''}" onclick="selectMeeting('${m.id}')">
-          <span class="history-item__id">${m.id}</span>
+          <span class="history-item__id">${esc(m.id)}</span>
           <div>
-            <div class="history-item__title">${m.title}</div>
-                <div class="history-item__meta">${m.date} · ${t('hist.taskCount', { n: m.tasks ? m.tasks.length : m.taskCount })}</div>
+            <div class="history-item__title">${esc(m.title)}</div>
+            <div class="history-item__meta">${esc(MinitAI.fmtDate(m.date))} · ${t('hist.taskCount', { n: m.tasks ? m.tasks.length : m.taskCount })}</div>
           </div>
         </div>`).join('') || `
         <div class="empty-state">
@@ -135,7 +149,7 @@
               <span class="history-item__id">${m.id}</span>
               <span class="deadline-tag">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-                ${m.date}
+                ${esc(MinitAI.fmtDate(m.date))}
               </span>
             </div>
             <h2 style="font-size: 18px; font-weight: 600;">${esc(m.title)}</h2>
@@ -176,17 +190,18 @@
             ${t('hist.tasksHeader', { n: m.tasks.length })}
           </div>
           ${m.tasks.map(task => `
-            <div class="history-task-row">
-              <span class="badge ${typeBadgeClass[task.type]}">${task.type}</span>
+            <div class="history-task-row ${task.id === linkTask ? 'is-linked' : ''}" id="task-${esc(task.id)}">
+              <span class="type-tag type-tag--${esc((task.raw.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task.raw))}</span>
               <span class="history-task-row__title">${esc(task.title)}</span>
-              <span class="history-task-row__dept">${liveDeptName(task.dept)}</span>
-              <span class="badge ${task.done ? 'badge--completed' : 'badge--routine'}">${task.done ? t('hist.completed') : t('hist.inProgress')}</span>
+              <span class="history-task-row__dept">${esc(liveDeptName(task.dept))}</span>
+              ${MinitAI.dueChip(task.raw)}
             </div>
             ${task.notes ? `<div class="history-task-notes"><strong>${t('hist.notes')}:</strong> ${esc(task.notes)}</div>` : ''}`).join('')}
         </div>`;
     }
 
     function selectMeeting(id) {
+      linkTask = null;
       selectedId = id;
       renderList(document.getElementById('historySearch').value);
       renderDetail();

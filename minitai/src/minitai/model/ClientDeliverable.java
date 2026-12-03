@@ -18,12 +18,14 @@ public class ClientDeliverable extends Task {
 
     @Override
     public int calculatePriorityScore() {
-        return 75 + Math.max(0, 10 - deadlineDays);
+        return 75 + urgencyBonus();
     }
 
     @Override
     public String getDeadlineWarning() {
-        return "EXTERNAL DEADLINE: Client delivery due in " + deadlineDays + " day(s)";
+        String common = commonDeadlineWarning();
+        if (common != null) return common;
+        return "EXTERNAL DEADLINE: Client delivery due " + dueText();
     }
 
     @Override

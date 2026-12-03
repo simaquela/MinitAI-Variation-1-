@@ -64,6 +64,11 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   writes are ignored). May view and export reports (`reports/sample_*.txt`); every
   change throws `UnauthorizedActionException`. Username `guest` is reserved.
   `WorkspaceService.dataFor(user)` picks the demo or real data.
+- Tasks have real dates: `tasks.txt` columns 10-11 are `dueDate|completedDate` (yyyy-MM-dd).
+  Overdue / due-soon logic lives in `Task` (`getDaysLeft`, `getDueBucket`); the GUI only
+  formats the Java fields. Follow-ups (`FollowUpDetector`) close earlier tasks only after
+  the host confirms them on review. "Ask MinitAI" (`MeetingAssistant`) answers only from
+  the user's own data via `AIHelper.ask()`.
 - A department holds at most **5 PENDING** tasks (`DepartmentCapacityExceededException`);
   completed tasks do not count. Meeting titles are unique (`DuplicateMeetingException`).
 - Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
@@ -79,4 +84,7 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   push the branch to `origin` (`simaquela/MinitAI-Variation-1-`).
 - Before pushing: compile with zero errors and grep that no `java.util` collection
   classes appear in `minitai/src` (`java.util.Scanner` for the console menu is allowed).
+- UI follows the impeccable design rules: OKLCH tokens in `styles.css` (`--brand-*`; legacy
+  `--indigo-*` names are aliases), no gradients / hero-metric cards / nested cards, plain
+  product language (never Java class names) in the GUI, every string in `lang.js` (EN + BM).
 - Talk to the user (team member) in Chinese; keep code, identifiers and commit messages in English.

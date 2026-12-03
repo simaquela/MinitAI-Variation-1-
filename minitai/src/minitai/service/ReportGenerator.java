@@ -75,14 +75,15 @@ public class ReportGenerator {
     public Report writeSummaryReport(Department[] departments, int departmentCount,
                                      Task[] tasks, int taskCount, int meetingCount,
                                      String generatedBy, boolean sample) throws IOException {
-        // stats[d] = {pending, completed, urgent, client, routine}
-        int[][] stats = new int[departmentCount][5];
+        // stats[d] = {pending, completed, urgent, client, routine, overdue}
+        int[][] stats = new int[departmentCount][6];
         for (int i = 0; i < taskCount; i++) {
             Task t = tasks[i];
             int d = indexOfDepartment(departments, departmentCount, t.getDepartmentName());
             if (d < 0) continue;
             if ("COMPLETED".equals(t.getStatus())) stats[d][1]++;
             else stats[d][0]++;
+            if (t.isOverdue()) stats[d][5]++;
             switch (t.getTaskType()) {
                 case "URGENT": stats[d][2]++; break;
                 case "CLIENT": stats[d][3]++; break;
@@ -98,19 +99,21 @@ public class ReportGenerator {
         sb.append("Meetings     : ").append(meetingCount).append('\n');
         sb.append("Tasks        : ").append(taskCount).append("\n\n");
 
-        sb.append(String.format("%-16s %8s %10s %7s %7s %8s %9s%n",
-                "Department", "Pending", "Completed", "Urgent", "Client", "Routine", "Capacity"));
+        sb.append(String.format("%-16s %8s %10s %8s %7s %7s %8s %9s%n",
+                "Department", "Pending", "Completed", "Overdue", "Urgent", "Client", "Routine", "Capacity"));
         int totalPending = 0;
         int totalCompleted = 0;
+        int totalOverdue = 0;
         for (int d = 0; d < departmentCount; d++) {
             totalPending += stats[d][0];
             totalCompleted += stats[d][1];
+            totalOverdue += stats[d][5];
             String capacity = stats[d][0] + "/" + Department.CAPACITY + (stats[d][0] >= Department.CAPACITY ? " FULL" : "");
-            sb.append(String.format("%-16s %8d %10d %7d %7d %8d %9s%n",
-                    departments[d].getName(), stats[d][0], stats[d][1],
+            sb.append(String.format("%-16s %8d %10d %8d %7d %7d %8d %9s%n",
+                    departments[d].getName(), stats[d][0], stats[d][1], stats[d][5],
                     stats[d][2], stats[d][3], stats[d][4], capacity));
         }
-        sb.append(String.format("%-16s %8d %10d%n", "TOTAL", totalPending, totalCompleted));
+        sb.append(String.format("%-16s %8d %10d %8d%n", "TOTAL", totalPending, totalCompleted, totalOverdue));
 
         // pending tasks sorted by priority (highest first) with a bubble sort
         Task[] pending = new Task[taskCount];
@@ -130,8 +133,9 @@ public class ReportGenerator {
         sb.append("\nPENDING TASKS BY PRIORITY\n-------------------------\n");
         for (int i = 0; i < pendingCount; i++) {
             Task t = pending[i];
-            sb.append(String.format("%2d. P%-3d %-6s %-12s %s%n", i + 1,
-                    t.calculatePriorityScore(), t.getTaskId(), t.getDepartmentName(), t.getTitle()));
+            sb.append(String.format("%2d. P%-3d %-6s %-12s due %-10s %s%s%n", i + 1,
+                    t.calculatePriorityScore(), t.getTaskId(), t.getDepartmentName(), t.getDueDate(),
+                    t.getTitle(), t.isOverdue() ? "  [OVERDUE]" : ""));
         }
         if (pendingCount == 0) sb.append("(no pending tasks)\n");
 

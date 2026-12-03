@@ -38,6 +38,22 @@ public class AnalyzeResult {
     public String getAiSource() { return aiSource; }
     public String[] getKeywords() { return keywords; }
 
+    // Earlier open tasks this meeting reports as finished (parallel arrays + counter).
+    private String[] followUpIds = new String[0];
+    private String[] followUpEvidence = new String[0];
+    private int followUpCount = 0;
+
+    /** Stores the follow-up suggestions found by FollowUpDetector. */
+    public void setFollowUps(String[] ids, String[] evidence, int count) {
+        this.followUpIds = ids;
+        this.followUpEvidence = evidence;
+        this.followUpCount = count;
+    }
+
+    public String[] getFollowUpIds() { return followUpIds; }
+    public String[] getFollowUpEvidence() { return followUpEvidence; }
+    public int getFollowUpCount() { return followUpCount; }
+
     /** Clear message shown to the user when ILMU AI was unavailable (null otherwise). */
     public String getFallbackMessage() { return fallbackMessage; }
     public void setFallbackMessage(String fallbackMessage) { this.fallbackMessage = fallbackMessage; }

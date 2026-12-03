@@ -32,6 +32,7 @@ public class Meeting {
     public String getMeetingId() { return meetingId; }
     public String getTitle() { return title; }
     public String getDate() { return date; }
+    public void setDate(String date) { this.date = date; }
     public String getRawTranscript() { return rawTranscript; }
     public String getFormalMinutes() { return formalMinutes; }
     public String getParticipants() { return participants; }

@@ -1,0 +1,290 @@
+package minitai.service;
+
+import minitai.exception.AIServiceException;
+import minitai.exception.InvalidQuestionException;
+import minitai.model.Meeting;
+import minitai.model.Task;
+import minitai.storage.FileManager;
+
+/**
+ * "Ask MinitAI": answers questions about past meetings and tasks, e.g.
+ * "Bila deadline invois Client ABC?" or "What did Finance promise last week?".
+ *
+ * Step 1 (Java, no AI): keyword search scores every meeting and task in the
+ *         plain arrays and keeps the best matches (selection by loops).
+ * Step 2 (AI): only those records are sent with the question through
+ *         AIHelper.ask(); the model must answer from them and cite [M-1] / [T-3].
+ * Fallback: when ILMU AI is unavailable (AIServiceException) the user still
+ *         gets the matching records, with a clear message.
+ */
+public class MeetingAssistant {
+
+    private static final int MAX_MEETINGS = 3;
+    private static final int MAX_TASKS = 8;
+    private static final int MINUTES_LIMIT = 1200; // characters of minutes sent per meeting
+
+    /** Words that carry no search meaning (English + Malay). */
+    private static final String[] STOP_WORDS = {
+        "the", "and", "for", "with", "what", "when", "who", "which", "where", "how", "did", "does",
+        "was", "were", "are", "is", "has", "have", "about", "from", "that", "this", "there", "our",
+        "any", "all", "can", "you", "tell", "show", "list", "give", "please", "task", "tasks",
+        "apa", "bila", "siapa", "mana", "yang", "untuk", "dengan", "dan", "ada", "tak", "tidak",
+        "boleh", "kita", "saya", "dia", "itu", "ini", "tu", "ni", "ke", "ka", "lah", "kah", "pun",
+        "dalam", "pada", "dari", "kepada", "berapa", "macam", "mana", "tugas", "mesyuarat", "meeting"
+    };
+
+    /** Words meaning the user asks about dates / deadlines / progress. */
+    private static final String[] DEADLINE_WORDS = {
+        "deadline", "due", "overdue", "late", "lewat", "tarikh", "bila", "when", "today", "hari ini",
+        "esok", "tomorrow", "minggu", "week", "pending", "belum", "outstanding", "urgent", "segera"
+    };
+
+    private final AIHelper aiHelper;
+
+    public MeetingAssistant(AIHelper aiHelper) {
+        this.aiHelper = aiHelper;
+    }
+
+    /** Rejects blank, too-short or too-long questions. */
+    public static String validateQuestion(String question) throws InvalidQuestionException {
+        if (question == null || question.trim().isEmpty()) {
+            throw new InvalidQuestionException("Please type a question.");
+        }
+        String q = question.trim();
+        if (q.length() < 3) throw new InvalidQuestionException("The question is too short.");
+        if (q.length() > 500) throw new InvalidQuestionException("Please keep the question under 500 characters.");
+        return q;
+    }
+
+    /**
+     * Answers a question from the given workspace (real data, or the guest
+     * sample data). Always returns a result; AI failures become a fallback.
+     */
+    public AskResult ask(FileManager data, String question) throws InvalidQuestionException {
+        String q = validateQuestion(question);
+        String lower = q.toLowerCase();
+        String[] keywords = keywordsOf(lower);
+        boolean aboutDeadlines = containsAny(lower, DEADLINE_WORDS);
+
+        // ---- Step 1: rank records with loops over the plain arrays ----
+        Meeting[] meetings = data.getMeetings();
+        int meetingCount = data.getMeetingCount();
+        int[] meetingScore = new int[meetingCount];
+        for (int i = 0; i < meetingCount; i++) {
+            meetingScore[i] = scoreMeeting(meetings[i], keywords, lower);
+        }
+        Task[] tasks = data.getTasks();
+        int taskCount = data.getTaskCount();
+        int[] taskScore = new int[taskCount];
+        for (int i = 0; i < taskCount; i++) {
+            taskScore[i] = scoreTask(tasks[i], keywords, lower);
+        }
+
+        Meeting[] pickedMeetings = new Meeting[MAX_MEETINGS];
+        int pm = 0;
+        while (pm < MAX_MEETINGS) {
+            int best = bestIndex(meetingScore, meetingCount);
+            if (best < 0) break;
+            pickedMeetings[pm++] = meetings[best];
+            meetingScore[best] = 0; // taken
+        }
+        Task[] pickedTasks = new Task[MAX_TASKS];
+        int pt = 0;
+        while (pt < MAX_TASKS) {
+            int best = bestIndex(taskScore, taskCount);
+            if (best < 0) break;
+            pickedTasks[pt++] = tasks[best];
+            taskScore[best] = 0;
+        }
+
+        // Deadline questions also get the most urgent open tasks.
+        boolean general = pm == 0 && pt == 0;
+        if (aboutDeadlines || general) {
+            Task[] open = data.getOpenTasksByDueDate();
+            for (int i = 0; i < open.length && pt < MAX_TASKS; i++) {
+                if (!containsTask(pickedTasks, pt, open[i])) pickedTasks[pt++] = open[i];
+            }
+        }
+        // Nothing matched at all: give the two newest meetings as general context.
+        if (general) {
+            for (int i = meetingCount - 1; i >= 0 && pm < 2; i--) pickedMeetings[pm++] = meetings[i];
+        }
+
+        AskResult result = new AskResult(q, MAX_MEETINGS + MAX_TASKS);
+        StringBuilder records = new StringBuilder();
+        for (int i = 0; i < pm; i++) {
+            Meeting m = pickedMeetings[i];
+            result.addSource(m.getMeetingId(), m.getTitle(), "MEETING");
+            records.append(describeMeeting(m)).append("\n\n");
+        }
+        for (int i = 0; i < pt; i++) {
+            Task t = pickedTasks[i];
+            result.addSource(t.getTaskId(), t.getTitle(), "TASK");
+            records.append(describeTask(t)).append("\n");
+        }
+
+        if (result.getSourceCount() == 0) {
+            result.setAiSource(IlmuAiService.SOURCE_OFFLINE);
+            result.setAnswer("There are no meetings or tasks in this workspace yet, so there is nothing to search. "
+                    + "Record or paste your first meeting under New Meeting.");
+            return result;
+        }
+
+        // ---- Step 2: ask ILMU AI, grounded in those records only ----
+        String prompt = "You are MinitAI, the meeting assistant of a Malaysian company. Today is "
+                + withWeekday(Task.today().toString()) + ". Answer the user's question using ONLY the records below. "
+                + "Cite every record you rely on with its id in square brackets, e.g. [M-2] or [T-7]. "
+                + "If the records do not contain the answer, say so plainly and suggest what to check. "
+                + "Reply in the same language as the question (Bahasa Melayu, English or Manglish). "
+                + "Be concise: at most 120 words, plain text, short bullet lines allowed.\n\n"
+                + "RECORDS:\n" + records + "\nQUESTION: " + q;
+        try {
+            result.setAnswer(aiHelper.ask(prompt)); // AIHelper logs the reply to ai_log.txt
+            result.setAiSource(IlmuAiService.SOURCE_LIVE);
+        } catch (AIServiceException e) {
+            String message = "ILMU AI is unavailable (" + e.getMessage() + "). "
+                    + "Showing the records that best match your question instead.";
+            AIHelper.logFallback("Ask MinitAI", message);
+            result.setFallbackMessage(message);
+            result.setAiSource(IlmuAiService.SOURCE_OFFLINE);
+            result.setAnswer(offlineAnswer(pickedMeetings, pm, pickedTasks, pt));
+        }
+        result.markCitations();
+        return result;
+    }
+
+    // ---------------- scoring ----------------
+
+    private static int scoreMeeting(Meeting m, String[] keywords, String lowerQuestion) {
+        int score = 0;
+        if (lowerQuestion.contains(m.getMeetingId().toLowerCase())) score += 20;
+        String title = m.getTitle().toLowerCase();
+        String people = m.getParticipants().toLowerCase();
+        String minutes = m.getFormalMinutes().toLowerCase();
+        String transcript = m.getRawTranscript().toLowerCase();
+        for (int k = 0; k < keywords.length; k++) {
+            if (title.contains(keywords[k])) score += 3;
+            if (people.contains(keywords[k])) score += 2;
+            if (minutes.contains(keywords[k])) score += 1;
+            if (transcript.contains(keywords[k])) score += 1;
+        }
+        return score;
+    }
+
+    private static int scoreTask(Task t, String[] keywords, String lowerQuestion) {
+        int score = 0;
+        if (lowerQuestion.contains(t.getTaskId().toLowerCase() + " ")
+                || lowerQuestion.endsWith(t.getTaskId().toLowerCase())) score += 20;
+        String title = t.getTitle().toLowerCase();
+        String description = t.getDescription().toLowerCase();
+        String dept = t.getDepartmentName().toLowerCase();
+        String notes = t.getNotes().toLowerCase();
+        for (int k = 0; k < keywords.length; k++) {
+            if (title.contains(keywords[k])) score += 3;
+            if (dept.contains(keywords[k])) score += 2;
+            if (description.contains(keywords[k])) score += 1;
+            if (notes.contains(keywords[k])) score += 1;
+        }
+        return score;
+    }
+
+    /** Index of the highest positive score, or -1. */
+    private static int bestIndex(int[] scores, int count) {
+        int best = -1;
+        for (int i = 0; i < count; i++) {
+            if (scores[i] > 0 && (best < 0 || scores[i] > scores[best])) best = i;
+        }
+        return best;
+    }
+
+    /** Splits the question into search words (3+ letters, not stop words). */
+    private static String[] keywordsOf(String lower) {
+        String[] raw = lower.split("[^a-z0-9]+");
+        String[] temp = new String[raw.length];
+        int n = 0;
+        for (int i = 0; i < raw.length; i++) {
+            String w = raw[i];
+            if (w.length() < 3 || isStopWord(w)) continue;
+            boolean seen = false;
+            for (int j = 0; j < n; j++) {
+                if (temp[j].equals(w)) seen = true;
+            }
+            if (!seen) temp[n++] = w;
+        }
+        String[] result = new String[n];
+        for (int i = 0; i < n; i++) result[i] = temp[i];
+        return result;
+    }
+
+    // ---------------- record text ----------------
+
+    private static String describeMeeting(Meeting m) {
+        String minutes = m.getFormalMinutes();
+        if (minutes.length() > MINUTES_LIMIT) minutes = minutes.substring(0, MINUTES_LIMIT) + " ...";
+        return "[" + m.getMeetingId() + "] Meeting \"" + m.getTitle() + "\" on " + withWeekday(m.getDate())
+                + (m.getParticipants().isEmpty() ? "" : ". Participants: " + m.getParticipants().replace(";", ", "))
+                + ". Minutes: " + minutes;
+    }
+
+    private static String describeTask(Task t) {
+        String state;
+        if (t.isCompleted()) {
+            state = "COMPLETED" + (t.getCompletedDate().isEmpty() ? "" : " on " + t.getCompletedDate());
+        } else if (t.isOverdue()) {
+            state = "PENDING, OVERDUE by " + (-t.getDaysLeft()) + " day(s)";
+        } else {
+            state = "PENDING, " + t.getDaysLeft() + " day(s) left";
+        }
+        return "[" + t.getTaskId() + "] Task \"" + t.getTitle() + "\" | " + t.getDepartmentName()
+                + " | " + t.getTaskType() + " | due " + withWeekday(t.getDueDate()) + " | " + state
+                + " | from meeting " + t.getMeetingId()
+                + (t.getDescription().isEmpty() ? "" : " | " + t.getDescription());
+    }
+
+    /** Plain list of the matching records, used when the AI is unavailable. */
+    private static String offlineAnswer(Meeting[] meetings, int pm, Task[] tasks, int pt) {
+        StringBuilder sb = new StringBuilder("Records that match your question:");
+        for (int i = 0; i < pm; i++) {
+            sb.append("\n- [").append(meetings[i].getMeetingId()).append("] ").append(meetings[i].getTitle())
+              .append(" (").append(meetings[i].getDate()).append(")");
+        }
+        for (int i = 0; i < pt; i++) {
+            Task t = tasks[i];
+            sb.append("\n- [").append(t.getTaskId()).append("] ").append(t.getTitle()).append(" - ")
+              .append(t.getDepartmentName()).append(", ")
+              .append(t.isCompleted() ? "completed" : (t.isOverdue() ? "OVERDUE" : "due " + t.getDueDate()));
+        }
+        return sb.toString();
+    }
+
+    // ---------------- helpers ----------------
+
+    /** "2026-12-07" -> "2026-12-07 (Monday)" so the AI never has to guess the weekday. */
+    private static String withWeekday(String date) {
+        java.time.LocalDate d = Task.parseDate(date);
+        if (d == null) return date;
+        String day = d.getDayOfWeek().toString();
+        return date + " (" + day.charAt(0) + day.substring(1).toLowerCase() + ")";
+    }
+
+    private static boolean isStopWord(String w) {
+        for (int i = 0; i < STOP_WORDS.length; i++) {
+            if (STOP_WORDS[i].equals(w)) return true;
+        }
+        return false;
+    }
+
+    private static boolean containsAny(String haystack, String[] needles) {
+        for (int i = 0; i < needles.length; i++) {
+            if (haystack.contains(needles[i])) return true;
+        }
+        return false;
+    }
+
+    private static boolean containsTask(Task[] arr, int count, Task t) {
+        for (int i = 0; i < count; i++) {
+            if (arr[i] == t) return true;
+        }
+        return false;
+    }
+}

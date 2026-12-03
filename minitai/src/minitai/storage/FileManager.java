@@ -64,6 +64,30 @@ public class FileManager {
         this.readOnly = readOnly;
         loadAll();
         seedDefaults();
+        if (readOnly) shiftDemoDatesToToday();
+    }
+
+    /**
+     * The guest demo files hold fixed dates, which would all look overdue a
+     * few weeks later. Shift every demo date (in memory only) so the newest
+     * sample meeting is always 3 days before today - the sample board then
+     * shows a realistic mix of overdue, due-today and upcoming tasks.
+     */
+    private void shiftDemoDatesToToday() {
+        java.time.LocalDate newest = null;
+        for (int i = 0; i < meetingCount; i++) {
+            java.time.LocalDate d = Task.parseDate(meetings[i].getDate());
+            if (d != null && (newest == null || d.isAfter(newest))) newest = d;
+        }
+        if (newest == null) return;
+        int shift = (int) java.time.temporal.ChronoUnit.DAYS.between(newest, Task.today().minusDays(3));
+        for (int i = 0; i < meetingCount; i++) {
+            meetings[i].setDate(Task.addDays(meetings[i].getDate(), shift));
+        }
+        for (int i = 0; i < taskCount; i++) {
+            if (!tasks[i].getDueDate().isEmpty()) tasks[i].setDueDate(Task.addDays(tasks[i].getDueDate(), shift));
+            if (!tasks[i].getCompletedDate().isEmpty()) tasks[i].setCompletedDate(Task.addDays(tasks[i].getCompletedDate(), shift));
+        }
     }
 
     /** True for the read-only guest demo workspace. */
@@ -179,6 +203,16 @@ public class FileManager {
                         unescape(parts[2]), parts[3], parts[4], deadlineDays,
                         "COMPLETED".equalsIgnoreCase(parts[5].trim()) ? "COMPLETED" : "PENDING",
                         notes);
+                // Columns 10-11 (optional): dueDate | completedDate. Older rows
+                // without a date get meeting date + deadlineDays, so every task
+                // ends up with a real calendar due date.
+                String due = parts.length >= 10 ? parts[9].trim() : "";
+                if (Task.parseDate(due) == null) {
+                    Meeting m = findMeeting(parts[4]);
+                    due = Task.addDays(m == null ? null : m.getDate(), deadlineDays);
+                }
+                tasks[taskCount].setDueDate(due);
+                tasks[taskCount].setCompletedDate(parts.length >= 11 ? parts[10].trim() : "");
                 taskCount++;
                 int seq = parseSeq(parts[0], 'T');
                 if (seq > taskSeq) taskSeq = seq;
@@ -294,7 +328,7 @@ public class FileManager {
             lines[i] = escape(t.getTaskId()) + "|" + escape(t.getTitle()) + "|" + escape(t.getDescription())
                     + "|" + escape(t.getDepartmentName()) + "|" + escape(t.getMeetingId())
                     + "|" + escape(t.getStatus()) + "|" + t.getDeadlineDays() + "|" + t.getTaskType()
-                    + "|" + escape(t.getNotes());
+                    + "|" + escape(t.getNotes()) + "|" + t.getDueDate() + "|" + t.getCompletedDate();
         }
         writeLines(TASKS_FILE, lines, taskCount);
     }
@@ -531,9 +565,46 @@ public class FileManager {
     public Task toggleTask(String taskId) throws minitai.exception.TaskNotFoundException {
         Task task = findTask(taskId);
         if (task == null) throw new minitai.exception.TaskNotFoundException(taskId);
-        task.setStatus("PENDING".equals(task.getStatus()) ? "COMPLETED" : "PENDING");
+        task.markCompleted(!task.isCompleted()); // also records / clears the completed date
         saveTasks();
         return task;
+    }
+
+    /** Marks one pending task completed (follow-up from a later meeting) and saves tasks.txt. */
+    public Task completeTask(String taskId) throws minitai.exception.TaskNotFoundException {
+        Task task = findTask(taskId);
+        if (task == null) throw new minitai.exception.TaskNotFoundException(taskId);
+        if (!task.isCompleted()) {
+            task.markCompleted(true);
+            saveTasks();
+        }
+        return task;
+    }
+
+    /**
+     * Pending tasks sorted most urgent first (fewest days left, then highest
+     * priority score) with a selection sort over a plain array.
+     */
+    public Task[] getOpenTasksByDueDate() {
+        Task[] open = new Task[taskCount];
+        int n = 0;
+        for (int i = 0; i < taskCount; i++) {
+            if (!tasks[i].isCompleted()) open[n++] = tasks[i];
+        }
+        for (int i = 0; i < n - 1; i++) {
+            int best = i;
+            for (int j = i + 1; j < n; j++) {
+                int dj = open[j].getDaysLeft();
+                int db = open[best].getDaysLeft();
+                if (dj < db || (dj == db && open[j].calculatePriorityScore() > open[best].calculatePriorityScore())) best = j;
+            }
+            Task tmp = open[i];
+            open[i] = open[best];
+            open[best] = tmp;
+        }
+        Task[] result = new Task[n];
+        for (int i = 0; i < n; i++) result[i] = open[i];
+        return result;
     }
 
     /** Deletes a task from the global array via left-shifting. */

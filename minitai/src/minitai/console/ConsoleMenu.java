@@ -131,8 +131,10 @@ public class ConsoleMenu {
                 System.out.println(" 8. New meeting: analyze a transcript with ILMU AI");
                 System.out.println(" 9. Delete a task");
             }
+            System.out.println("10. Today's focus: overdue and due-soon tasks");
+            System.out.println("11. Ask MinitAI a question about past meetings");
             System.out.println(" 0. Logout");
-            Integer choice = readInt("Choose an option: ", 0, 9);
+            Integer choice = readInt("Choose an option: ", 0, 11);
             if (choice == null) return;
             try {
                 switch (choice) {
@@ -145,6 +147,8 @@ public class ConsoleMenu {
                     case 7: printReport(workspace.exportSummaryReport(user)); break;
                     case 8: newMeeting(user); break;   // a Department Lead gets UnauthorizedActionException
                     case 9: deleteTask(user); break;   // a Department Lead gets UnauthorizedActionException
+                    case 10: showFocus(); break;
+                    case 11: askQuestion(user); break;
                     default:
                         System.out.println("Logged out.");
                         return;
@@ -180,6 +184,49 @@ public class ConsoleMenu {
         System.out.println(String.format("   %-6s %-9s %-10s P%-3d %s", t.getTaskId(), t.getTaskType(),
                 t.getStatus(), t.calculatePriorityScore(), t.getTitle()));
         System.out.println("          " + t.getDeadlineWarning());
+    }
+
+    /** Overdue, due-today and due-this-week tasks, most urgent first (sorted in FileManager). */
+    private void showFocus() {
+        Task[] open = fileManager.getOpenTasksByDueDate();
+        System.out.println(LINE);
+        System.out.println("TODAY'S FOCUS - " + Task.today());
+        System.out.println(LINE);
+        String[] buckets = {"OVERDUE", "TODAY", "THIS_WEEK"};
+        String[] labels = {"Overdue", "Due today", "Due in the next 7 days"};
+        int shown = 0;
+        for (int b = 0; b < buckets.length; b++) {
+            int inBucket = 0;
+            for (int i = 0; i < open.length; i++) {
+                if (!buckets[b].equals(open[i].getDueBucket())) continue;
+                if (inBucket == 0) System.out.println(labels[b] + ":");
+                System.out.println(String.format("   %-6s %-12s due %s  %s", open[i].getTaskId(),
+                        open[i].getDepartmentName(), open[i].getDueDate(), open[i].getTitle()));
+                inBucket++;
+                shown++;
+            }
+        }
+        if (shown == 0) System.out.println("Nothing overdue or due this week. Well done!");
+        System.out.println(LINE);
+    }
+
+    /** "Ask MinitAI": a question answered from the stored meetings and tasks. */
+    private void askQuestion(User user) throws Exception {
+        String question = readLine("Your question (e.g. 'Bila deadline invois Client ABC?'): ");
+        if (question == null) return;
+        System.out.println("Searching meetings and asking ILMU AI, please wait...");
+        minitai.service.AskResult result = workspace.ask(user, question);
+        if (result.getFallbackMessage() != null) System.out.println("*** " + result.getFallbackMessage());
+        System.out.println(LINE);
+        System.out.println(result.getAnswer());
+        System.out.println(LINE);
+        if (result.getSourceCount() > 0) {
+            System.out.print("Sources:");
+            for (int i = 0; i < result.getSourceCount(); i++) {
+                System.out.print(" " + result.getSourceId(i) + (result.isSourceCited(i) ? "*" : ""));
+            }
+            System.out.println("   (* = cited in the answer)");
+        }
     }
 
     private void showHistory(Meeting[] meetings) {
@@ -285,6 +332,33 @@ public class ConsoleMenu {
         System.out.println(LINE);
         System.out.println(result.getFormalMinutes());
 
+        // Follow-up: earlier open tasks this meeting reports as finished.
+        String[] closeIds = new String[result.getFollowUpCount()];
+        int closeCount = 0;
+        if (result.getFollowUpCount() > 0) {
+            System.out.println(LINE);
+            System.out.println("EARLIER TASKS REPORTED DONE IN THIS MEETING");
+            for (int i = 0; i < result.getFollowUpCount(); i++) {
+                Task earlier = fileManager.findTask(result.getFollowUpIds()[i]);
+                System.out.println(String.format(" %d. %s %s", i + 1, result.getFollowUpIds()[i],
+                        earlier == null ? "" : earlier.getTitle()));
+                String ev = result.getFollowUpEvidence()[i];
+                if (ev != null && !ev.isEmpty()) System.out.println("      \"" + ev + "\"");
+            }
+            String answer = readLine("Mark them completed on commit? Y = all, N = none, or numbers like 1,3: ");
+            if (answer == null) return;
+            answer = answer.trim().toUpperCase();
+            for (int i = 0; i < result.getFollowUpCount(); i++) {
+                boolean pick = "Y".equals(answer) || answer.isEmpty();
+                String[] nums = answer.split("[,\\s]+");
+                for (int k = 0; k < nums.length; k++) {
+                    if (nums[k].equals(String.valueOf(i + 1))) pick = true;
+                }
+                if (pick) closeIds[closeCount++] = result.getFollowUpIds()[i];
+            }
+            System.out.println(closeCount + " earlier task(s) will be closed on commit.");
+        }
+
         // copy the AI tasks into a review array that the user can edit
         Task[] drafts = new Task[result.getTaskCount()];
         int count = result.getTaskCount();
@@ -295,8 +369,9 @@ public class ConsoleMenu {
             System.out.println("AI-RECOMMENDED TASKS (review before saving)");
             for (int i = 0; i < count; i++) {
                 Task t = drafts[i];
-                System.out.println(String.format(" %d. [%s | %s | %d days] %s", i + 1,
-                        t.getDepartmentName(), t.getTaskType(), t.getDeadlineDays(), t.getTitle()));
+                System.out.println(String.format(" %d. [%s | %s | %d days, due %s] %s", i + 1,
+                        t.getDepartmentName(), t.getTaskType(), t.getDeadlineDays(),
+                        Task.addDays(date, t.getDeadlineDays()), t.getTitle()));
             }
             System.out.println(" C. Commit   E. Edit a task   R. Remove a task   X. Cancel");
             String action = readLine("Choose: ");
@@ -305,7 +380,7 @@ public class ConsoleMenu {
             if ("C".equals(action)) {
                 String participantLine = String.join(";", participants);
                 Meeting saved = workspace.commitMeeting(user, title, date, transcript,
-                        result.getFormalMinutes(), participantLine, drafts, count);
+                        result.getFormalMinutes(), participantLine, drafts, count, closeIds, closeCount);
                 System.out.println("Saved meeting " + saved.getMeetingId() + " with its tasks.");
                 return;
             } else if ("E".equals(action) && count > 0) {

@@ -44,7 +44,7 @@ Demo accounts (seeded automatically on first start):
 | Text menu with `Scanner` | `console/ConsoleMenu.java` (runs next to the web server) |
 | **Zero Java Collections** | Plain arrays (`User[]`, `Meeting[]`, `Department[]`, `Task[]`) with `int` counters; custom JSON parser (`service/Json.java`) |
 | Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask`; `User` → `MeetingHost` / `DepartmentLead` / `GuestUser` |
-| Custom exceptions | 13 in `exception/`, thrown in Java and shown by name in the GUI and console |
+| Custom exceptions | 14 in `exception/`, thrown in Java and shown by name in the GUI and console |
 | Text-file persistence | `users.txt`, `departments.txt`, `meetings.txt`, `tasks.txt`; reports in `reports/` |
 | AI through one class | `service/AIHelper.java` — `String ask(String prompt)` + `transcribe(...)`, `HttpURLConnection`, JSON with `indexOf`/`substring` |
 | API key | `config.txt` (git-ignored), template `config.example.txt` |
@@ -65,14 +65,17 @@ Demo accounts (seeded automatically on first start):
 | `MeetingNotFoundException` | Console option 6 with `M-99` |
 | `AIServiceException` | Blank `ILMU_API_KEY` in `config.txt` (or disconnect the internet) and analyze a transcript |
 | `InvalidDepartmentNameException` | Rename a department to a blank name |
+| `InvalidQuestionException` | Ask MinitAI with a blank question (console option 11, press Enter) |
 
 ## Priority Score Reference (polymorphism)
 
 | Task Type | Score | Deadline Warning |
 |---|---|---|
-| `URGENT`  | `90 + max(0, 10 - deadlineDays)` | CRITICAL ESCALATION |
-| `CLIENT`  | `75 + max(0, 10 - deadlineDays)` | EXTERNAL DEADLINE |
-| `ROUTINE` | `40 + max(0, 10 - deadlineDays)` | STANDARD SCHEDULE |
+| `URGENT`  | `90 + bonus` | CRITICAL ESCALATION |
+| `CLIENT`  | `75 + bonus` | EXTERNAL DEADLINE |
+| `ROUTINE` | `40 + bonus` | STANDARD SCHEDULE |
+
+`bonus = 10 - daysLeft`, clamped to 0-15, where `daysLeft` comes from the task's real due date (`Task.getDaysLeft()`). Overdue and due-today tasks share one wording in `Task.commonDeadlineWarning()` ("OVERDUE: was due ...", "DUE TODAY").
 
 ## Build & Verify
 

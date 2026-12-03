@@ -70,15 +70,27 @@ public class IlmuAiService {
     /** Analyzes with default (routing-key) department labels. */
     public AnalyzeResult analyzeTranscript(String transcript, String meetingTitle, String[] participants,
                                            String minutesLanguage, String[][] departments) {
+        return analyzeTranscript(transcript, meetingTitle, participants, minutesLanguage, departments, null, 0);
+    }
+
+    /**
+     * Full analysis including meeting-to-meeting follow-up: openTasks are the
+     * earlier PENDING tasks; the result lists the ones this meeting reports as
+     * finished (getFollowUpIds) so the reviewer can close them on commit.
+     */
+    public AnalyzeResult analyzeTranscript(String transcript, String meetingTitle, String[] participants,
+                                           String minutesLanguage, String[][] departments,
+                                           Task[] openTasks, int openCount) {
         try {
-            return callIlmuLive(transcript, meetingTitle, participants, minutesLanguage, departments);
+            return callIlmuLive(transcript, meetingTitle, participants, minutesLanguage, departments, openTasks, openCount);
         } catch (AIServiceException e) {
             // AI unavailable: show a clear fallback message and keep working offline.
             String message = "ILMU AI is unavailable (" + e.getMessage() + "). "
                     + "These minutes and tasks were drafted by the offline keyword parser instead - "
                     + "please review them carefully before committing.";
             AIHelper.logFallback("Meeting analysis", message);
-            AnalyzeResult offline = offlineAnalyze(transcript, meetingTitle, participants, minutesLanguage, departments);
+            AnalyzeResult offline = offlineAnalyze(transcript, meetingTitle, participants, minutesLanguage, departments,
+                    openTasks, openCount);
             offline.setFallbackMessage(message);
             return offline;
         }
@@ -100,10 +112,12 @@ public class IlmuAiService {
     // ---------------- Live ILMU AI request ----------------
 
     private AnalyzeResult callIlmuLive(String transcript, String meetingTitle, String[] participants,
-                                       String minutesLanguage, String[][] departments) throws AIServiceException {
+                                       String minutesLanguage, String[][] departments,
+                                       Task[] openTasks, int openCount) throws AIServiceException {
         // One prompt = instructions + meeting data, sent through AIHelper.ask().
         StringBuilder userContent = new StringBuilder();
-        userContent.append(buildSystemPrompt(participants, minutesLanguage, departments)).append("\n\n");
+        userContent.append(buildSystemPrompt(participants, minutesLanguage, departments));
+        userContent.append(FollowUpDetector.buildPromptSection(openTasks, openCount)).append("\n\n");
         userContent.append("Meeting title: ").append(meetingTitle == null ? "Untitled" : meetingTitle);
         if (participants != null && participants.length > 0) {
             userContent.append("\nParticipants (attendees): ");
@@ -143,7 +157,11 @@ public class IlmuAiService {
                     Math.max(1, deadlineDays));
             count++;
         }
-        if (count == 0) throw new AIServiceException("ILMU AI reply contained no usable tasks.");
+        String[] followIds = new String[FollowUpDetector.MAX_FOLLOW_UPS];
+        String[] followEvidence = new String[FollowUpDetector.MAX_FOLLOW_UPS];
+        int followCount = FollowUpDetector.parseFromReply(parsed, openTasks, openCount, followIds, followEvidence);
+        // A pure progress-update meeting may close old tasks without creating new ones.
+        if (count == 0 && followCount == 0) throw new AIServiceException("ILMU AI reply contained no usable tasks.");
         taskSeq += count;
 
         // Fidelity pass: the transcript's ASR text may misspell attendee
@@ -156,7 +174,9 @@ public class IlmuAiService {
         }
 
         String[] keywords = extractKeywords(correctedMinutes, tasks, count, participants, departments);
-        return new AnalyzeResult(correctedMinutes, tasks, count, SOURCE_LIVE, keywords);
+        AnalyzeResult live = new AnalyzeResult(correctedMinutes, tasks, count, SOURCE_LIVE, keywords);
+        live.setFollowUps(followIds, followEvidence, followCount);
+        return live;
     }
 
     private String buildSystemPrompt(String[] participants, String minutesLanguage, String[][] departments) {
@@ -262,13 +282,27 @@ public class IlmuAiService {
     /** Offline parser with department display-name mapping. */
     public AnalyzeResult offlineAnalyze(String transcript, String meetingTitle, String[] participants,
                                         String minutesLanguage, String[][] departments) {
+        return offlineAnalyze(transcript, meetingTitle, participants, minutesLanguage, departments, null, 0);
+    }
+
+    /** Offline parser plus offline follow-up detection against earlier open tasks. */
+    public AnalyzeResult offlineAnalyze(String transcript, String meetingTitle, String[] participants,
+                                        String minutesLanguage, String[][] departments,
+                                        Task[] openTasks, int openCount) {
         String[] sentences = splitSentences(transcript);
         Task[] found = new Task[sentences.length];
         int count = 0;
 
+        // Sentences that report an earlier task as finished become follow-ups, not new tasks.
+        boolean[] used = new boolean[sentences.length];
+        String[] followIds = new String[FollowUpDetector.MAX_FOLLOW_UPS];
+        String[] followEvidence = new String[FollowUpDetector.MAX_FOLLOW_UPS];
+        int followCount = FollowUpDetector.detectOffline(sentences, used, openTasks, openCount,
+                followIds, followEvidence);
+
         for (int i = 0; i < sentences.length; i++) {
             String sentence = sentences[i];
-            if (sentence.trim().isEmpty()) continue;
+            if (sentence.trim().isEmpty() || used[i]) continue;
             String lower = sentence.toLowerCase();
 
             String department = classifyDepartment(lower);
@@ -290,7 +324,9 @@ public class IlmuAiService {
             found[i].setDescription(correctParticipantNames(found[i].getDescription(), participants));
         }
         String[] keywords = extractKeywords(minutes, found, count, participants, departments);
-        return new AnalyzeResult(minutes, found, count, SOURCE_OFFLINE, keywords);
+        AnalyzeResult offline = new AnalyzeResult(minutes, found, count, SOURCE_OFFLINE, keywords);
+        offline.setFollowUps(followIds, followEvidence, followCount);
+        return offline;
     }
 
     /** Rewrites canonical department names to display names in minutes text. */
