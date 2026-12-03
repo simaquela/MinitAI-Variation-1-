@@ -4,8 +4,8 @@ import minitai.exception.DepartmentCapacityExceededException;
 import minitai.exception.TaskNotFoundException;
 
 /**
- * A company department holding a fixed-capacity plain array of tasks.
- * Capacity is deliberately small (5) so DepartmentCapacityExceededException
+ * A company department holding its tasks in a plain array with a counter.
+ * At most CAPACITY (5) PENDING tasks at a time, so DepartmentCapacityExceededException
  * is easy to demonstrate during the hackathon demo.
  *
  * Each department has a stable ROUTING KEY (the canonical internal name the
@@ -22,7 +22,8 @@ public class Department {
 
     private final String routingKey;
     private String name;
-    private Task[] tasks = new Task[CAPACITY];
+    private static final int MAX_TASKS = 200;
+    private Task[] tasks = new Task[MAX_TASKS];
     private int taskCount = 0;
 
     public Department(String routingKey, String name) {
@@ -43,13 +44,45 @@ public class Department {
 
     public int getTaskCount() { return taskCount; }
 
-    /** Manual array insertion with capacity guard. */
+    /** Counts tasks whose status is PENDING with a simple loop. */
+    public int getPendingCount() {
+        int pending = 0;
+        for (int i = 0; i < taskCount; i++) {
+            if ("PENDING".equals(tasks[i].getStatus())) pending++;
+        }
+        return pending;
+    }
+
+    /** True when the department already holds CAPACITY pending tasks. */
+    public boolean isFull() {
+        return getPendingCount() >= CAPACITY;
+    }
+
+    /**
+     * Manual array insertion. Business rule: a PENDING task is rejected when
+     * the department already has CAPACITY pending tasks (completed tasks do
+     * not count toward the limit).
+     */
     public void addTask(Task task) throws DepartmentCapacityExceededException {
+        if ("PENDING".equals(task.getStatus()) && isFull()) {
+            throw new DepartmentCapacityExceededException(name, CAPACITY);
+        }
         if (taskCount >= tasks.length) {
             throw new DepartmentCapacityExceededException(name, tasks.length);
         }
         tasks[taskCount] = task;
         taskCount++;
+    }
+
+    /**
+     * Places an already-saved task back on the board without the capacity
+     * rule (used when reloading tasks.txt). Ignored if the array is full.
+     */
+    public void loadTask(Task task) {
+        if (taskCount < tasks.length) {
+            tasks[taskCount] = task;
+            taskCount++;
+        }
     }
 
     /** Linear search + left-shift deletion. */
@@ -99,7 +132,7 @@ public class Department {
 
     /** Empties the department before tasks are re-segregated into it. */
     public void clearTasks() {
-        for (int i = 0; i < tasks.length; i++) tasks[i] = null;
+        for (int i = 0; i < taskCount; i++) tasks[i] = null;
         taskCount = 0;
     }
 }

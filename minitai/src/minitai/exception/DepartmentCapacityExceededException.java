@@ -7,7 +7,7 @@ package minitai.exception;
 public class DepartmentCapacityExceededException extends Exception {
 
     public DepartmentCapacityExceededException(String departmentName, int capacity) {
-        super("Department '" + departmentName + "' has reached its maximum capacity of "
-                + capacity + " tasks. Complete or delete a task before adding more.");
+        super("Department '" + departmentName + "' has reached its maximum of "
+                + capacity + " pending tasks. Complete or delete a pending task before adding more.");
     }
 }

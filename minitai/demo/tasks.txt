@@ -1,0 +1,16 @@
+T-1|Finalize client pitch slide deck|12 slides with new renders and the updated pricing table for next week's client pitch.|Marketing|M-1|PENDING|5|CLIENT|Use the Q4 deck template; include the new pricing table.
+T-2|Verify pitch budget allocation|Check campaign spend against the Q4 marketing envelope before sign-off.|Finance|M-1|COMPLETED|3|URGENT|
+T-3|Fix login page authentication bug|Users on Safari are bounced back to the login page - session cookie bug reported twice by the client.|Engineering|M-1|PENDING|1|URGENT|Reproduce on Safari 17 first; add a regression test.
+T-4|Book boardroom for Tuesday rehearsal|Reserve the 12th-floor boardroom and AV kit; confirm halal catering for the client visit.|Operations|M-1|COMPLETED|4|ROUTINE|
+T-5|Clear overdue vendor invoice batch|Two invoices are overdue with late fees.|Finance|M-2|COMPLETED|2|URGENT|
+T-6|Confirm campaign spend cap with client|Spend capped at RM 85,000 until the client confirms the final number.|Marketing|M-2|COMPLETED|5|CLIENT|
+T-7|Audit recurring software subscriptions|List every subscription and cancel unused ones.|Operations|M-2|PENDING|10|ROUTINE|
+T-8|Fix P1 defects from UAT round 2|Three P1 defects must be fixed before the client demo.|Engineering|M-3|PENDING|2|URGENT|
+T-9|Automate top 5 regression scenarios|Replace slow manual testing of the five most common flows.|Engineering|M-3|PENDING|14|ROUTINE|
+T-10|Publish updated release notes|Upload the release notes to the client portal.|Operations|M-3|COMPLETED|3|ROUTINE|
+T-11|Upgrade CI pipeline runners|Move build runners to the new machine image before the next release branch.|Engineering|M-3|COMPLETED|10|ROUTINE|
+T-12|Refresh portal empty-state illustrations|Update the empty-state artwork on the client portal.|Marketing|M-3|PENDING|12|ROUTINE|
+T-13|Produce 3 social media mockup sets|Three mockup sets for Client ABC's Raya campaign sign-off.|Marketing|M-4|PENDING|3|CLIENT|
+T-14|Issue advance payment milestone invoice|First milestone invoice aligned with the advance payment schedule.|Finance|M-4|COMPLETED|5|CLIENT|
+T-15|Book photography studio for Raya shoot|Studio booking for the Raya shoot week in December.|Operations|M-4|COMPLETED|7|ROUTINE|
+T-16|Prepare competitor teardown one-pager|Summarize competitor Raya launches for the client.|Marketing|M-4|PENDING|6|CLIENT|

@@ -57,7 +57,7 @@ const MinitAIDepts = {
 
   /** Fetches fresh names from /api/departments (async, fire-and-forget). */
   refresh() {
-    fetch(`${this.API}/api/departments`)
+    fetch(`${this.API}/api/departments?username=${encodeURIComponent(MinitAI.username() || '')}`)
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data && Array.isArray(data.departments) && data.departments.length) {
@@ -83,7 +83,7 @@ const MinitAIDepts = {
     return fetch(`${this.API}/api/departments/rename`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ routingKey, newName }),
+      body: JSON.stringify({ routingKey, newName, username: MinitAI.username() }),
     }).then(async res => {
       if (res.ok) {
         this.invalidate();
@@ -94,7 +94,7 @@ const MinitAIDepts = {
     }).catch(() => ({ ok: false, message: 'Could not reach the Java server on localhost:8090.' }));
   },
 };
-MinitAIDepts.refresh();
+// first refresh happens after MinitAI (the session) is defined below
 
 /* ---------- Shared inline SVG icon set ---------- */
 const ICONS = {
@@ -138,6 +138,48 @@ const ICONS = {
   // any extension login (always newer) supersedes them.
   lastSessionAt: 0,
 
+  /** Username of the signed-in account (sent with every protected API call). */
+  username() {
+    return this.user && this.user.username ? this.user.username : null;
+  },
+
+  /** Only a Meeting Host / Manager may create meetings, delete tasks or rename departments. */
+  canManage() {
+    return !!this.user && String(this.user.role || '').startsWith('Meeting Host');
+  },
+
+  /** Guests (read-only sample data) cannot change task status. */
+  canEdit() {
+    return !!this.user && !this.isGuest();
+  },
+
+  /** True for "Login as guest" (built-in sample data from demo/*.txt). */
+  isGuest() {
+    return !!this.user && this.user.role === 'Guest';
+  },
+
+  /** Internal pages need a real backend login; otherwise go to the login page. */
+  requireLogin() {
+    if (!this.username()) {
+      window.location.replace('index.html');
+      return false;
+    }
+    return true;
+  },
+
+  /**
+   * Turns a failed API response into a toast showing the Java exception
+   * name and message, e.g. "UnauthorizedActionException".
+   */
+  async showApiError(res, fallbackTitle) {
+    const err = await res.json().catch(() => ({}));
+    showToast({
+      title: err.exception || fallbackTitle || 'Request failed',
+      message: err.message || `HTTP ${res.status}`,
+    });
+    return err;
+  },
+
   login(user) {
     this.user = user;
     this.lastSessionAt = Date.now();
@@ -154,6 +196,7 @@ const ICONS = {
     window.location.href = 'index.html';
   },
 };
+MinitAIDepts.refresh(); // needs MinitAI.username() for guest sample data
 try {
   const broadcast = JSON.parse(localStorage.getItem('minitai.userBroadcast') || 'null');
   MinitAI.lastSessionAt = broadcast && typeof broadcast.at === 'number' ? broadcast.at : 0;
@@ -176,8 +219,9 @@ window.addEventListener('message', (event) => {
 });
 
 /* ---------- App shell ---------- */
-function renderShell(activeId, { userName, role } = {}) {
-  const user = MinitAI.user || { name: userName || 'Aisyah Rahman', role: role || 'Meeting Host / Manager' };
+function renderShell(activeId) {
+  if (!MinitAI.requireLogin()) return;
+  const user = MinitAI.user;
   const initials = user.name.split(' ').map(p => p[0]).slice(0, 2).join('').toUpperCase();
   const shellT = (key, fallback) => (typeof t === 'function' ? t(key) : fallback);
   const railLink = (id, icon, labelKey, fallback, href, extra = '') => {
@@ -198,7 +242,7 @@ function renderShell(activeId, { userName, role } = {}) {
         <div class="topbar__spacer"></div>
         <div class="topbar__right">
           <span class="workspace-badge">${ICONS.workspace} <span data-i18n="shell.workspace">YTL / UM Hackathon Workspace</span></span>
-          <span class="status-pill"><span class="status-pill__dot"></span> <span data-i18n="shell.connected">ILMU AI Connected</span></span>
+          <span class="status-pill" id="aiStatusPill" title="ILMU AI status"><span class="status-pill__dot"></span> <span id="aiStatusText">ILMU AI…</span></span>
           <button type="button" class="theme-toggle" id="themeToggleBtn" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle()">${ICONS.moon}</button>
           <div class="lang-switch" role="group" data-i18n-title="shell.lang.aria" title="Interface language">
             <button type="button" class="lang-switch__btn" data-lang-btn="en" onclick="MinitAILang.setLang('en')">EN</button>
@@ -208,7 +252,7 @@ function renderShell(activeId, { userName, role } = {}) {
             <div class="user-chip__avatar">${initials}</div>
             <div class="user-chip__meta">
               <span class="user-chip__name">${user.name}</span>
-              <span class="user-chip__role" data-i18n="${user.role === 'Department Lead' ? 'shell.role.lead' : 'shell.role.host'}">${user.role === 'Department Lead' ? 'Dept Lead' : 'Host / Manager'}</span>
+              <span class="user-chip__role" data-i18n="${user.role === 'Guest' ? 'shell.role.guest' : user.role === 'Department Lead' ? 'shell.role.lead' : 'shell.role.host'}">${user.role === 'Guest' ? 'Guest (read-only)' : user.role === 'Department Lead' ? 'Dept Lead' : 'Host / Manager'}</span>
             </div>
           </div>
         </div>
@@ -239,12 +283,33 @@ function renderShell(activeId, { userName, role } = {}) {
   // Keep the topbar theme toggle's icon/title in step with the active theme.
   syncThemeToggle();
 
+  // Real AI status from the Java backend (config.txt key present or not).
+  fetch(`${MinitAIDepts.API}/api/status`)
+    .then(res => res.json())
+    .then(data => {
+      const pill = document.getElementById('aiStatusPill');
+      document.getElementById('aiStatusText').textContent = data.aiLive
+        ? t('shell.connected') : t('shell.offline');
+      pill.title = data.message || '';
+      pill.classList.toggle('is-offline', !data.aiLive);
+    })
+    .catch(() => {
+      document.getElementById('aiStatusText').textContent = t('shell.serverDown');
+      document.getElementById('aiStatusPill').classList.add('is-offline');
+    });
+
   // Move pre-rendered page content into the shell's <main>.
   const pageRoot = document.getElementById('pageRoot');
   for (const el of Array.from(document.body.children).slice(1)) {
     if (el.tagName === 'SCRIPT' || el.tagName === 'LINK' || el.tagName === 'STYLE') continue;
     if (el.classList?.contains('toast-region')) continue;
     pageRoot.appendChild(el);
+  }
+
+  // Guest mode: make it obvious that the board shows built-in SAMPLE data (demo/*.txt).
+  if (MinitAI.isGuest()) {
+    pageRoot.insertAdjacentHTML('afterbegin', `<div class="guest-banner">${ICONS.info} <span>${t('guest.banner')}</span>
+      <a href="#" onclick="MinitAI.logout(); return false;">${t('guest.banner.login')}</a></div>`);
   }
 }
 
@@ -286,12 +351,29 @@ function showToast({ title, message, stacktrace, type = 'error', timeout = 9000 
   return toast;
 }
 
-/* ---------- Demo backend exception ---------- */
-const CAPACITY_DEMO_EXCEPTION = {
-  title: 'DepartmentCapacityExceededException',
-  message: 'Marketing department is full (max 5 tasks). Task rejected — assign to another department or complete existing tasks first.',
-  stacktrace: 'com.minitai.task.DepartmentCapacityExceededException: Marketing department is full (max 5 tasks)&nbsp;&nbsp;at com.minitai.task.TaskService.commit(TaskService.java:87)',
-};
+/**
+ * Asks the Java backend to save a report .txt file and shows where it went.
+ * kind: 'meeting' (needs meetingId) or 'summary'.
+ */
+async function exportReport(kind, meetingId) {
+  try {
+    const res = await fetch(`${MinitAIDepts.API}/api/reports/${kind}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: MinitAI.username(), meetingId }),
+    });
+    if (!res.ok) { await MinitAI.showApiError(res, 'Report failed'); return; }
+    const data = await res.json();
+    showToast({
+      title: t('report.saved.title'),
+      message: t('report.saved.msg', { path: escapeHtmlApp(data.filePath) }),
+      type: 'success',
+      timeout: 7000,
+    });
+  } catch {
+    showToast({ title: t('report.failed.title'), message: t('report.failed.msg') });
+  }
+}
 
 /* ---------- Department rename modal ----------
  * Opens a dialog listing every department with its current display name;

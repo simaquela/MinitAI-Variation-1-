@@ -1,26 +1,20 @@
 package minitai.service;
 
-import java.io.BufferedReader;
-import java.io.FileReader;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
-
+import minitai.exception.AIServiceException;
 import minitai.model.ClientDeliverable;
 import minitai.model.RoutineTask;
 import minitai.model.Task;
 import minitai.model.UrgentTask;
 
 /**
- * Calls the live ILMU AI (YTL AI Labs) chat completions API to convert
- * Malay / Manglish meeting speech into formal minutes and structured tasks.
- * Falls back to a local Malay/Manglish keyword parser when the API key,
- * network, or response is unavailable.
+ * MinitAI's AI feature: converts Malay / Manglish / English meeting speech
+ * into formal minutes and structured, department-segregated tasks.
  *
- * No secrets are hardcoded: credentials are read from environment
- * variables first, then the local .env file in the project root.
+ * Every AI request goes through AIHelper.ask(). When AIHelper throws
+ * AIServiceException (no key in config.txt, no internet, unreadable reply)
+ * it is caught here: a clear fallback message is attached to the result,
+ * logged to ai_log.txt, and the local Malay/Manglish keyword parser drafts
+ * the minutes so the rest of the program keeps working.
  */
 public class IlmuAiService {
 
@@ -30,67 +24,20 @@ public class IlmuAiService {
     /** Canonical routing keys — always fixed even when display names change. */
     private static final String[] DEPARTMENT_KEYS = {"Marketing", "Finance", "Engineering", "Operations"};
 
-    private final String apiKey;
-    private final String apiUrl;
-    private final String model;
-    private int taskSeq = 100; // offline task id sequence
+    private final AIHelper aiHelper;
+    private int taskSeq = 100; // draft task id sequence (real ids are assigned on commit)
 
-    public IlmuAiService() {
-        String key = System.getenv("ILMU_API_KEY");
-        String url = System.getenv("ILMU_API_URL");
-        String mdl = System.getenv("ILMU_MODEL");
-        if (key == null || key.trim().isEmpty() || url == null || url.trim().isEmpty() || mdl == null) {
-            String[] env = readEnvFile(".env");
-            if (key == null || key.trim().isEmpty()) key = env[0];
-            if (url == null || url.trim().isEmpty()) url = env[1];
-            if (mdl == null || mdl.trim().isEmpty()) mdl = env[2];
-        }
-        this.apiKey = key == null ? "" : key.trim();
-        this.apiUrl = (url == null || url.trim().isEmpty())
-                ? "https://api.ilmu.ai/v1/chat/completions" : url.trim();
-        this.model = (mdl == null || mdl.trim().isEmpty()) ? "ilmu-v3.1" : mdl.trim();
+    /** @param aiHelper the single gateway used for every AI request */
+    public IlmuAiService(AIHelper aiHelper) {
+        this.aiHelper = aiHelper;
     }
 
-    /**
-     * Reads ILMU_API_KEY, ILMU_API_URL, ILMU_MODEL from a .env file.
-     * Returns a 3-element String array (defaults filled in where missing).
-     */
-    private static String[] readEnvFile(String path) {
-        String key = "";
-        String url = "";
-        String mdl = "";
-        try {
-            BufferedReader br = new BufferedReader(new FileReader(path));
-            try {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    String trimmed = line.trim();
-                    if (trimmed.length() == 0 || trimmed.charAt(0) == '#') continue;
-                    int eq = trimmed.indexOf('=');
-                    if (eq <= 0) continue;
-                    String k = trimmed.substring(0, eq).trim();
-                    String v = trimmed.substring(eq + 1).trim();
-                    if (v.startsWith("\"") && v.endsWith("\"") && v.length() >= 2) {
-                        v = v.substring(1, v.length() - 1);
-                    }
-                    if ("ILMU_API_KEY".equals(k)) key = v;
-                    else if ("ILMU_API_URL".equals(k)) url = v;
-                    else if ("ILMU_MODEL".equals(k)) mdl = v;
-                }
-            } finally {
-                br.close();
-            }
-        } catch (Exception ignored) {
-            // .env missing — offline fallback will be used
-        }
-        return new String[] { key, url, mdl };
-    }
-
+    /** True when config.txt holds an API key. */
     public boolean isLiveConfigured() {
-        return apiKey != null && apiKey.length() > 0;
+        return aiHelper.isConfigured();
     }
 
-    public String getModel() { return model; }
+    public String getModel() { return aiHelper.getModel(); }
 
     /** Analyzes a raw transcript; always returns a usable result. */
     public AnalyzeResult analyzeTranscript(String transcript, String meetingTitle) {
@@ -123,15 +70,18 @@ public class IlmuAiService {
     /** Analyzes with default (routing-key) department labels. */
     public AnalyzeResult analyzeTranscript(String transcript, String meetingTitle, String[] participants,
                                            String minutesLanguage, String[][] departments) {
-        if (isLiveConfigured()) {
-            try {
-                AnalyzeResult live = callIlmuLive(transcript, meetingTitle, participants, minutesLanguage, departments);
-                if (live != null) return live;
-            } catch (Exception ignored) {
-                // network failure -> fall through to offline parser
-            }
+        try {
+            return callIlmuLive(transcript, meetingTitle, participants, minutesLanguage, departments);
+        } catch (AIServiceException e) {
+            // AI unavailable: show a clear fallback message and keep working offline.
+            String message = "ILMU AI is unavailable (" + e.getMessage() + "). "
+                    + "These minutes and tasks were drafted by the offline keyword parser instead - "
+                    + "please review them carefully before committing.";
+            AIHelper.logFallback("Meeting analysis", message);
+            AnalyzeResult offline = offlineAnalyze(transcript, meetingTitle, participants, minutesLanguage, departments);
+            offline.setFallbackMessage(message);
+            return offline;
         }
-        return offlineAnalyze(transcript, meetingTitle, participants, minutesLanguage, departments);
     }
 
     /** Maps a routing key to the user's display name (or the key itself). */
@@ -150,16 +100,10 @@ public class IlmuAiService {
     // ---------------- Live ILMU AI request ----------------
 
     private AnalyzeResult callIlmuLive(String transcript, String meetingTitle, String[] participants,
-                                       String minutesLanguage, String[][] departments) throws Exception {
-        Json request = Json.newObject();
-        request.put("model", model);
-        Json messages = Json.newArray();
-        Json sys = Json.newObject();
-        sys.put("role", "system");
-        sys.put("content", buildSystemPrompt(participants, minutesLanguage, departments));
-        Json user = Json.newObject();
-        user.put("role", "user");
+                                       String minutesLanguage, String[][] departments) throws AIServiceException {
+        // One prompt = instructions + meeting data, sent through AIHelper.ask().
         StringBuilder userContent = new StringBuilder();
+        userContent.append(buildSystemPrompt(participants, minutesLanguage, departments)).append("\n\n");
         userContent.append("Meeting title: ").append(meetingTitle == null ? "Untitled" : meetingTitle);
         if (participants != null && participants.length > 0) {
             userContent.append("\nParticipants (attendees): ");
@@ -169,45 +113,16 @@ public class IlmuAiService {
             }
         }
         userContent.append("\nRaw transcript (Malay / Manglish / English):\n").append(transcript);
-        user.put("content", userContent.toString());
-        messages.add(sys);
-        messages.add(user);
-        request.put("messages", messages);
-        request.put("temperature", Json.ofNumber("0.2"));
 
-        HttpRequest httpRequest = HttpRequest.newBuilder()
-                .uri(URI.create(apiUrl))
-                .header("Authorization", "Bearer " + apiKey)
-                .header("Content-Type", "application/json")
-                .timeout(Duration.ofSeconds(60))
-                .POST(HttpRequest.BodyPublishers.ofString(request.serialize()))
-                .build();
-
-        HttpClient client = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(20))
-                .build();
-        HttpResponse<String> response = client.send(httpRequest, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            return null;
-        }
-
-        Json body = Json.parse(response.body());
-        if (body == null || !body.isObject()) return null;
-        Json choices = body.get("choices");
-        if (choices == null || !choices.isArray() || choices.length() == 0) return null;
-        Json first = choices.get(0);
-        Json message = first.get("message");
-        if (message == null) return null;
-        String content = message.getString("content");
-        if (content == null || content.trim().isEmpty()) return null;
+        String content = aiHelper.ask(userContent.toString());
 
         String jsonBlock = Json.extractJsonBlock(content);
         Json parsed = jsonBlock == null ? null : Json.parse(jsonBlock);
-        if (parsed == null || !parsed.isObject()) return null;
+        if (parsed == null || !parsed.isObject()) throw new AIServiceException("ILMU AI reply was not valid JSON.");
 
         String formalMinutes = parsed.getString("formalMinutes");
         Json tasksArr = parsed.get("tasks");
-        if (formalMinutes == null || tasksArr == null || !tasksArr.isArray()) return null;
+        if (formalMinutes == null || tasksArr == null || !tasksArr.isArray()) throw new AIServiceException("ILMU AI reply was missing formalMinutes or tasks.");
 
         Task[] tasks = new Task[tasksArr.length()];
         int count = 0;
@@ -228,7 +143,7 @@ public class IlmuAiService {
                     Math.max(1, deadlineDays));
             count++;
         }
-        if (count == 0) return null;
+        if (count == 0) throw new AIServiceException("ILMU AI reply contained no usable tasks.");
         taskSeq += count;
 
         // Fidelity pass: the transcript's ASR text may misspell attendee

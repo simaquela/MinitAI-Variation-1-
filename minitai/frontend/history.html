@@ -42,99 +42,9 @@
      * Both are normalized to the same shape, so the views render either way. */
     const API = 'http://localhost:8090';
 
-    const DEMO_MEETINGS = [
-      {
-        id: 'MTG-001', title: 'Weekly Sync — Q4 Client Pitch Preparation', date: '2026-11-27', taskCount: 4,
-        minutes: {
-          agenda: 'Q4 client pitch preparation — task allocation and deadline confirmation across departments.',
-          decisions: [
-            'Marketing to finalize the client pitch slide deck by Friday.',
-            'Finance to verify the campaign budget allocation before sign-off.',
-            'Engineering to resolve the login authentication bug with immediate priority.',
-            'Operations to book the boardroom for Tuesday rehearsal and confirm halal catering.',
-          ],
-          summary: 'The team aligned on next week\'s client pitch deliverables with clear department ownership. All task statuses must be updated in the tracker by Thursday.',
-        },
-        transcript: `Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah, finance check budget sekali, engineering fix login bug asap.
-Okay lagi satu, operations please book the boardroom for rehearsal hari Selasa, and make sure catering for the client visit is halal certified.
-Last sekali, everyone update your status in the tracker by Thursday. Meeting adjourned.`,
-        tasks: [
-          { title: 'Finalize client pitch slide deck', dept: 'Marketing', type: 'ClientDeliverable', done: false },
-          { title: 'Verify pitch budget allocation', dept: 'Finance', type: 'UrgentTask', done: true },
-          { title: 'Fix login page authentication bug', dept: 'Engineering', type: 'UrgentTask', done: false },
-          { title: 'Book boardroom for Tuesday rehearsal', dept: 'Operations', type: 'RoutineTask', done: true },
-        ],
-      },
-      {
-        id: 'MTG-002', title: 'Budget Review — Q4 Marketing Envelope', date: '2026-11-20', taskCount: 3,
-        minutes: {
-          agenda: 'Review Q4 marketing spend envelope and vendor payment backlog.',
-          decisions: [
-            'Finance to clear the overdue vendor invoice batch within one week.',
-            'Marketing campaign spend capped at RM 85,000 pending client confirmation.',
-            'Operations to audit recurring software subscriptions for cancellation.',
-          ],
-          summary: 'Q4 budget remains within envelope except the vendor invoice backlog. Two overdue invoices incur late fees and were escalated for immediate settlement.',
-        },
-        transcript: `Okay finance team, kita ada dua invoice overdue ni, kena settle cepat sebab ada late fee kan.
-Marketing spend tu jangan exceed 85k ya, client belum confirm lagi the final number.
-Ops pulak, tolong audit semua software subscription kita, yang tak guna cancel je lah.`,
-        tasks: [
-          { title: 'Clear overdue vendor invoice batch', dept: 'Finance', type: 'UrgentTask', done: true },
-          { title: 'Confirm campaign spend cap with client', dept: 'Marketing', type: 'ClientDeliverable', done: true },
-          { title: 'Audit recurring software subscriptions', dept: 'Operations', type: 'RoutineTask', done: false },
-        ],
-      },
-      {
-        id: 'MTG-003', title: 'Sprint Retro — Client Portal UAT', date: '2026-11-13', taskCount: 5,
-        minutes: {
-          agenda: 'Sprint retrospective for client portal UAT round 2.',
-          decisions: [
-            'Engineering to triage and fix all P1 defects from UAT round 2 within two weeks.',
-            'QA to automate the top 5 regression scenarios.',
-            'Product to publish the updated release notes to the client portal.',
-            'Engineering to upgrade CI pipeline runners before the next release branch.',
-            'Design to refresh the portal empty-state illustrations.',
-          ],
-          summary: 'UAT round 2 surfaced 11 defects (3 P1). The team committed to closing all P1s before the client demo, with regression automation reducing future UAT cycles.',
-        },
-        transcript: `Guys, client UAT round 2 ada 11 bugs, tiga tuh P1 kena fix cepat before demo.
-QA, tolong automate the top 5 regression scenarios, manual testing tuh lambat gila.
-Ops, release notes upload to portal sekali. CI runners tuh upgrade before next release branch ya.`,
-        tasks: [
-          { title: 'Fix P1 defects from UAT round 2', dept: 'Engineering', type: 'UrgentTask', done: false },
-          { title: 'Automate top 5 regression scenarios', dept: 'Engineering', type: 'RoutineTask', done: false },
-          { title: 'Publish updated release notes', dept: 'Operations', type: 'RoutineTask', done: true },
-          { title: 'Upgrade CI pipeline runners', dept: 'Engineering', type: 'RoutineTask', done: true },
-          { title: 'Refresh portal empty-state illustrations', dept: 'Marketing', type: 'RoutineTask', done: false },
-        ],
-      },
-      {
-        id: 'MTG-004', title: 'Raya Campaign Kickoff (Client ABC Sdn Bhd)', date: '2026-11-06', taskCount: 4,
-        minutes: {
-          agenda: 'Kickoff for the Client ABC Raya campaign deliverables.',
-          decisions: [
-            'Marketing to produce three social media mockup sets for sign-off by Wednesday.',
-            'Finance to issue the campaign advance payment milestone invoice.',
-            'Operations to book photography studio for the Raya shoot week.',
-            'Marketing to prepare the competitor teardown one-pager.',
-          ],
-          summary: 'Campaign timeline locked: mockups by Wednesday, shoot week in December, and first milestone invoicing aligned with the advance payment schedule.',
-        },
-        transcript: `Client ABC Raya campaign ni, marketing kena prepare tiga set mockup by Wednesday for sign-off.
-Finance, issue the advance invoice sekali, jangan tunggu last minute.
-Ops pulak book studio for the Raya shoot week in December ya.`,
-        tasks: [
-          { title: 'Produce 3 social media mockup sets', dept: 'Marketing', type: 'ClientDeliverable', done: false },
-          { title: 'Issue advance payment milestone invoice', dept: 'Finance', type: 'ClientDeliverable', done: true },
-          { title: 'Book photography studio for Raya shoot', dept: 'Operations', type: 'RoutineTask', done: true },
-          { title: 'Prepare competitor teardown one-pager', dept: 'Marketing', type: 'ClientDeliverable', done: false },
-        ],
-      },
-    ];
-
-    let MEETINGS = DEMO_MEETINGS;
-    let selectedId = MEETINGS.length ? MEETINGS[0].id : null;
+    let MEETINGS = []; // filled from the Java backend (meetings.txt)
+    let selectedId = null;
+    let historySource = 'demo'; // 'live' once meetings arrive from the backend
 
     const typeBadgeClass = { UrgentTask: 'badge--urgent', ClientDeliverable: 'badge--client', RoutineTask: 'badge--routine' };
 
@@ -167,29 +77,25 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
 
     const TYPE_LABELS = { URGENT: 'UrgentTask', CLIENT: 'ClientDeliverable', ROUTINE: 'RoutineTask' };
 
-    /* Load the live archive; fall back to the demo data on failure. */
+    /* Load the archive from the Java backend. The search box is sent as ?q=,
+     * so the keyword search (a linear search over meetings) runs in Java. */
     async function loadMeetings() {
+      const q = document.getElementById('historySearch').value.trim();
       try {
-        const res = await fetch(`${API}/api/meetings`);
+        const res = await fetch(`${API}/api/meetings?q=${encodeURIComponent(q)}&username=${encodeURIComponent(MinitAI.username())}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const live = (data.meetings || []).map(normalizeMeeting);
-        if (live.length) {
-          MEETINGS = live;
-          historySource = 'live';
-          selectedId = MEETINGS[0].id;
-          document.getElementById('histSubtitle').textContent = t('hist.live');
-        } else {
-          document.getElementById('histSubtitle').textContent = t('hist.demo');
-        }
+        MEETINGS = (data.meetings || []).map(normalizeMeeting);
+        historySource = MEETINGS.length || q ? 'live' : 'demo';
+        if (!MEETINGS.find(m => m.id === selectedId)) selectedId = MEETINGS.length ? MEETINGS[0].id : null;
       } catch {
-        MEETINGS = DEMO_MEETINGS;
+        MEETINGS = [];
         historySource = 'demo';
-        selectedId = MEETINGS.length ? MEETINGS[0].id : null;
-        document.getElementById('histSubtitle').textContent = t('hist.demo');
+        selectedId = null;
         showToast({ title: t('hist.title'), message: t('hist.loadFail') });
       }
-      renderList(document.getElementById('historySearch').value);
+      syncHistorySubtitle();
+      renderList(q);
       renderDetail();
     }
 
@@ -200,10 +106,9 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
       return live ? live.name : dept;
     }
 
+    /* MEETINGS is already filtered by the Java backend's search. */
     function renderList(filter = '') {
-      const q = filter.toLowerCase();
-      const items = MEETINGS.filter(m =>
-        m.id.toLowerCase().includes(q) || m.title.toLowerCase().includes(q) || m.date.includes(q));
+      const items = MEETINGS;
 
       document.getElementById('historyItems').innerHTML = items.map(m => `
         <div class="history-item ${m.id === selectedId ? 'is-selected' : ''}" onclick="selectMeeting('${m.id}')">
@@ -221,7 +126,7 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
 
     function renderDetail() {
       const m = MEETINGS.find(x => x.id === selectedId);
-      if (!m) return;
+      if (!m) { document.getElementById('historyDetail').innerHTML = ''; return; }
       const hasStructured = !!(m.minutes.agenda || m.minutes.decisions.length || m.minutes.summary);
       document.getElementById('historyDetail').innerHTML = `
         <div class="page__title-row" style="margin-bottom: 12px;">
@@ -235,6 +140,7 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
             </div>
             <h2 style="font-size: 18px; font-weight: 600;">${esc(m.title)}</h2>
           </div>
+          <button type="button" class="btn btn--subtle" onclick="exportReport('meeting', '${esc(m.id)}')">${t('report.btn.meeting')}</button>
         </div>
 
         <div class="section-label">${t('hist.participants')}</div>
@@ -286,10 +192,12 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
       renderDetail();
     }
 
-    document.getElementById('historySearch').addEventListener('input', (e) => renderList(e.target.value));
+    let searchTimer = null;
+    document.getElementById('historySearch').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(loadMeetings, 250);
+    });
 
-    renderList();
-    renderDetail();
     loadMeetings();
 
     // Re-render the data-driven views when the interface language flips.
@@ -311,7 +219,6 @@ Ops pulak book studio for the Raya shoot week in December ya.`,
       if (!el) return;
       el.textContent = t(historySource === 'live' ? 'hist.live' : 'hist.demo');
     }
-    let historySource = 'demo';
   </script>
 </body>
 </html>

@@ -1,0 +1,11 @@
+# MinitAI configuration template.
+# 1. Copy this file and rename the copy to config.txt (same folder).
+# 2. Paste your ILMU API key after ILMU_API_KEY=
+# Without a key the app still runs: AI features show a fallback message
+# and use the offline keyword parser.
+ILMU_API_KEY=
+ILMU_API_URL=https://api.ilmu.ai/v1/chat/completions
+ILMU_MODEL=ilmu-v3.1
+ILMU_ASR_URL=https://api.ilmu.ai
+ILMU_ASR_MODEL=ilmu-asr-v4.2
+SERVER_PORT=8090

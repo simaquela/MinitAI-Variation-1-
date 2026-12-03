@@ -55,42 +55,113 @@ Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU
 
 MinitAI is a Microsoft Teams-inspired enterprise productivity suite for Malaysian businesses. It captures meetings in `ms-MY / Manglish`, formalizes the transcript into structured meeting minutes, and segregates the extracted action items into four department task boards (Marketing, Finance, Engineering, Operations) — all reviewed by a human before committing to the Java backend.
 
-## Quick Start
+## Quick Start (for the evaluator)
 
-```bash
-cd minitai
+Requires JDK 17+ (tested on JDK 25). Run every command from the `minitai/` folder.
 
-# 1. Compile (JDK 17+)
-javac -d out -sourcepath src src/minitai/server/AppServer.java
-
-# 2. Run  (keep .env in the working directory for the live ILMU LLM key)
-java -cp out minitai.server.AppServer
-
-# 3. Open
-http://localhost:8090
-```
+1. **API key setup.** Copy `config.example.txt` to `config.txt` (same folder) and paste the ILMU API key after `ILMU_API_KEY=`. The real key is never in the source code or GitHub (`config.txt` is git-ignored). Without a key the program still runs: every AI feature shows a clear fallback message (`AIServiceException`) and uses the offline parser.
+2. **Compile:**
+   ```bash
+   cd minitai
+   javac -d out -sourcepath src src/minitai/server/AppServer.java
+   ```
+3. **Run:**
+   ```bash
+   java -cp out minitai.server.AppServer
+   ```
+   This starts **both** the web GUI at **http://localhost:8090** (port = `SERVER_PORT` in `config.txt`) **and** the `Scanner` text menu in the same console. Both use the same Java business rules and `.txt` files.
+4. In NetBeans: open `minitai/src` as the source folder, set the main class to `minitai.server.AppServer`, and set the working directory to the `minitai/` folder.
 
 Demo accounts (seeded automatically on first start):
 
-| Username | Password   | Full Name   | Role            |
-|----------|------------|-------------|-----------------|
-| `admin`  | `admin123` | Ahmad Fariz | Meeting Host    |
-| `lead`   | `lead123`  | Nurul Aina  | Department Lead |
+| Username | Password   | Full Name   | Role                   |
+|----------|------------|-------------|------------------------|
+| `admin`  | `admin123` | Ahmad Fariz | Meeting Host / Manager |
+| `lead`   | `lead123`  | Nurul Aina  | Department Lead        |
 
-The login screen also has a **Demo Quick Login** link.
+The login screen also has a **Demo Quick Login** link (signs in as `admin` through the Java backend).
+
+## Assignment Rules — How MinitAI Meets Them
+
+| Rule | Where |
+|------|-------|
+| Java backend for all logic, GUI frontend | `minitai/src/minitai/**` (Java), `minitai/frontend/` (HTML/CSS/JS GUI that only calls the REST API) |
+| ≥10 classes, Week 1–10 topics | 38 classes: models, services, storage, console, server, 13 custom exceptions |
+| Text menu with `Scanner` | `console/ConsoleMenu.java` — login/register, role-based menus, input validation loops |
+| Plain arrays + `int` counters, no Java Collections | `FileManager` (`User[]`, `Meeting[]`, `Task[]`, `Department[]` + counters), `Department.tasks[]`, `ConfigLoader` parallel arrays; loops for search/add/delete (left-shift) |
+| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask` (`calculatePriorityScore()`, `getDeadlineWarning()`); `User` → `MeetingHost` / `DepartmentLead` / `GuestUser` (`canManageMeetings()`, `canEditTasks()`, `isGuest()`, `getRole()`, `getWelcomeMessage()`) |
+| Custom exceptions | `AIServiceException`, `DepartmentCapacityExceededException`, `DuplicateMeetingException`, `InvalidTranscriptException`, `InvalidAudioException`, `InvalidCredentialsException`, `InvalidRegistrationException`, `InvalidMeetingException`, `MeetingNotFoundException`, `TaskNotFoundException`, `UnauthorizedActionException`, `InvalidDepartmentNameException`, `DepartmentNotFoundException` |
+| Text-file persistence, reload on restart | `users.txt`, `departments.txt`, `meetings.txt`, `tasks.txt` (formats below) |
+| Reports saved to file | `ReportGenerator` → `reports/meeting_<id>.txt`, `reports/summary_<timestamp>.txt` (GUI buttons + console options 6/7) |
+| One AI helper class | `service/AIHelper.java` — `String ask(String prompt)` (and `transcribe(...)` for speech); **every** AI request goes through it |
+| `HttpURLConnection` + String-based JSON | `AIHelper.post()` uses `java.net.HttpURLConnection`; JSON built with string concatenation + `escapeJson`, parsed with `indexOf`/`substring` (`extractStringField`) |
+| API key from `config.txt` | `storage/ConfigLoader.java` reads `config.txt`; `config.example.txt` documents the setup |
+| Fallback: `AIServiceException` | Thrown by `AIHelper` (no key / no internet / bad reply); caught in `IlmuAiService` (offline parser + clear `fallbackMessage`) and `AppServer` (speech) — the rest keeps working |
+| AI log | Every AI reply shown to a user is appended to `ai_log.txt` (fallbacks are logged too, and so are lines from the optional browser speech recognition, via `POST /api/asr/browser-log` → `AIHelper.logExternalReply`) |
+| ASR reply parsing | `AIHelper.extractTranscript()` reads the speech-to-text JSON with `indexOf`/`substring`: a top-level `"text"` wins, otherwise the `"text"` of every entry in a `"segments"` array is joined (string-aware bracket matching, no JSON library) |
+
+## Users, Roles and Business Rules
+
+| Role | Can do |
+|------|--------|
+| **Meeting Host / Manager** | Create meetings (AI analysis + commit), delete tasks, rename departments, toggle task status, export reports |
+| **Department Lead** | View board / history, search, toggle task status, export reports — creating meetings, deleting tasks or renaming departments throws `UnauthorizedActionException` |
+| **Guest** (`GuestUser`, "Login as guest") | Read-only tour of a built-in **sample workspace** (`minitai/demo/*.txt`: 4 history meetings, 16 tasks): view board / history / search, export reports (saved as `reports/sample_*.txt`, header marked SAMPLE DATA). Every change (toggle, analyze, commit, delete, rename) throws `UnauthorizedActionException`. The demo files are opened by a read-only `FileManager`, so they never change. The username `guest` is reserved and cannot be registered |
+
+- A department holds at most **5 PENDING tasks** (`DepartmentCapacityExceededException`); completed tasks do not count, and re-opening a completed task into a full department is refused.
+- Meeting titles are unique, case-insensitive (`DuplicateMeetingException`).
+- A transcript must have at least 15 characters (`InvalidTranscriptException`).
+- Passwords need ≥ 6 characters; usernames are unique (`InvalidRegistrationException`).
+- Task priority (polymorphic): URGENT `90 + max(0, 10 − days)`, CLIENT `75 + …`, ROUTINE `40 + …`.
+
+## Text File Formats (`minitai/`)
+
+All records are one line each, fields separated by `|`. Newlines inside text are stored as `\n`; a `|` typed by a user is stored as `/`.
+
+| File | Format |
+|------|--------|
+| `config.txt` | `KEY=VALUE` lines (`ILMU_API_KEY`, `ILMU_API_URL`, `ILMU_MODEL`, `ILMU_ASR_URL`, `ILMU_ASR_MODEL`, `ILMU_TTS_MODEL`, `SERVER_PORT`); `#` = comment |
+| `users.txt` | `username\|password\|fullName\|role` |
+| `departments.txt` | `routingKey\|displayName` |
+| `meetings.txt` | `meetingId\|title\|date\|rawTranscript\|formalMinutes\|participant1;participant2;…` |
+| `tasks.txt` | `taskId\|title\|description\|department\|meetingId\|status\|deadlineDays\|taskType\|notes` (status `PENDING`/`COMPLETED`, type `URGENT`/`CLIENT`/`ROUTINE`) |
+| `ai_log.txt` | Blocks of `[yyyy-MM-dd HH:mm:ss] AI REPLY \| source` + request + reply (or `FALLBACK \| feature` + message), separated by a dashed line |
+| `reports/meeting_<id>.txt` | Meeting report: details, participants, formal minutes, task table with priority and deadline warnings, progress |
+| `reports/summary_<timestamp>.txt` | Department summary: per-department pending/completed/type counts (2D int array), capacity, pending tasks sorted by priority |
+| `demo/departments.txt`, `demo/meetings.txt`, `demo/tasks.txt` | Guest-mode sample workspace, same formats as above, loaded read-only (`new FileManager("demo", true)`) |
+| `reports/sample_meeting_<id>.txt`, `reports/sample_summary_<timestamp>.txt` | Reports exported by a Guest from the sample data |
+
+## Console Menu (Scanner)
+
+Runs in the same console as the server. Main menu: `1 Login`, `2 Register`, `3 Login as guest (read-only sample data)`, `0 Quit`. After login:
+
+| # | Option | Roles |
+|---|--------|-------|
+| 1 | View department task board | all |
+| 2 | View meeting history | all |
+| 3 | Search meetings | all |
+| 4 | View a meeting's minutes and tasks | all |
+| 5 | Mark a task completed / pending | Meeting Host, Department Lead (hidden for Guest) |
+| 6 | Export a meeting report to file | all |
+| 7 | Export the department summary report to file | all |
+| 8 | New meeting: analyze a transcript with ILMU AI (type it or load a `.txt`), review/edit/remove tasks, commit | Meeting Host |
+| 9 | Delete a task | Meeting Host |
+| 0 | Logout | all |
+
+Invalid input (letters instead of numbers, out-of-range choices, unknown IDs) is caught and the menu asks again — the program never crashes.
 
 ## Screens
 
 | # | Screen | File | What it does |
 |---|--------|------|--------------|
-| 1 | Login | `minitai/frontend/index.html` | Split-screen enterprise login with role selector and Demo Quick Login |
+| 1 | Login | `minitai/frontend/index.html` | Sign in / register through the Java backend (`/api/login`, `/api/register`), Demo Quick Login (admin), **Login as guest** (read-only sample workspace, yellow banner on every page) |
 | 2 | Dashboard | `minitai/frontend/dashboard.html` | KPI row, 4-column department Kanban (capacity 5/dept), task cards with priority & escalation badges, expandable detail panels, department drill-down links, error toast |
 | 2b | Department Detail | `minitai/frontend/department.html` | Per-department page: full task breakdown with explanations, routing profile, priority formula, live capacity |
-| 3 | New Meeting / AI Transcribe | `minitai/frontend/transcribe.html` | **Live ILMU ASR v4.2 voice transcription** (EN / BM) in 5-second chunks, `.txt` upload, sample transcript loader, Manglish→department mapping preview |
+| 3 | New Meeting / AI Transcribe | `minitai/frontend/transcribe.html` | **Live ILMU ASR v4.2 voice transcription** (EN / BM) in 5-second chunks, `.txt` upload, sample transcript loader, Manglish→department mapping preview. If ILMU ASR is unavailable, an **optional** "Use browser speech recognition" button appears (Chrome Web Speech, clearly labelled as not ILMU AI; off unless clicked; every recognised line is logged to `ai_log.txt` by the backend) |
 | 4 | Human-in-the-Loop Review | `minitai/frontend/review.html` | Editable **meeting title + participants** above the minutes, editable formal minutes with **AI keyword highlighting** (participants/departments/deadlines), and AI-recommended task rows with **how-to-do-it notes** textareas before commit |
-| 5 | Meeting History & Archive | `minitai/frontend/history.html` | Live archive from `/api/meetings` (demo fallback): searchable master-detail list with formal minutes, participant chips, original transcript accordion, and task outcomes with how-to notes |
+| 5 | Meeting History & Archive | `minitai/frontend/history.html` | Live archive from `/api/meetings` (search runs in Java), Export Meeting Report button: master-detail list with formal minutes, participant chips, original transcript accordion, and task outcomes with how-to notes |
 
-All screens share a persistent navigation shell (dark indigo icon rail + top header with global search, workspace badge, "ILMU AI Connected" status pill, and user avatar).
+All screens share a persistent navigation shell (dark indigo icon rail + top header with global search, workspace badge, live ILMU AI status pill (from `/api/status`), and user avatar).
 
 ### Try the full flow
 
@@ -99,23 +170,33 @@ All screens share a persistent navigation shell (dark indigo icon rail + top hea
 3. Click **"Analyze with ILMU AI"** → Review screen with formalized minutes and AI-recommended tasks.
 4. Edit titles / departments / types / deadlines as needed.
 5. Click **"Approve & Commit to System"** → back on the Dashboard with the new tasks. A rejected commit (department full, duplicate title) shows an error toast instead of navigating away.
-6. Explore **Meeting History** (MTG-001 … MTG-004) for the master-detail archive view.
+6. Explore **Meeting History** for the archive and click **Export Meeting Report**; on the Dashboard click **Export Summary Report** (files appear in `minitai/reports/`).
+7. Sign in as `lead` / `lead123` to see the Department Lead rules (no New Meeting / delete buttons; the backend also rejects those actions).
+8. Log out and click **Login as guest** to browse the built-in sample meetings and tasks without an account (read-only).
 
 ## REST API
 
+Every protected call carries the signed-in `username`; the Java backend looks the user up in `users.txt` and applies the role rules (`UnauthorizedActionException`, HTTP 403). Errors always come back as `{"ok":false,"exception":"<JavaExceptionName>","message":"…"}` and the GUI shows the exception name.
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/login` | Body `{"username","password"}` → auth + role |
-| `GET` | `/api/departments` | Live department list with routing keys + renameable display names |
-| `POST` | `/api/departments/rename` | Body `{"routingKey","newName"}` → renames the display name and syncs every related task (400 `InvalidDepartmentNameException`, 404 `DepartmentNotFoundException`) |
-| `GET` | `/api/dashboard` | Department capacity overview with tasks (incl. `notes` per task) |
-| `GET` | `/api/meetings` | Full committed meeting archive: minutes, transcript, `participants[]`, and each meeting's tasks with their notes |
-| `POST` | `/api/ai/analyze` | Body `{"transcript", "title", "participants", "minutesLanguage"}` → ILMU AI formal minutes + recommended tasks + `keywords` array (participants/departments/deadlines, highlighted in the Review GUI); participant names are fuzzy-corrected to the attendee list (or offline heuristic fallback) |
-| `POST` | `/api/asr/transcribe` | Raw audio body + `?language=en\|ms\|manglish` + repeated `?participants=` → ILMU ASR v4.2 live transcription with silence gate, casing/punctuation restoration and participant-name snapping |
-| `GET` | `/api/asr/status` | ASR engine availability (`ilmu-asr-v4.2`, supported languages) |
-| `POST` | `/api/meetings/commit` | Body `{"title","date","formalMinutes","participants":[…],"tasks":[{…,"notes"}]}` → commits tasks (max **5 per department**; returns `409 DepartmentCapacityExceededException` when full, `400 DuplicateMeetingException` for repeat titles); the attendee list is stored on the meeting and per-task how-to notes on each task |
-| `POST` | `/api/tasks/toggle` | Toggle task completion |
-| `DELETE` | `/api/tasks` | Remove a task |
+| `POST` | `/api/login` | Body `{"username","password"}` → account + role (`InvalidCredentialsException`) |
+| `POST` | `/api/register` | Body `{"username","password","fullName","role"}` (`InvalidRegistrationException`) |
+| `POST` | `/api/login/guest` | No body → the read-only `Guest` account; `GET` calls with `?username=guest` then return the sample workspace (`demo/*.txt`, `sampleData:true`) |
+| `GET` | `/api/status` | AI availability for the status pill (`aiLive`, model, message) |
+| `GET` | `/api/departments` | Live department list with routing keys, display names and pending counts |
+| `POST` | `/api/departments/rename` | Body `{"username","routingKey","newName"}` — Meeting Host only |
+| `GET` | `/api/dashboard` | Departments with tasks + `pendingCount`, meetings, and KPI `stats` counted in Java |
+| `GET` | `/api/meetings?q=` | Meeting archive with tasks; optional keyword search done in Java |
+| `POST` | `/api/ai/analyze` | Body `{"username","transcript","title","participants","minutesLanguage"}` — Meeting Host only. AI via `AIHelper.ask()`; when ILMU AI is unavailable the reply carries `fallbackMessage` (offline parser) |
+| `POST` | `/api/asr/transcribe` | Raw WAV body + `?language=en\|ms\|manglish` + repeated `?participants=` → speech-to-text via `AIHelper.transcribe()`; HTTP 503 `AIServiceException` with a fallback message when unavailable |
+| `GET` | `/api/asr/status` | ASR engine availability |
+| `POST` | `/api/asr/browser-log` | Body `{"username","text","language"}` — logs a line from the optional browser speech recognition to `ai_log.txt` |
+| `POST` | `/api/meetings/commit` | Body `{"username","title","date","transcript","formalMinutes","participants","tasks":[…]}` — Meeting Host only; `DuplicateMeetingException`, `DepartmentCapacityExceededException` (409), `InvalidMeetingException` |
+| `POST` | `/api/tasks/toggle` | Body `{"username","taskId"}` — Meeting Host or Department Lead (Guest → 403); re-opening into a full department is refused |
+| `DELETE` | `/api/tasks?taskId=&username=` | Meeting Host only (`TaskNotFoundException` 404) |
+| `POST` | `/api/reports/meeting` | Body `{"username","meetingId"}` → saves `reports/meeting_<id>.txt` (`MeetingNotFoundException`) |
+| `POST` | `/api/reports/summary` | Body `{"username"}` → saves `reports/summary_<timestamp>.txt` |
 
 **CORS is enabled globally** (`Access-Control-Allow-Origin: *`, `GET, POST, DELETE, OPTIONS`, `Content-Type` header allowed, OPTIONS preflight handled) in `minitai/src/minitai/server/AppServer.java`, so the Chrome extension can call `localhost:8090` without CORS errors.
 
@@ -138,6 +219,7 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
 3. **Record Mic → ILMU ASR** (the default path, works with NO captions in the meeting app): pick the language (Bahasa Malaysia / English / Manglish) and click the mic button. Your speech is recorded in 5-second chunks and transcribed live by ILMU ASR v4.2 straight into the transcript box.
    - **All participants:** keep the "All participants — also capture meeting audio" toggle ON and Chrome will ask what to share. Pick the **meeting tab** with **"Share tab audio" ON** — remote participants' speech is then mixed with your mic and transcribed too (this is the only way to capture remote voices when you wear headphones). The status line always shows which sources are live.
    - A live **status indicator** sits above the transcript: green = recording (with a running word count), blue = a chunk is being transcribed, red = an error. When you stop, it summarizes the session.
+   - Optional fallback: if ILMU ASR is unreachable, a **"Use browser speech recognition"** button appears. It uses Chrome's Web Speech (not ILMU AI), runs only when you click it, and each recognised line is logged to `ai_log.txt` through `POST /api/asr/browser-log`.
    - Optional: toggle **"Sync Live Captions"** to also read captions already shown in a Meet / Teams / Zoom tab. This is purely passive — the extension never enables captions or opens the meeting app's language settings. If captions are off, sync simply stays idle.
 4. Click **"Analyze with ILMU AI"** (`POST /api/ai/analyze`) — extracted tasks appear as editable rows.
 5. Click **"Commit to Dashboard"** (`POST /api/meetings/commit`) to push approved tasks to the board, then use **"Open Full Kanban Dashboard"** to jump to `http://localhost:8090` — the captured transcript is staged first, so the page opens with your meeting in the box (and the dashboard link continues straight into the Analyze → Review flow).
@@ -161,14 +243,17 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
 │   ├── manifest.json, background.js, content.js
 │   └── sidepanel.html / .js / .css
 └── minitai/              # Java backend + 5-screen web UI
-    ├── .env              # ILMU AI API key (live mode)
+    ├── config.txt        # ILMU API key + port (git-ignored; copy config.example.txt)
+    ├── ai_log.txt        # every AI reply shown to users (created at runtime)
+    ├── reports/          # exported meeting / summary reports (created at runtime)
     ├── README.md         # Hackathon rubric notes
     ├── src/minitai/
     │   ├── server/AppServer.java   # HTTP server + JSON API + CORS
-    │   ├── service/                # IlmuAiService, IlmuAsrService, AsrTextNormalizer, AsrAccuracyBenchmark, LiveAsrEval, AnalyzeResult, Json
-    │   ├── model/                  # Task types (Urgent/Client/Routine), Meeting, Department, User
+    │   ├── console/ConsoleMenu.java # Scanner text menu (role-based)
+    │   ├── service/                # AIHelper (all AI calls), WorkspaceService (business rules), ReportGenerator, IlmuAiService, IlmuAsrService, AsrTextNormalizer, AsrAccuracyBenchmark, LiveAsrEval, AnalyzeResult, Json
+    │   ├── model/                  # Task (Urgent/Client/Routine), User (MeetingHost/DepartmentLead/GuestUser), Meeting, Department, Report
     │   ├── exception/              # DepartmentCapacityExceededException, DuplicateMeetingException, ...
-    │   └── storage/FileManager.java
+    │   └── storage/                # FileManager (txt persistence, arrays + counters), ConfigLoader (config.txt)
     └── frontend/                  # Served at localhost:8090
         ├── index.html              # Screen 1: Login
         ├── dashboard.html          # Screen 2: Department Kanban dashboard
@@ -181,7 +266,7 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
 
 ## Design Notes
 
-- **Live ASR**: `POST /api/asr/transcribe` forwards recorded audio chunks to ILMU ASR v4.2 (`/v1/audio/transcriptions`, multipart). The transcribe page records with a ScriptProcessor into self-contained WAV chunks (5s + 1s rolling overlap) so text streams in while the meeting runs; English and Bahasa Malaysia are selectable, and the browser Web Speech API is a fallback when the server or ASR is unreachable. **All-participants capture:** a "Capture all participants" toggle (on by default) mixes the meeting tab's audio (`getDisplayMedia`, "Share tab audio") with the mic in a Web Audio graph, so remote speakers are transcribed alongside the local voice — even with headphones. A live status banner (green recording / blue transcribing / red error, with a running word count) shows exactly what the engine is doing. **Accuracy (2026-12-03 round):** 10,000-case deterministic benchmark — WER 5.94% → 0.08% (98.6% reduction), exact match 54.4% → 98.5%; live TTS→ASR eval 1.52% → 0.96%. See the ASR accuracy round note above for the full error model and fixes.
+- **Live ASR**: `POST /api/asr/transcribe` forwards recorded audio chunks to ILMU ASR v4.2 (`/v1/audio/transcriptions`, multipart). The transcribe page records with a ScriptProcessor into self-contained WAV chunks (5s + 1s rolling overlap) so text streams in while the meeting runs; English and Bahasa Malaysia are selectable, and when ILMU ASR is unavailable the page stops recording and shows the `AIServiceException` fallback message (type or upload the transcript instead). **All-participants capture:** a "Capture all participants" toggle (on by default) mixes the meeting tab's audio (`getDisplayMedia`, "Share tab audio") with the mic in a Web Audio graph, so remote speakers are transcribed alongside the local voice — even with headphones. A live status banner (green recording / blue transcribing / red error, with a running word count) shows exactly what the engine is doing. **Accuracy (2026-12-03 round):** 10,000-case deterministic benchmark — WER 5.94% → 0.08% (98.6% reduction), exact match 54.4% → 98.5%; live TTS→ASR eval 1.52% → 0.96%. See the ASR accuracy round note above for the full error model and fixes.
 - **Palette**: light canvas `#F5F5F5` / `#FFFFFF`, Teams indigo `#4F52B2` / `#6264A7`, slate borders `#E1E1E1`; semantic badges — Red (UrgentTask), Amber (ClientDeliverable), Blue (RoutineTask), Green (Completed).
-- **Error handling**: the Dashboard demonstrates a `DepartmentCapacityExceededException` toast on load, and the server genuinely returns it (HTTP 409) when a department exceeds 5 active tasks; the review screen surfaces rejected commits as toasts instead of navigating away.
-- **Offline fallback**: when the ILMU LLM key is missing or the call fails, `IlmuAiService` falls back to a heuristic Malay/Manglish phrase-matching extractor so the demo always works.
+- **Error handling**: every Java exception reaches the GUI as `{exception, message}` and is shown as a toast with the exact exception name (e.g. `DepartmentCapacityExceededException` when a department already has 5 pending tasks); the console menu prints `[ExceptionName] message`.
+- **Offline fallback**: when the key in `config.txt` is missing or the call fails, `AIHelper` throws `AIServiceException`; `IlmuAiService` catches it, logs it to `ai_log.txt`, returns a clear `fallbackMessage`, and drafts the minutes with the Java Malay/Manglish keyword parser so the demo always works.

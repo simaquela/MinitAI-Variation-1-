@@ -13,10 +13,16 @@
         <h1 class="page__title" data-i18n="dash.title">Department Task Board</h1>
         <p class="page__subtitle" data-i18n="dash.subtitle">MinitAI segregated tasks across 4 departments · Capacity limit 5 tasks per department</p>
       </div>
-      <a href="transcribe.html" class="btn btn--primary" id="newMeetingBtn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-        <span data-i18n="dash.newMeeting">New Meeting Transcript</span>
-      </a>
+      <div style="display: flex; gap: 8px;">
+        <button type="button" class="btn btn--subtle" id="summaryReportBtn" onclick="exportReport('summary')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+          <span data-i18n="report.btn.summary">Export Summary Report</span>
+        </button>
+        <a href="transcribe.html" class="btn btn--primary" id="newMeetingBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          <span data-i18n="dash.newMeeting">New Meeting Transcript</span>
+        </a>
+      </div>
     </div>
 
     <!-- KPI summary row -->
@@ -106,7 +112,7 @@
     async function loadDashboard() {
       let board;
       try {
-        const res = await fetch(`${API}/api/dashboard`);
+        const res = await fetch(`${API}/api/dashboard?username=${encodeURIComponent(MinitAI.username())}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         departments = data.departments || [];
@@ -158,7 +164,7 @@
     function renderBoard() {
       const board = document.getElementById('board');
       board.innerHTML = departments.map(dep => {
-        const active = dep.tasks.filter(task => task.status !== 'COMPLETED').length;
+        const active = dep.pendingCount; // counted by the Java backend
         const isFull = active >= dep.capacity;
         const pct = Math.min(100, Math.round((active / dep.capacity) * 100));
         // NOTE: task objects are named `task` — a `t` parameter would shadow
@@ -176,10 +182,10 @@
               ${deadlineTag(task)}
             </div>
             <div class="task-card__actions">
-              <button class="icon-btn icon-btn--complete" title="${esc(t('dash.toggle.title'))}" aria-label="${esc(t('dash.toggle.title'))}"
-                onclick="toggleTask('${esc(task.taskId)}')">${ICONS.check}</button>
-              <button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
-                onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>
+              ${MinitAI.canEdit() ? `<button class="icon-btn icon-btn--complete" title="${esc(t('dash.toggle.title'))}" aria-label="${esc(t('dash.toggle.title'))}"
+                onclick="toggleTask('${esc(task.taskId)}')">${ICONS.check}</button>` : ''}
+              ${MinitAI.canManage() ? `<button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
+                onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
               <button class="task-card__expand" title="${esc(t('dash.expand.title'))}" aria-label="${esc(t('dash.expand.title'))}"
                 onclick="toggleCardDetail('${esc(task.taskId)}', this)" aria-expanded="false">
                 <span>${esc(t('dash.expand.label'))}</span>
@@ -203,8 +209,8 @@
                   <svg class="dep-col__name-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
                 </a>
                 <span class="capacity-pill ${isFull ? 'is-full' : ''}">${esc(t('dash.col.count', { n: active, cap: dep.capacity }))}</span>
-                <button class="dept-edit-btn" title="${esc(t('dept.rename.edit', { name: dep.name }))}" aria-label="${esc(t('dept.rename.edit', { name: dep.name }))}"
-                  onclick="openDepartmentRenameModal()">${ICONS.pencil}</button>
+                ${MinitAI.canManage() ? `<button class="dept-edit-btn" title="${esc(t('dept.rename.edit', { name: dep.name }))}" aria-label="${esc(t('dept.rename.edit', { name: dep.name }))}"
+                  onclick="openDepartmentRenameModal()">${ICONS.pencil}</button>` : ''}
               </div>
               <div class="capacity-bar"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
             </header>
@@ -223,16 +229,15 @@
       btn.closest('.task-card').classList.toggle('is-expanded', !open);
     }
 
+    /* KPI numbers are calculated by the Java backend (/api/dashboard "stats"). */
     function renderKpis(data) {
-      const all = departments.flatMap(d => d.tasks);
-      const active = all.filter(task => task.status !== 'COMPLETED');
-      document.getElementById('kpiMeetings').textContent = (data.meetings || []).length;
-      document.getElementById('kpiActive').textContent = active.length;
-      document.getElementById('kpiActiveHint').textContent = t('dash.kpi.completedHint', { n: all.length - active.length });
-      document.getElementById('kpiAlerts').textContent =
-        active.filter(task => task.taskType === 'URGENT' || (task.deadlineDays != null && task.deadlineDays <= 2)).length;
+      const s = data.stats || {};
+      document.getElementById('kpiMeetings').textContent = s.meetings ?? 0;
+      document.getElementById('kpiActive').textContent = s.activeTasks ?? 0;
+      document.getElementById('kpiActiveHint').textContent = t('dash.kpi.completedHint', { n: s.completedTasks ?? 0 });
+      document.getElementById('kpiAlerts').textContent = s.alerts ?? 0;
 
-      const fullDepts = departments.filter(d => d.tasks.filter(task => task.status !== 'COMPLETED').length >= d.capacity).length;
+      const fullDepts = s.fullDepartments ?? 0;
       document.getElementById('kpiCapacity').textContent = `${departments.length - fullDepts} / ${departments.length}`;
       document.getElementById('kpiCapacityHint').textContent =
         fullDepts > 0 ? t('dash.kpi.fullDepts', { n: fullDepts }) : t('dash.kpi.allCapacity');
@@ -243,11 +248,10 @@
         const res = await fetch(`${API}/api/tasks/toggle`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ taskId }),
+          body: JSON.stringify({ taskId, username: MinitAI.username() }),
         });
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          showToast({ title: t('dash.toast.toggle.title'), message: err.message || `HTTP ${res.status}` });
+          await MinitAI.showApiError(res, t('dash.toast.toggle.title'));
           return;
         }
         await loadDashboard();
@@ -258,10 +262,9 @@
 
     async function deleteTask(taskId) {
       try {
-        const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}`, { method: 'DELETE' });
+        const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}&username=${encodeURIComponent(MinitAI.username())}`, { method: 'DELETE' });
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          showToast({ title: t('dash.toast.delete.title'), message: err.message || `HTTP ${res.status}` });
+          await MinitAI.showApiError(res, t('dash.toast.delete.title'));
           return;
         }
         showToast({ title: t('dash.toast.deleted.title'), message: t('dash.toast.deleted.msg'), type: 'success', timeout: 4000 });
@@ -273,6 +276,8 @@
 
     /* ---------- Boot ---------- */
     renderShell('dashboard');
+    // Department Leads cannot create meetings (enforced again by the Java backend).
+    if (!MinitAI.canManage()) document.getElementById('newMeetingBtn').style.display = 'none';
     loadDashboard();
     showExtensionCommitBanner();
 

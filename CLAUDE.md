@@ -1,0 +1,82 @@
+# CLAUDE.md — MinitAI (WIX1002 FOP Hackathon, Track 5: Business & Productivity)
+
+Read this before changing anything. It lists the official assignment rules the
+code MUST satisfy and the project conventions. Deadline: **11:00 pm, 10 Dec 2026**
+(hackathon portal + Spectrum). The assignment is 15% of the course grade.
+
+## What the app is
+MinitAI turns Bahasa Melayu / English / Manglish meetings (live mic via ILMU ASR,
+pasted or uploaded `.txt`) into formal minutes and department tasks
+(Marketing, Finance, Engineering, Operations), reviewed by a human before saving.
+- Java backend: `minitai/src/minitai/` (HTTP server on port from `config.txt`, default 8090)
+- Web GUI served by the backend: `minitai/frontend/`
+- Chrome side-panel extension: `minitai/chrome-extension/`
+
+## Mandatory assignment rules (never break these)
+**Java backend**
+- ALL logic (classes, business rules, storage, file I/O, exceptions) is Java. The
+  frontend only displays data and calls the Java REST API — no business logic,
+  fake data, or browser-side AI processing in JS. Sample data for guest mode lives
+  in `minitai/demo/*.txt` and is served by Java, never hard-coded in JS.
+  The one documented exception: an explicit, opt-in "browser speech recognition"
+  button (Chrome Web Speech) that only appears when ILMU ASR is unavailable; it is
+  labelled "not ILMU AI" and every recognised line is POSTed to
+  `/api/asr/browser-log` so Java writes it to `ai_log.txt`. Keep it opt-in.
+- **No Java Collections** (`ArrayList`, `LinkedList`, `HashMap`, `List`, `Map`, `Set`,
+  `Arrays`, `Optional` …) for storing objects. Use plain arrays (`Task[]`,
+  `Meeting[]`, `User[]`) with a separate `int` counter each; loops for search/add/delete.
+- At least **10 Java classes**; demonstrate Java topics Week 1–10.
+- **Text menu reading input with `Scanner`** (console menu) in addition to the GUI.
+- **Inheritance & polymorphism**: abstract parent + ≥2 subclasses overriding methods
+  (`Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`).
+- **Custom exceptions** for invalid situations, thrown and caught; invalid input must never crash the program.
+- **Text files**: all data saved to `.txt` and reloaded on restart; document every file
+  format (README); **generated reports are saved to files** (`reports/`).
+- Menus and business rules implemented for **every user role**.
+- Comment every class and key method; clear names; consistent indentation; must compile
+  in NetBeans/any IDE (`javac -d out -sourcepath src src/minitai/server/AppServer.java`).
+
+**AI integration**
+- **Every** AI request (chat AND speech-to-text) goes through class **`AIHelper`**
+  and its **`String ask(String prompt)`** method (ASR uses `AIHelper.transcribe`).
+  No other class may open an HTTP connection to the AI.
+- Use **`java.net.HttpURLConnection`** (not `java.net.http.HttpClient`).
+- In `AIHelper`, build and parse JSON with **String methods** (`indexOf`, `substring`) — no libraries.
+- API key is read from **`config.txt`** (never `.env`, never in source). `config.txt` is
+  git-ignored; `config.example.txt` + README explain setup for the evaluator.
+- When the key or internet is unavailable, `AIHelper` throws **`AIServiceException`**;
+  callers catch it, show a **clear fallback message**, and the rest of the app keeps working.
+- **Every AI reply shown to a user is appended to `ai_log.txt`.**
+
+**GUI / submission**
+- A GUI is required (console-only is rejected). The frontend must use the Java backend for all processing.
+- Submit: source `.zip` (Java + frontend + data `.txt` files + run instructions), report
+  (.docx/.pdf), 5–7 min video. Naming: `GroupNo_TrackNo_ProjectName` (e.g. `G05_T5_MinitAI.zip`).
+- Report/video must name at least one **UN SDG** and explain how MinitAI addresses it.
+
+## Roles and business rules
+- **Meeting Host / Manager**: create meetings (AI analysis + commit), delete tasks,
+  toggle task status, export reports.
+- **Department Lead**: view board/history, toggle task status, export reports. Cannot
+  create meetings or delete tasks (`UnauthorizedActionException`).
+- **Guest** (`GuestUser`, "Login as guest", console option 3): read-only view of the
+  sample workspace in `minitai/demo/` (opened by `new FileManager("demo", true)`,
+  writes are ignored). May view and export reports (`reports/sample_*.txt`); every
+  change throws `UnauthorizedActionException`. Username `guest` is reserved.
+  `WorkspaceService.dataFor(user)` picks the demo or real data.
+- A department holds at most **5 PENDING** tasks (`DepartmentCapacityExceededException`);
+  completed tasks do not count. Meeting titles are unique (`DuplicateMeetingException`).
+- Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
+
+## Conventions
+- Edit files under `minitai/` (that is what the server serves). The root-level copies
+  (`/index.html`, `/app.js`, `/chrome-extension/` …) are mirrors: after editing, copy the
+  changed files to the root mirror so both stay identical.
+- Run the server from inside `minitai/` (it reads `config.txt` and the `.txt` data files
+  from the working directory).
+- Never commit `config.txt`, `.env`, `out/` or logs with secrets. Never print the API key.
+- Work on a feature branch, not `master`. After each larger batch of changes, commit and
+  push the branch to `origin` (`simaquela/MinitAI-Variation-1-`).
+- Before pushing: compile with zero errors and grep that no `java.util` collection
+  classes appear in `minitai/src` (`java.util.Scanner` for the console menu is allowed).
+- Talk to the user (team member) in Chinese; keep code, identifiers and commit messages in English.

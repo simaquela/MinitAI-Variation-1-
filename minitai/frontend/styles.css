@@ -1252,3 +1252,17 @@ mark.kw--dept {
 [data-theme="dark"] .mapping-phrase { color: var(--indigo-500); }
 [data-theme="dark"] .dept-explainer__list code { background: var(--canvas); color: var(--indigo-500); }
 [data-theme="dark"] .user-chip__role { background: var(--indigo-100); color: var(--indigo-500); }
+
+/* AI offline / server unreachable state for the topbar status pill */
+.status-pill.is-offline { background: var(--amber-100, #fff4ce); color: var(--amber-700, #8a5a00); }
+.status-pill.is-offline .status-pill__dot { background: var(--amber-700, #8a5a00); animation: none; }
+
+/* Guest mode banner (read-only sample data) */
+.guest-banner {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--amber-100, #FFF4CE); color: #6b4e00;
+  border: 1px solid #f0d78c; border-radius: 8px;
+  padding: 8px 14px; margin-bottom: 14px; font-size: 13px;
+}
+.guest-banner svg { width: 16px; height: 16px; flex-shrink: 0; }
+.guest-banner a { margin-left: auto; font-weight: 600; color: inherit; }
