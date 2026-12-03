@@ -283,8 +283,8 @@ const ICONS = {
   async showApiError(res, fallbackTitle) {
     const err = await res.json().catch(() => ({}));
     showToast({
-      title: err.exception || fallbackTitle || 'Request failed',
-      message: err.message || `HTTP ${res.status}`,
+      title: escapeHtmlApp(err.exception || fallbackTitle || "Request failed"),
+      message: escapeHtmlApp(err.message || `HTTP ${res.status}`),
     });
     return err;
   },
@@ -702,8 +702,23 @@ const MinitAIComments = {
             <h2 class="modal__title" id="commentsTitle">${escapeHtmlApp(task.title)}</h2>
             <p class="modal__sub">${escapeHtmlApp(task.taskId)} · ${escapeHtmlApp(task.department || '')} · ${MinitAI.dueChip(task)}</p>
           </div>
-          <button type="button" class="icon-btn" data-close aria-label="${escapeAttr(t('chat.close'))}">${ICONS.x}</button>
+          <div class="comments__head-actions">
+            <button type="button" class="link-btn link-btn--muted" id="editBtn" hidden>${ICONS.pencil}<span>${escapeHtmlApp(t('task.edit'))}</span></button>
+            <button type="button" class="icon-btn" data-close aria-label="${escapeAttr(t('chat.close'))}">${ICONS.x}</button>
+          </div>
         </div>
+        <form class="task-panel__edit" id="editBox" hidden autocomplete="off">
+          <label class="field"><span class="field__label">${escapeHtmlApp(t('review.label.title'))}</span>
+            <input class="input" id="editTitle" maxlength="150" required /></label>
+          <label class="field"><span class="field__label">${escapeHtmlApp(t('review.label.due'))}</span>
+            <input class="input" id="editDue" type="date" required /></label>
+          <label class="field task-panel__edit-notes"><span class="field__label">${escapeHtmlApp(t('review.label.notes'))}</span>
+            <textarea class="input" id="editNotes" rows="2"></textarea></label>
+          <div class="task-panel__edit-actions">
+            <button type="button" class="btn btn--subtle btn--sm" id="editCancel">${escapeHtmlApp(t('common.cancel'))}</button>
+            <button type="submit" class="btn btn--primary btn--sm">${escapeHtmlApp(t('task.edit.save'))}</button>
+          </div>
+        </form>
         <div class="task-panel__owner" id="ownerRow" hidden></div>
         <details class="task-panel__history" id="historyBox" hidden>
           <summary>${escapeHtmlApp(t('history.title'))} <span class="muted" id="historyCount"></span></summary>
@@ -734,7 +749,12 @@ const MinitAIComments = {
           : `<li class="msg-list__empty">${escapeHtmlApp(t('comments.empty'))}</li>`;
         list.scrollTop = list.scrollHeight;
         this.renderHistory(data.history || []);
-        if (data.task) await this.renderOwner(data.task, !!data.canManage);
+        if (data.task) {
+          this.task = data.task;
+          this.overlay.querySelector('#commentsTitle').textContent = data.task.title;
+          this.overlay.querySelector('#editBtn').hidden = !(data.canManage && MinitAI.canEdit());
+          await this.renderOwner(data.task, !!data.canManage);
+        }
         return items.length;
       } catch {
         list.innerHTML = `<li class="msg-list__empty">${escapeHtmlApp(t('login.err.server'))}</li>`;
@@ -743,6 +763,37 @@ const MinitAIComments = {
     };
     this.reload = load;
     await load();
+
+    // managers can correct a saved task (POST /api/tasks/update; Java validates)
+    const editBox = overlay.querySelector('#editBox');
+    overlay.querySelector('#editBtn').addEventListener('click', () => {
+      const cur = this.task || task;
+      editBox.hidden = !editBox.hidden;
+      if (editBox.hidden) return;
+      editBox.querySelector('#editTitle').value = cur.title || '';
+      editBox.querySelector('#editDue').value = cur.dueDate || '';
+      editBox.querySelector('#editNotes').value = cur.notes || '';
+      editBox.querySelector('#editTitle').focus();
+    });
+    overlay.querySelector('#editCancel').addEventListener('click', () => { editBox.hidden = true; });
+    editBox.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch(`${MinitAIDepts.API}/api/tasks/update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: MinitAI.username(), taskId: task.taskId,
+          title: editBox.querySelector('#editTitle').value,
+          dueDate: editBox.querySelector('#editDue').value,
+          notes: editBox.querySelector('#editNotes').value,
+        }),
+      });
+      if (!res.ok) { await MinitAI.showApiError(res, t('task.edit.err')); return; }
+      editBox.hidden = true;
+      this.changed = true;
+      showToast({ title: t('task.edit.saved'), message: '', type: 'success', timeout: 3000 });
+      await load();
+    });
 
     const form = overlay.querySelector('#commentsForm');
     if (!form) return;
@@ -973,6 +1024,9 @@ const MinitAITour = {
       { target: '#board', title: 'tour.4.title', body: MinitAI.canEdit() ? 'tour.4.body' : 'tour.4.bodyGuest' },
       { target: '[data-nav="ask"]', title: 'tour.5.title', body: 'tour.5.body' },
       { target: '[data-nav="history"]', title: 'tour.6.title', body: 'tour.6.body' },
+      { target: '[data-nav="team"]', title: 'tour.team.title', body: MinitAI.isGuest() ? 'tour.team.bodyGuest' : 'tour.team.body' },
+      { target: '[data-nav="insights"]', title: 'tour.ins.title', body: 'tour.ins.body' },
+      { target: '#wsSwitchBtn', title: 'tour.ws.title', body: 'tour.ws.body' },
       { target: '#tourBtn', title: 'tour.7.title', body: 'tour.7.body' },
     ];
     return s.filter(step => !step.target || document.querySelector(step.target));

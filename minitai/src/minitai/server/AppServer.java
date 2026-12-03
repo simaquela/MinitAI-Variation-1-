@@ -189,6 +189,10 @@ public class AppServer {
             handleAssign(exchange);
         } else if ("/api/tasks/move".equals(path) && "POST".equals(method)) {
             handleMoveTask(exchange);
+        } else if ("/api/tasks/update".equals(path) && "POST".equals(method)) {
+            handleUpdateTask(exchange);
+        } else if ("/api/meetings/exists".equals(path) && "GET".equals(method)) {
+            handleTitleExists(exchange);
         } else if ("/api/share".equals(path) && "GET".equals(method)) {
             handleShare(exchange);
         } else if ("/api/share/channel".equals(path) && "POST".equals(method)) {
@@ -1173,6 +1177,31 @@ public class AppServer {
         } catch (Exception e) {
             sendException(exchange, e);
         }
+    }
+
+    /** Body: {username, taskId, title?, dueDate?, notes?}. Corrects a saved task (managers). */
+    private void handleUpdateTask(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            Task t = workspace.updateTask(user, ws, body.getString("taskId"), body.getString("title"),
+                    body.getString("dueDate"), body.getString("notes"));
+            sendJson(exchange, 200, taskToJson(t, ws));
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** GET ?username=&ws=&title= : is this meeting title already used? (checked again on commit) */
+    private void handleTitleExists(HttpExchange exchange) throws IOException {
+        User user = viewUser(exchange);
+        Workspace ws = viewWorkspace(exchange, user);
+        if (ws == null) return;
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
+        res.put("exists", Json.ofBool(workspace.meetingTitleTaken(ws, queryParam(exchange, "title"))));
+        sendJson(exchange, 200, res);
     }
 
     // ---------------- share a follow-up ----------------

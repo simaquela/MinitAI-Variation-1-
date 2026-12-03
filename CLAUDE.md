@@ -86,6 +86,13 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   the user's own data via `AIHelper.ask()`.
 - A department holds at most **5 PENDING** tasks (`DepartmentCapacityExceededException`);
   completed tasks do not count. Meeting titles are unique (`DuplicateMeetingException`).
+- Tasks have an owner (`tasks.txt` column 12 `assignee`, a username). Team managers assign
+  anyone; members may take a free task or give back their own; leavers' open tasks are
+  unassigned. Every task change is a `TaskEvent` in `task_history.txt` (per workspace).
+  Insights (`ProductivityAnalyzer` → `InsightsReport`), capacity advice (`CapacityAdvisor`,
+  AI via `AIHelper.ask()` with an offline fallback) and share text (`FollowUpMessageBuilder`)
+  are computed in Java; the GUI only shows them.
+- Usability audit and its open items: `docs/UX_AUDIT.md`.
 - Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
 
 ## Conventions

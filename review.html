@@ -37,7 +37,8 @@
         <div class="review-meta">
           <div class="field" style="margin-bottom: 10px;">
             <label class="field__label" for="meetingTitleInput" data-i18n="review.label.meetingTitle">Meeting Title</label>
-            <input class="input" id="meetingTitleInput" />
+            <input class="input" id="meetingTitleInput" aria-describedby="titleTaken" />
+            <p class="field-warn" id="titleTaken" hidden data-i18n="review.titleTaken">A meeting with this title is already saved here. Add a date or a number so it can be saved.</p>
           </div>
           <div class="field">
             <label class="field__label" for="participantsInput" data-i18n="review.label.participants">Participants</label>
@@ -84,7 +85,7 @@
   <div class="sticky-actionbar">
     <div class="sticky-actionbar__info">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-      <span data-i18n="review.sticky.info">Changes are staged locally — the Java backend commits only on approval.</span>
+      <span><span data-i18n="review.sticky.info">Changes are staged locally — the Java backend commits only on approval.</span> <strong id="savingTo"></strong></span>
     </div>
     <div class="sticky-actionbar__actions">
       <a href="transcribe.html" class="btn btn--subtle" data-i18n="review.back">Back to Edit</a>
@@ -98,9 +99,15 @@
   <script src="lang.js"></script>
   <script src="app.js"></script>
   <script>
-    renderShell('transcribe'); // stays within the New Meeting flow
-
     const pending = JSON.parse(localStorage.getItem('minitai.pendingTranscript') || 'null');
+    // A meeting belongs to the workspace it was recorded in: if the user switched
+    // workspace in the meantime, go back to that one before anything is sent.
+    if (pending && pending.workspace && pending.workspace.id && pending.workspace.id !== MinitAI.workspaceId()) {
+      MinitAI.setWorkspace(pending.workspace);
+      sessionStorage.setItem('minitai.wsNotice', t('review.wsBack', { name: MinitAI.workspaceName(pending.workspace) }));
+    }
+    renderShell('transcribe'); // stays within the New Meeting flow
+    document.getElementById('savingTo').textContent = t('review.savingTo', { ws: MinitAI.workspaceName() });
     const meetingDate = /^\d{4}-\d{2}-\d{2}$/.test(pending?.date || '') ? pending.date : new Date().toISOString().slice(0, 10);
     const participants = (pending && Array.isArray(pending.participants)) ? pending.participants : [];
 
@@ -291,7 +298,50 @@
       renderKeywordLegend(classified);
     }
 
+    /* ---------- draft: survives reloads, cleared after a save ----------
+     * Keyed by the pending meeting, so a new transcript starts a fresh draft. */
+    const DRAFT_KEY = 'minitai.reviewDraft';
+    const draftId = pending ? JSON.stringify([pending.title, pending.date, pending.workspace?.id, (pending.transcript || '').length, (pending.transcript || '').slice(0, 200)]) : '';
+    let draftTimer = null;
+    function saveDraft() {
+      if (!pending || !analysisReady) return; // never keep a failed or unfinished analysis
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({
+          id: draftId, at: Date.now(), tasks: reviewTasks, followUps, keywords: minutesKeywords,
+          minutesHtml: minutesEditor.innerHTML, title: meetingTitleInput.value, participants: participantsInput.value,
+          aiSource: lastAiSource,
+        }));
+      }, 300);
+    }
+    function loadDraft() {
+      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+      return d && d.id === draftId ? d : null;
+    }
+    let lastAiSource = '';
+    let analysisReady = false;
+
     async function analyzeTranscript() {
+      const draft = loadDraft();
+      if (draft) {
+        minutesKeywords = draft.keywords || [];
+        minutesEditor.innerHTML = draft.minutesHtml || '';
+        reviewTasks = draft.tasks || [];
+        followUps = draft.followUps || [];
+        meetingTitleInput.value = draft.title || meetingTitleInput.value;
+        participantsInput.value = draft.participants || participantsInput.value;
+        participantsInput.dispatchEvent(new Event('input'));
+        lastAiSource = draft.aiSource || '';
+        analysisReady = true;
+        renderFollowUps();
+        renderRows();
+        scheduleCapacityCheck();
+        checkTitle();
+        syncSubtitle();
+        showToast({ title: t('review.draft.title'), message: escapeHtmlText(t('review.draft.msg')), type: 'success', timeout: 6000,
+          action: { label: escapeHtmlText(t('review.draft.redo')), onClick: () => { localStorage.removeItem(DRAFT_KEY); location.reload(); } } });
+        return;
+      }
       const transcript = pending?.transcript || '';
       if (!pending) { // opened directly: blank or short transcripts are rejected by the Java backend
         minutesEditor.innerHTML = `<p>${t('review.noTranscript')}</p>`;
@@ -333,6 +383,8 @@
         followUps = (data.followUps || []).map(f => ({ ...f, checked: true }));
         renderFollowUps();
         scheduleCapacityCheck();
+        lastAiSource = data.aiSource || '';
+        analysisReady = true;
         if (data.aiSource) {
           panelTitle.insertAdjacentHTML('beforeend',
             `<span class="capacity-pill" style="margin-left:8px;">${data.aiSource === 'ILMU_LIVE' ? t('review.live') : t('review.offline')}</span>`);
@@ -346,6 +398,7 @@
         showToast({ title: t('review.toast.analyzeFail.title'), message: err.message || t('review.toast.analyzeFail.msg') });
       }
       renderRows();
+      saveDraft();
     }
 
     function renderRows() {
@@ -391,6 +444,7 @@
           </div>` : ''}
         </div>`).join('') || `<div class="empty-state">${t('review.emptyRows')}</div>`;
       document.getElementById('taskCountPill').textContent = t('review.taskCount', { n: reviewTasks.length });
+      saveDraft();
     }
 
     function removeTask(i) {
@@ -526,6 +580,11 @@
     }
 
     renderRows();
+    if (!MinitAI.canManage()) {
+      document.getElementById('pageRoot').insertAdjacentHTML('afterbegin',
+        `<div class="notice notice--warn" role="status">${ICONS.info}<span>${escapeHtmlApp(t('trans.notManager', { ws: MinitAI.workspaceName() }))}</span></div>`);
+      commitBtn.disabled = true;
+    }
     analyzeTranscript();
 
     /* Reflect the pending meeting title in the page subtitle (the live,
@@ -537,7 +596,28 @@
         t('review.subtitlePending', { title, date: pending?.date || '' });
     }
     syncSubtitle();
-    meetingTitleInput.addEventListener('input', syncSubtitle);
+    meetingTitleInput.addEventListener('input', () => { syncSubtitle(); saveDraft(); scheduleTitleCheck(); });
+    participantsInput.addEventListener('input', saveDraft);
+    minutesEditor.addEventListener('input', saveDraft);
+    rowsEl.addEventListener('change', saveDraft);
+
+    /* ---------- duplicate title, checked before the AI work is lost ---------- */
+    let titleTimer = null;
+    function scheduleTitleCheck() {
+      clearTimeout(titleTimer);
+      titleTimer = setTimeout(checkTitle, 300);
+    }
+    async function checkTitle() {
+      const title = meetingTitleInput.value.trim();
+      const hint = document.getElementById('titleTaken');
+      if (!title) { hint.hidden = true; return; }
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/meetings/exists?username=${encodeURIComponent(MinitAI.username())}&title=${encodeURIComponent(title)}`);
+        const data = await res.json();
+        hint.hidden = !data.exists;
+      } catch { hint.hidden = true; }
+    }
+    checkTitle();
     window.addEventListener('minitai:langchange', () => {
       renderRows();
       renderFollowUps();
@@ -592,6 +672,8 @@
               meetingId: data.meetingId, tasks: data.committedTasks || 0, closed: payload.completeTaskIds.length,
               title: payload.title,
             }));
+            localStorage.removeItem(DRAFT_KEY);
+            localStorage.removeItem('minitai.pendingTranscript');
             window.location.href = 'dashboard.html';
             return;
           }

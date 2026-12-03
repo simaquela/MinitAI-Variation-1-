@@ -4,7 +4,7 @@ package minitai.model;
  * One line of task_history.txt: who changed which task, when, and how.
  * Gives managers an audit trail (accountability) of every task change:
  * CREATED, ASSIGNED, COMPLETED, REOPENED, CLOSED (by a follow-up),
- * MOVED (to another department) and DELETED.
+ * MOVED (to another department), EDITED (title / due date / notes) and DELETED.
  */
 public class TaskEvent {
 
@@ -15,6 +15,7 @@ public class TaskEvent {
     public static final String CLOSED = "CLOSED";
     public static final String MOVED = "MOVED";
     public static final String DELETED = "DELETED";
+    public static final String EDITED = "EDITED";
 
     private String timestamp;         // yyyy-MM-dd HH:mm
     private final String taskId;

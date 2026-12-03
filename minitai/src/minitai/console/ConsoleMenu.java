@@ -162,8 +162,11 @@ public class ConsoleMenu {
             System.out.println("16. My tasks" + (current.canEdit(user) ? " / assign a task to someone" : ""));
             System.out.println("17. Productivity insights (completion, on-time, overdue)");
             System.out.println("18. Share a meeting follow-up (WhatsApp / e-mail text)");
+            if (current.canManage(user)) {
+                System.out.println("19. Edit a saved task (title, due date, notes)");
+            }
             System.out.println(" 0. Logout");
-            Integer choice = readInt("Choose an option: ", 0, 18);
+            Integer choice = readInt("Choose an option: ", 0, 19);
             if (choice == null) return;
             try {
                 switch (choice) {
@@ -185,6 +188,7 @@ public class ConsoleMenu {
                     case 16: myTasks(user); break;
                     case 17: showInsights(); break;
                     case 18: shareFollowUp(user); break;
+                    case 19: editSavedTask(user); break;
                     default:
                         System.out.println("Logged out.");
                         return;
@@ -627,6 +631,23 @@ public class ConsoleMenu {
         Task t = workspace.assignTask(user, current, id, who);
         System.out.println(t.getTaskId() + (t.getAssignee().isEmpty() ? " is now unassigned."
                 : " is now assigned to " + workspace.displayNameIn(current, t.getAssignee()) + "."));
+    }
+
+    /** Corrects a saved task; Enter keeps a value (managers only, checked in Java). */
+    private void editSavedTask(User user) throws Exception {
+        WorkspaceService.requireManager(user, current, "edit tasks");
+        String id = readLine("Task ID (e.g. T-3): ");
+        if (id == null) return;
+        Task t = fileManager.findTask(id);
+        if (t == null) throw new minitai.exception.TaskNotFoundException(id);
+        String title = readLine("Title [" + t.getTitle() + "]: ");
+        if (title == null) return;
+        String due = readLine("Due date yyyy-MM-dd [" + t.getDueDate() + "]: ");
+        if (due == null) return;
+        String notes = readLine("Notes [" + (t.getNotes().isEmpty() ? "none" : t.getNotes()) + "] (Enter = keep): ");
+        if (notes == null) return;
+        Task saved = workspace.updateTask(user, current, id, title, due, notes.trim().isEmpty() ? null : notes);
+        System.out.println(saved.getTaskId() + " saved: " + saved.getTitle() + ", due " + saved.getDueDate() + ".");
     }
 
     /** Productivity table counted with 2D int arrays (ProductivityAnalyzer). */

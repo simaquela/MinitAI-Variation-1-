@@ -160,6 +160,8 @@
             ${MinitAI.canManage()
               ? `<a class="btn btn--primary" href="transcribe.html">${ICONS.mic}<span>${esc(t('onboard.cta'))}</span></a>`
               : `<p class="muted">${esc(t(MinitAI.ws && MinitAI.ws.kind === 'TEAM' ? 'onboard.member' : 'onboard.lead'))}</p>`}
+            ${MinitAI.ws && MinitAI.ws.kind === 'PERSONAL' && !MinitAI.isGuest()
+              ? `<p class="onboard__team">${ICONS.users}<span>${esc(t('onboard.team'))}</span> <a href="team.html#join">${esc(t('onboard.teamLink'))}</a></p>` : ''}
           </div>`;
         return;
       }

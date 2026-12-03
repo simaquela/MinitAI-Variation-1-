@@ -284,7 +284,25 @@ public class WorkspaceService {
         team.removeMember(target.getUsername());
         teams.save();
         String name = fullNameOf(target.getUsername());
-        postSystemNote(ws, self ? name + " left the team." : name + " was removed from the team.");
+        int freed = releaseTasksOf(user, ws, target.getUsername(), name);
+        postSystemNote(ws, (self ? name + " left the team." : name + " was removed from the team.")
+                + (freed > 0 ? " " + freed + " open task(s) now need a new owner." : ""));
+    }
+
+    /** Unassigns the open tasks of someone who left; returns how many. */
+    private int releaseTasksOf(User actor, Workspace ws, String username, String name) {
+        FileManager data = ws.getData();
+        int n = 0;
+        for (int i = 0; i < data.getTaskCount(); i++) {
+            Task t = data.getTasks()[i];
+            if (!t.isCompleted() && t.isAssignedTo(username)) {
+                t.setAssignee("");
+                record(ws, t.getTaskId(), actor, TaskEvent.ASSIGNED, "unassigned (" + name + " left the team)");
+                n++;
+            }
+        }
+        if (n > 0) data.saveTasks();
+        return n;
     }
 
     /** Gives the team a new invite code; the old one stops working (managers only). */
@@ -402,8 +420,12 @@ public class WorkspaceService {
         if (password.trim().length() < 6) {
             throw new InvalidRegistrationException("Password must be at least 6 characters.");
         }
-        if (username.contains("|") || username.contains(" ") || (fullName != null && fullName.contains("|"))) {
-            throw new InvalidRegistrationException("Username cannot contain spaces or '|'; full name cannot contain '|'.");
+        // letters, digits, '.', '_' and '-' only: the same characters an @mention can use
+        if (!username.trim().matches("[A-Za-z0-9._-]{3,30}")) {
+            throw new InvalidRegistrationException("Username must be 3-30 letters, digits, '.', '_' or '-' (no spaces).");
+        }
+        if (fullName != null && (fullName.contains("|") || fullName.contains("<") || fullName.contains(">"))) {
+            throw new InvalidRegistrationException("Full name cannot contain '|', '<' or '>'.");
         }
         if (role == null || !(MeetingHost.ROLE.equals(role.trim()) || DepartmentLead.ROLE.equals(role.trim()))) {
             throw new InvalidRegistrationException("Role must be '" + MeetingHost.ROLE + "' or '" + DepartmentLead.ROLE + "'.");
@@ -876,6 +898,48 @@ public class WorkspaceService {
         ws.getData().saveTasks();
         record(ws, task.getTaskId(), user, TaskEvent.ASSIGNED, target.isEmpty() ? "unassigned" : "to " + displayNameIn(ws, target));
         return task;
+    }
+
+    /**
+     * Corrects a saved task: title, due date and how-to notes (managers only).
+     * Blank arguments keep the current value; the change is written to the
+     * task history.
+     */
+    public synchronized Task updateTask(User user, Workspace ws, String taskId, String title, String dueDate,
+                                        String notes)
+            throws UnauthorizedActionException, TaskNotFoundException, InvalidMeetingException {
+        requireManager(user, ws, "edit tasks");
+        FileManager data = ws.getData();
+        Task task = data.findTask(taskId);
+        if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        StringBuilder changed = new StringBuilder();
+        if (title != null && !title.trim().isEmpty() && !title.trim().equals(task.getTitle())) {
+            if (title.contains("|")) throw new InvalidMeetingException("A task title cannot contain '|'.");
+            if (title.trim().length() > 150) throw new InvalidMeetingException("A task title can be at most 150 characters.");
+            task.setTitle(title.trim());
+            changed.append("title");
+        }
+        if (dueDate != null && !dueDate.trim().isEmpty() && !dueDate.trim().equals(task.getDueDate())) {
+            if (Task.parseDate(dueDate) == null) throw new InvalidMeetingException("The due date must be a real date (yyyy-MM-dd).");
+            String old = task.getDueDate();
+            task.setDueDate(dueDate.trim());
+            if (changed.length() > 0) changed.append(", ");
+            changed.append("due date ").append(old).append(" -> ").append(dueDate.trim());
+        }
+        if (notes != null && !notes.equals(task.getNotes())) {
+            task.setNotes(notes);
+            if (changed.length() > 0) changed.append(", ");
+            changed.append("notes");
+        }
+        if (changed.length() == 0) return task;
+        data.saveTasks();
+        record(ws, task.getTaskId(), user, TaskEvent.EDITED, changed.toString());
+        return task;
+    }
+
+    /** True when a meeting with this title (case-insensitive) is already saved in the workspace. */
+    public synchronized boolean meetingTitleTaken(Workspace ws, String title) {
+        return title != null && !title.trim().isEmpty() && ws.getData().meetingTitleExists(title.trim());
     }
 
     /**

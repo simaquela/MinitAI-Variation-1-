@@ -175,6 +175,15 @@
   <script src="app.js"></script>
   <script>
     renderShell('transcribe');
+    if (!MinitAI.canManage()) {
+      document.getElementById('pageRoot').insertAdjacentHTML('afterbegin',
+        `<div class="notice notice--warn" role="status">${ICONS.info}<span>${escapeHtmlApp(t('trans.notManager', { ws: MinitAI.workspaceName() }))}</span></div>`);
+      const btn = document.getElementById('analyzeBtn');
+      if (btn) btn.disabled = true;
+    } else {
+      document.getElementById('pageRoot').insertAdjacentHTML('afterbegin',
+        `<p class="saving-to">${ICONS.workspace}<span>${escapeHtmlApp(t('trans.savingTo', { ws: MinitAI.workspaceName() }))}</span></p>`);
+    }
 
     // New meetings default to today's date (local time), not a fixed demo date.
     (() => {
@@ -1167,6 +1176,7 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
         date: document.getElementById('meetingDate').value,
         transcript: transcriptEl.value,
         participants,
+        workspace: MinitAI.ws,
       }));
       window.location.href = 'review.html';
     });

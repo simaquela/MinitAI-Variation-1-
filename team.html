@@ -342,7 +342,7 @@
       const joined = sessionStorage.getItem('minitai.teamJoined');
       if (joined !== null) {
         sessionStorage.removeItem('minitai.teamJoined');
-        showToast({ title: t('team.toast.joined', { name: joined }), message: esc(t('team.toast.joinedMsg')), type: 'success', timeout: 6000 });
+        showToast({ title: esc(t('team.toast.joined', { name: joined })), message: esc(t('team.toast.joinedMsg')), type: 'success', timeout: 6000 });
       }
     }
 
