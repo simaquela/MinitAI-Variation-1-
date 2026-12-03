@@ -94,7 +94,10 @@ const SP_I18N = {
     'st.silence': 'Mic is live but no sound detected yet — check the input device and keep speaking. If you wear headphones, remote voices need "All participants" tab audio.',
     'st.newSession': 'New session — press Record Mic to start transcribing.',
     'st.asrFallback': 'Live transcription unavailable (AIServiceException: no ILMU key or no internet). Type or paste the transcript — analysis still works.',
-    'st.webSpeechStart': '● Recording — Web Speech fallback (local mic only, ms-MY / en-MY)',
+    'st.webSpeechStart': '● Recording — browser speech (optional, not ILMU AI; local mic only) · lines are logged to ai_log.txt',
+    'st.webSpeech': '● Recording — browser speech (optional) · {n} words transcribed',
+    'act.browserSpeech': 'Use browser speech recognition (optional — Chrome Web Speech, not ILMU AI)',
+    'act.browserSpeechStop': 'Stop browser speech recognition',
     'st.noVoice': 'Voice capture unavailable in this browser build.',
     'st.micUnavailable': 'Mic unavailable ({err}) — trying browser speech…',
     'cc.capturing': 'Capturing captions from {platform}…',
@@ -171,7 +174,10 @@ const SP_I18N = {
     'st.silence': 'Mic aktif tetapi tiada bunyi dikesan lagi — semak peranti input dan teruskan bercakap. Jika anda memakai fon kepala, suara jauh memerlukan audio tab "Semua peserta".',
     'st.newSession': 'Sesi baharu — tekan Rakam Mic untuk mula mentranskripsi.',
     'st.asrFallback': 'Transkripsi langsung tidak tersedia (AIServiceException: tiada kunci ILMU atau internet). Taip atau tampal transkrip — analisis masih berfungsi.',
-    'st.webSpeechStart': '● Merakam — sandaran Web Speech (mic setempat sahaja, ms-MY / en-MY)',
+    'st.webSpeechStart': '● Merakam — suara pelayar (pilihan, bukan ILMU AI; mic setempat sahaja) · baris direkod dalam ai_log.txt',
+    'st.webSpeech': '● Merakam — suara pelayar (pilihan) · {n} perkataan ditranskrip',
+    'act.browserSpeech': 'Guna pengecaman suara pelayar (pilihan — Chrome Web Speech, bukan ILMU AI)',
+    'act.browserSpeechStop': 'Hentikan pengecaman suara pelayar',
     'st.noVoice': 'Rakaman suara tidak tersedia dalam binaan pelayar ini.',
     'st.micUnavailable': 'Mic tidak tersedia ({err}) — mencuba pertuturan pelayar…',
     'cc.capturing': 'Merakam sarikata daripada {platform}…',
@@ -251,6 +257,7 @@ const els = {
   captionsStatusDot: document.getElementById('captionsStatusDot'),
   captionsStatusText: document.getElementById('captionsStatusText'),
   micBtn: document.getElementById('micBtn'),
+  browserSpeechBtn: document.getElementById('browserSpeechBtn'),
   micLabel: document.getElementById('micLabel'),
   allVoicesToggle: document.getElementById('allVoicesToggle'),
   pasteBtn: document.getElementById('pasteBtn'),
@@ -1158,16 +1165,82 @@ function stopMicCapture() {
 }
 
 /**
- * Fallback when live transcription is unavailable. All speech-to-text runs in
- * the Java backend (AIHelper → ILMU ASR); when that is not possible (no key in
- * config.txt, no internet, no microphone) capture stops and the user is asked
- * to type or paste the transcript instead. The rest of the panel keeps working.
+ * Fallback when live transcription is unavailable (AIServiceException from the
+ * Java backend: no key in config.txt, no internet, or no microphone): capture
+ * stops and a clear message asks the user to type or paste the transcript.
+ * The OPTIONAL browser speech button is then offered — the user decides.
  */
 function startWebSpeechCapture() {
   recording = false;
   els.micBtn.classList.remove('is-recording');
   els.micLabel.textContent = tt('cap.record');
   showMicStatus(tt('st.asrFallback'), 'warn');
+  els.browserSpeechBtn.textContent = tt('act.browserSpeech');
+  els.browserSpeechBtn.classList.remove('sp-btn--hidden');
+}
+
+/* Optional browser speech recognition, started only by the user's click.
+ * It is Chrome's Web Speech engine (not ILMU AI); every recognized line is
+ * sent to the Java backend so it is still recorded in ai_log.txt. */
+els.browserSpeechBtn.addEventListener('click', () => {
+  if (window.__minitaiRecognition) {
+    stopMicCapture();
+    window.__minitaiRecognition = null;
+    els.browserSpeechBtn.textContent = tt('act.browserSpeech');
+  } else {
+    startBrowserSpeech();
+  }
+});
+
+function logBrowserSpeech(text) {
+  fetch(`${API_BASE}/api/asr/browser-log`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: panelUser ? panelUser.username : null, text, language: els.asrLang ? els.asrLang.value : 'ms' }),
+  }).catch(() => { /* server down: nothing else to do */ });
+}
+
+function startBrowserSpeech() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    showMicStatus(tt('st.noVoice'), 'off');
+    return;
+  }
+  const recognition = new SR();
+  const srLang = els.asrLang ? els.asrLang.value : 'ms';
+  // Manglish has no Web Speech locale — ms-MY handles the Malay half.
+  recognition.lang = srLang === 'en' ? 'en-MY' : 'ms-MY';
+  recognition.continuous = true;
+  recognition.interimResults = false;
+  recognition.onresult = (event) => {
+    let chunk = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) chunk += event.results[i][0].transcript + ' ';
+    }
+    if (chunk.trim()) {
+      transcribedWords += chunk.trim().split(/\s+/).length;
+      appendTranscript(chunk.trim());
+      logBrowserSpeech(chunk.trim());
+      showMicStatus(tt('st.webSpeech', { n: transcribedWords }), 'warn');
+    }
+  };
+  recognition.onend = () => {
+    if (recording) { try { recognition.start(); } catch { /* restart race */ } }
+    else {
+      els.micBtn.classList.remove('is-recording');
+      els.micLabel.textContent = tt('cap.record');
+      window.__minitaiRecognition = null;
+      els.browserSpeechBtn.textContent = tt('act.browserSpeech');
+    }
+  };
+  recognition.onerror = () => recognition.onend();
+  recognition.start();
+  window.__minitaiRecognition = recognition;
+  recording = true;
+  els.micBtn.classList.add('is-recording');
+  els.micLabel.textContent = tt('cap.stop');
+  els.browserSpeechBtn.textContent = tt('act.browserSpeechStop');
+  showMicStatus(tt('st.webSpeechStart'), 'warn');
 }
 
 /* ---------- Optional: passive caption sync (never enables captions) ---------- */

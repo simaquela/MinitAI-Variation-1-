@@ -140,7 +140,7 @@ public class AIHelper {
 
         String url = trimTrailingSlash(asrBaseUrl) + "/v1/audio/transcriptions";
         String responseJson = post(url, "multipart/form-data; boundary=" + boundary, form.toByteArray());
-        String text = extractStringField(responseJson, "text", 0);
+        String text = extractTranscript(responseJson);
         if (text == null) {
             throw new AIServiceException("ILMU ASR reply contained no transcription text.");
         }
@@ -148,6 +148,70 @@ public class AIHelper {
         logReply("transcribe() model=" + asrModel + " language=" + language,
                 audio.length + " bytes of audio", text);
         return text;
+    }
+
+    /**
+     * Reads the transcript from an ASR reply. Most replies are {"text": "..."};
+     * some gateways instead return {"segments": [{"text": "..."}, ...]}. A
+     * top-level "text" (outside the segments array) wins; otherwise every
+     * segment's text is joined with spaces. Uses only String methods.
+     *
+     * @return the transcript, or null when the reply has no text at all
+     */
+    public static String extractTranscript(String json) {
+        if (json == null) return null;
+        int segIndex = json.indexOf("\"segments\"");
+        if (segIndex < 0) {
+            return extractStringField(json, "text", 0);
+        }
+        int arrayStart = json.indexOf('[', segIndex);
+        int arrayEnd = arrayStart < 0 ? -1 : findArrayEnd(json, arrayStart);
+
+        // 1. a top-level "text" before or after the segments array
+        String before = extractStringField(json.substring(0, segIndex), "text", 0);
+        if (before != null) return before;
+        if (arrayEnd > 0) {
+            String after = extractStringField(json, "text", arrayEnd);
+            if (after != null) return after;
+        }
+        if (arrayStart < 0 || arrayEnd < 0) return null;
+
+        // 2. join the "text" of every segment inside [arrayStart, arrayEnd]
+        String segments = json.substring(arrayStart, arrayEnd + 1);
+        StringBuilder joined = new StringBuilder();
+        int from = 0;
+        while (true) {
+            int key = segments.indexOf("\"text\"", from);
+            if (key < 0) break;
+            String part = extractStringField(segments, "text", key);
+            if (part != null && !part.trim().isEmpty()) {
+                if (joined.length() > 0) joined.append(' ');
+                joined.append(part.trim());
+            }
+            from = key + 6;
+        }
+        return joined.length() == 0 ? null : joined.toString();
+    }
+
+    /** Index of the ']' that closes the array starting at '[' (skips brackets inside strings). */
+    private static int findArrayEnd(String json, int start) {
+        int depth = 0;
+        boolean inString = false;
+        for (int i = start; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (inString) {
+                if (c == '\\') i++;
+                else if (c == '"') inString = false;
+            } else if (c == '"') {
+                inString = true;
+            } else if (c == '[') {
+                depth++;
+            } else if (c == ']') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
     }
 
     // =====================================================================
@@ -340,6 +404,15 @@ public class AIHelper {
     /** Appends one AI reply that is shown to a user to ai_log.txt. */
     private static synchronized void logReply(String source, String request, String reply) {
         writeLog("AI REPLY | " + source, "REQUEST: " + request + "\nREPLY:\n" + reply);
+    }
+
+    /**
+     * Logs AI output that was produced outside ILMU AI but shown to the user
+     * (the optional browser speech-recognition fallback), so ai_log.txt still
+     * holds every AI reply a user saw.
+     */
+    public static synchronized void logExternalReply(String source, String reply) {
+        writeLog("AI REPLY | " + source, "REPLY:\n" + reply);
     }
 
     /** Records that a fallback message was shown instead of an AI reply. */

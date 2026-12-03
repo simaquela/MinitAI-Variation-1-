@@ -147,9 +147,11 @@
     }
 
     function renderSwitchLink() {
-      els.switchLink.innerHTML = registerMode
+      const guestLink = `<br><a href="#" id="guestLogin" title="${t('login.guest.hint')}">${t('login.guest')}</a> <span style="color: var(--ink-muted);">(${t('login.guest.hint')})</span>`;
+      els.switchLink.innerHTML = (registerMode
         ? `${t('login.has.account')} <a href="#" id="toggleRegister">${t('login.signin')}</a> &nbsp;·&nbsp; ${t('login.exploring')} <a href="#" id="demoLogin">${t('login.demo')}</a>`
-        : `${t('login.new.here')} <a href="#" id="toggleRegister">${t('login.create.account')}</a> &nbsp;·&nbsp; ${t('login.exploring')} <a href="#" id="demoLogin">${t('login.demo')}</a>`;
+        : `${t('login.new.here')} <a href="#" id="toggleRegister">${t('login.create.account')}</a> &nbsp;·&nbsp; ${t('login.exploring')} <a href="#" id="demoLogin">${t('login.demo')}</a>`)
+        + guestLink;
       bindSwitchLinks();
     }
 
@@ -166,6 +168,20 @@
         if (registerMode) setRegisterMode(false);
         clearError();
         signIn('admin', 'admin123');
+      });
+      // Login as guest: the Java backend returns the read-only Guest account,
+      // whose pages show the built-in sample workspace (demo/*.txt).
+      const guest = document.getElementById('guestLogin');
+      if (guest) guest.addEventListener('click', async (e) => {
+        e.preventDefault();
+        clearError();
+        try {
+          const { ok, data } = await postJson('/api/login/guest', {});
+          if (ok) { doLogin(data); return; }
+          showError(`${data.exception || 'Error'}: ${data.message || ''}`);
+        } catch {
+          showError(t('login.err.server'));
+        }
       });
     }
 

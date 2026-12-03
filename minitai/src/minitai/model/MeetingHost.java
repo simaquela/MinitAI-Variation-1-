@@ -23,6 +23,11 @@ public class MeetingHost extends User {
     }
 
     @Override
+    public boolean canEditTasks() {
+        return true;
+    }
+
+    @Override
     public String getWelcomeMessage() {
         return "Welcome, " + fullName + ". As Meeting Host you can create meetings with ILMU AI, "
                 + "commit tasks, delete tasks and export reports.";

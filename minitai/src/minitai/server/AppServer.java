@@ -48,7 +48,10 @@ public class AppServer {
     private final AIHelper aiHelper = new AIHelper(config);
     private final IlmuAiService aiService = new IlmuAiService(aiHelper);
     private final IlmuAsrService asrService = new IlmuAsrService(aiHelper);
-    private final WorkspaceService workspace = new WorkspaceService(fileManager, aiService, new ReportGenerator());
+    // read-only sample workspace shown to "Login as guest" (demo/*.txt)
+    private final FileManager demoFileManager = new FileManager("demo", true);
+    private final WorkspaceService workspace =
+            new WorkspaceService(fileManager, demoFileManager, aiService, new ReportGenerator());
 
     /** Starts the web server, then the console menu on the same data. */
     public static void main(String[] args) {
@@ -106,6 +109,10 @@ public class AppServer {
     private void handleApi(HttpExchange exchange, String method, String path) throws IOException {
         if ("/api/login".equals(path) && "POST".equals(method)) {
             handleLogin(exchange);
+        } else if ("/api/login/guest".equals(path) && "POST".equals(method)) {
+            sendJson(exchange, 200, userToJson(workspace.loginAsGuest()));
+        } else if ("/api/asr/browser-log".equals(path) && "POST".equals(method)) {
+            handleBrowserSpeechLog(exchange);
         } else if ("/api/register".equals(path) && "POST".equals(method)) {
             handleRegister(exchange);
         } else if ("/api/status".equals(path) && "GET".equals(method)) {
@@ -197,12 +204,13 @@ public class AppServer {
     // ---------------- GET /api/dashboard ----------------
 
     private void handleDashboard(HttpExchange exchange) throws IOException {
-        fileManager.rebuildDepartmentTasks();
+        FileManager data = viewData(exchange); // guest = sample data
+        data.rebuildDepartmentTasks();
         Json res = Json.newObject();
 
         Json departments = Json.newArray();
-        for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
-            Department dept = fileManager.getDepartments()[d];
+        for (int d = 0; d < data.getDepartmentCount(); d++) {
+            Department dept = data.getDepartments()[d];
             Json deptObj = Json.newObject();
             deptObj.put("name", dept.getName());
             deptObj.put("routingKey", dept.getRoutingKey());
@@ -219,11 +227,12 @@ public class AppServer {
         res.put("departments", departments);
 
         Json meetings = Json.newArray();
-        for (int i = 0; i < fileManager.getMeetingCount(); i++) {
-            meetings.add(meetingToJson(fileManager.getMeetings()[i]));
+        for (int i = 0; i < data.getMeetingCount(); i++) {
+            meetings.add(meetingToJson(data.getMeetings()[i]));
         }
         res.put("meetings", meetings);
-        res.put("stats", dashboardStats());
+        res.put("stats", dashboardStats(data));
+        res.put("sampleData", Json.ofBool(data.isReadOnly()));
         res.put("aiSource", aiService.isLiveConfigured() ? IlmuAiService.SOURCE_LIVE : IlmuAiService.SOURCE_OFFLINE);
         sendJson(exchange, 200, res);
     }
@@ -233,12 +242,12 @@ public class AppServer {
      * meetings, active/completed tasks, high-priority alerts (pending URGENT
      * tasks or pending tasks due within 2 days) and full departments.
      */
-    private Json dashboardStats() {
+    private Json dashboardStats(FileManager data) {
         int active = 0;
         int completed = 0;
         int alerts = 0;
-        for (int i = 0; i < fileManager.getTaskCount(); i++) {
-            Task t = fileManager.getTasks()[i];
+        for (int i = 0; i < data.getTaskCount(); i++) {
+            Task t = data.getTasks()[i];
             if ("COMPLETED".equals(t.getStatus())) {
                 completed++;
             } else {
@@ -247,11 +256,11 @@ public class AppServer {
             }
         }
         int full = 0;
-        for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
-            if (fileManager.getDepartments()[d].isFull()) full++;
+        for (int d = 0; d < data.getDepartmentCount(); d++) {
+            if (data.getDepartments()[d].isFull()) full++;
         }
         Json stats = Json.newObject();
-        stats.put("meetings", fileManager.getMeetingCount());
+        stats.put("meetings", data.getMeetingCount());
         stats.put("activeTasks", active);
         stats.put("completedTasks", completed);
         stats.put("alerts", alerts);
@@ -300,18 +309,19 @@ public class AppServer {
      * lists and task notes) are visible after a restart.
      */
     private void handleListMeetings(HttpExchange exchange) throws IOException {
+        FileManager data = viewData(exchange);
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
         Json meetings = Json.newArray();
         // Optional ?q= keyword: linear search over meetings, newest first.
-        Meeting[] found = fileManager.searchMeetings(queryParam(exchange, "q"));
+        Meeting[] found = data.searchMeetings(queryParam(exchange, "q"));
         for (int i = 0; i < found.length; i++) {
             Meeting m = found[i];
             Json mo = meetingToJson(m);
             Json taskArr = Json.newArray();
-            for (int j = 0; j < fileManager.getTaskCount(); j++) {
-                if (fileManager.getTasks()[j].getMeetingId().equals(m.getMeetingId())) {
-                    taskArr.add(taskToJson(fileManager.getTasks()[j]));
+            for (int j = 0; j < data.getTaskCount(); j++) {
+                if (data.getTasks()[j].getMeetingId().equals(m.getMeetingId())) {
+                    taskArr.add(taskToJson(data.getTasks()[j]));
                 }
             }
             mo.put("tasks", taskArr);
@@ -325,12 +335,13 @@ public class AppServer {
 
     /** Live department list: routing keys + user display names. */
     private void handleListDepartments(HttpExchange exchange) throws IOException {
-        fileManager.rebuildDepartmentTasks();
+        FileManager data = viewData(exchange);
+        data.rebuildDepartmentTasks();
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
         Json arr = Json.newArray();
-        for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
-            Department dept = fileManager.getDepartments()[d];
+        for (int d = 0; d < data.getDepartmentCount(); d++) {
+            Department dept = data.getDepartments()[d];
             Json o = Json.newObject();
             o.put("routingKey", dept.getRoutingKey());
             o.put("name", dept.getName());
@@ -663,6 +674,43 @@ public class AppServer {
         res.put("ok", Json.ofBool(true));
         res.put("filePath", report.getFilePath());
         res.put("content", report.getContent());
+        sendJson(exchange, 200, res);
+    }
+
+    /**
+     * Which data a GET request may see: the read-only sample workspace for
+     * ?username=guest, otherwise the real workspace.
+     */
+    private FileManager viewData(HttpExchange exchange) {
+        String username = queryParam(exchange, "username");
+        if (username == null || username.trim().isEmpty()) return fileManager;
+        try {
+            return workspace.dataFor(workspace.requireUser(username));
+        } catch (UnauthorizedActionException e) {
+            return fileManager; // unknown user: same public view as before
+        }
+    }
+
+    /**
+     * POST /api/asr/browser-log  body {username, text, language}.
+     * The optional browser speech fallback runs in Chrome (not ILMU AI); its
+     * recognized text is sent here so the Java backend still records every
+     * AI reply shown to the user in ai_log.txt.
+     */
+    private void handleBrowserSpeechLog(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        String text = body == null ? null : body.getString("text");
+        if (text == null || text.trim().isEmpty()) {
+            trySendError(exchange, 400, "InvalidAudioException", "No recognized text to log.");
+            return;
+        }
+        String who = body.getString("username");
+        String lang = body.getString("language");
+        AIHelper.logExternalReply("Browser Web Speech (optional fallback, user opted in)"
+                + (lang == null ? "" : " language=" + lang)
+                + (who == null ? "" : " user=" + who), text.trim());
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
         sendJson(exchange, 200, res);
     }
 

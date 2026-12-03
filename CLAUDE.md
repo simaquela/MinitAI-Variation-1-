@@ -16,14 +16,19 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
 **Java backend**
 - ALL logic (classes, business rules, storage, file I/O, exceptions) is Java. The
   frontend only displays data and calls the Java REST API — no business logic,
-  fake data, or browser-side AI/speech processing in JS.
+  fake data, or browser-side AI processing in JS. Sample data for guest mode lives
+  in `minitai/demo/*.txt` and is served by Java, never hard-coded in JS.
+  The one documented exception: an explicit, opt-in "browser speech recognition"
+  button (Chrome Web Speech) that only appears when ILMU ASR is unavailable; it is
+  labelled "not ILMU AI" and every recognised line is POSTed to
+  `/api/asr/browser-log` so Java writes it to `ai_log.txt`. Keep it opt-in.
 - **No Java Collections** (`ArrayList`, `LinkedList`, `HashMap`, `List`, `Map`, `Set`,
   `Arrays`, `Optional` …) for storing objects. Use plain arrays (`Task[]`,
   `Meeting[]`, `User[]`) with a separate `int` counter each; loops for search/add/delete.
 - At least **10 Java classes**; demonstrate Java topics Week 1–10.
 - **Text menu reading input with `Scanner`** (console menu) in addition to the GUI.
 - **Inheritance & polymorphism**: abstract parent + ≥2 subclasses overriding methods
-  (`Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`).
+  (`Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`).
 - **Custom exceptions** for invalid situations, thrown and caught; invalid input must never crash the program.
 - **Text files**: all data saved to `.txt` and reloaded on restart; document every file
   format (README); **generated reports are saved to files** (`reports/`).
@@ -54,6 +59,11 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   toggle task status, export reports.
 - **Department Lead**: view board/history, toggle task status, export reports. Cannot
   create meetings or delete tasks (`UnauthorizedActionException`).
+- **Guest** (`GuestUser`, "Login as guest", console option 3): read-only view of the
+  sample workspace in `minitai/demo/` (opened by `new FileManager("demo", true)`,
+  writes are ignored). May view and export reports (`reports/sample_*.txt`); every
+  change throws `UnauthorizedActionException`. Username `guest` is reserved.
+  `WorkspaceService.dataFor(user)` picks the demo or real data.
 - A department holds at most **5 PENDING** tasks (`DepartmentCapacityExceededException`);
   completed tasks do not count. Meeting titles are unique (`DuplicateMeetingException`).
 - Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).

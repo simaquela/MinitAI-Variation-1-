@@ -43,7 +43,7 @@ Demo accounts (seeded automatically on first start):
 | Java backend, GUI frontend | All logic in `src/minitai/` (standard library only); the web GUI in `frontend/` only calls the REST API |
 | Text menu with `Scanner` | `console/ConsoleMenu.java` (runs next to the web server) |
 | **Zero Java Collections** | Plain arrays (`User[]`, `Meeting[]`, `Department[]`, `Task[]`) with `int` counters; custom JSON parser (`service/Json.java`) |
-| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask`; `User` → `MeetingHost` / `DepartmentLead` |
+| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask`; `User` → `MeetingHost` / `DepartmentLead` / `GuestUser` |
 | Custom exceptions | 13 in `exception/`, thrown in Java and shown by name in the GUI and console |
 | Text-file persistence | `users.txt`, `departments.txt`, `meetings.txt`, `tasks.txt`; reports in `reports/` |
 | AI through one class | `service/AIHelper.java` — `String ask(String prompt)` + `transcribe(...)`, `HttpURLConnection`, JSON with `indexOf`/`substring` |

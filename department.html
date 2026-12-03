@@ -137,7 +137,7 @@
 
       let dep = null;
       try {
-        const res = await fetch(`${API}/api/dashboard`);
+        const res = await fetch(`${API}/api/dashboard?username=${encodeURIComponent(MinitAI.username())}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         // resolve by routing key first, then by display name
@@ -178,8 +178,8 @@
             ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
           </ul>
           <div class="task-card__actions">
-            <button class="icon-btn icon-btn--complete" title="${esc(t('dash.toggle.title'))}" aria-label="${esc(t('dash.toggle.title'))}"
-              onclick="toggleTask('${esc(task.taskId)}')">${ICONS.check}</button>
+            ${MinitAI.canEdit() ? `<button class="icon-btn icon-btn--complete" title="${esc(t('dash.toggle.title'))}" aria-label="${esc(t('dash.toggle.title'))}"
+              onclick="toggleTask('${esc(task.taskId)}')">${ICONS.check}</button>` : ''}
             ${MinitAI.canManage() ? `<button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
               onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
           </div>

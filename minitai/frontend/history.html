@@ -82,7 +82,7 @@
     async function loadMeetings() {
       const q = document.getElementById('historySearch').value.trim();
       try {
-        const res = await fetch(`${API}/api/meetings?q=${encodeURIComponent(q)}`);
+        const res = await fetch(`${API}/api/meetings?q=${encodeURIComponent(q)}&username=${encodeURIComponent(MinitAI.username())}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         MEETINGS = (data.meetings || []).map(normalizeMeeting);

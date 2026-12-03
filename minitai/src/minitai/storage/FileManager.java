@@ -45,9 +45,35 @@ public class FileManager {
     private int meetingSeq = 0;
     private int taskSeq = 0;
 
+    // folder that holds the .txt files ("" = working directory) and the read-only flag
+    private final String dataDir;
+    private final boolean readOnly;
+
+    /** Main workspace: the .txt files in the working directory. */
     public FileManager() {
+        this("", false);
+    }
+
+    /**
+     * @param dataDir  folder holding the .txt files ("" = working directory),
+     *                 e.g. "demo" for the guest sample workspace
+     * @param readOnly true = never write files (used for the guest demo data)
+     */
+    public FileManager(String dataDir, boolean readOnly) {
+        this.dataDir = dataDir == null ? "" : dataDir;
+        this.readOnly = readOnly;
         loadAll();
         seedDefaults();
+    }
+
+    /** True for the read-only guest demo workspace. */
+    public boolean isReadOnly() {
+        return readOnly;
+    }
+
+    /** Builds the path of a data file inside dataDir. */
+    private String path(String filename) {
+        return dataDir.isEmpty() ? filename : dataDir + java.io.File.separator + filename;
     }
 
     // ---- escaping ----
@@ -172,11 +198,11 @@ public class FileManager {
         return 0;
     }
 
-    private static String[] readLines(String filename) {
+    private String[] readLines(String filename) {
         String[] temp = new String[5000];
         int count = 0;
         try {
-            BufferedReader br = new BufferedReader(new FileReader(filename));
+            BufferedReader br = new BufferedReader(new FileReader(path(filename)));
             try {
                 String line;
                 while ((line = br.readLine()) != null && count < temp.length) {
@@ -215,9 +241,10 @@ public class FileManager {
 
     // ---- saving ----
 
-    private static void writeLines(String filename, String[] lines, int count) {
+    private void writeLines(String filename, String[] lines, int count) {
+        if (readOnly) return; // the guest demo workspace is never changed on disk
         try {
-            PrintWriter pw = new PrintWriter(new FileWriter(filename));
+            PrintWriter pw = new PrintWriter(new FileWriter(path(filename)));
             try {
                 for (int i = 0; i < count; i++) {
                     pw.println(lines[i]);

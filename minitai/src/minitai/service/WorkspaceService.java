@@ -13,6 +13,7 @@ import minitai.exception.TaskNotFoundException;
 import minitai.exception.UnauthorizedActionException;
 import minitai.model.Department;
 import minitai.model.DepartmentLead;
+import minitai.model.GuestUser;
 import minitai.model.Meeting;
 import minitai.model.MeetingHost;
 import minitai.model.Report;
@@ -31,17 +32,31 @@ import minitai.storage.FileManager;
  */
 public class WorkspaceService {
 
-    private final FileManager fileManager;
+    private final FileManager fileManager;      // real workspace (users.txt, meetings.txt, tasks.txt …)
+    private final FileManager demoFileManager;  // read-only sample workspace (demo/*.txt) for guests
+    private final GuestUser guestUser = new GuestUser();
     private final IlmuAiService aiService;
     private final ReportGenerator reportGenerator;
 
-    public WorkspaceService(FileManager fileManager, IlmuAiService aiService, ReportGenerator reportGenerator) {
+    public WorkspaceService(FileManager fileManager, FileManager demoFileManager,
+                            IlmuAiService aiService, ReportGenerator reportGenerator) {
         this.fileManager = fileManager;
+        this.demoFileManager = demoFileManager;
         this.aiService = aiService;
         this.reportGenerator = reportGenerator;
     }
 
     public FileManager getFileManager() { return fileManager; }
+
+    /** Guests see the read-only sample workspace; everyone else sees the real data (polymorphic isGuest()). */
+    public FileManager dataFor(User user) {
+        return user != null && user.isGuest() ? demoFileManager : fileManager;
+    }
+
+    /** "Login as guest": no password, read-only sample data. */
+    public User loginAsGuest() {
+        return guestUser;
+    }
 
     public IlmuAiService getAiService() { return aiService; }
 
@@ -70,6 +85,9 @@ public class WorkspaceService {
         if (role == null || !(MeetingHost.ROLE.equals(role.trim()) || DepartmentLead.ROLE.equals(role.trim()))) {
             throw new InvalidRegistrationException("Role must be '" + MeetingHost.ROLE + "' or '" + DepartmentLead.ROLE + "'.");
         }
+        if (GuestUser.USERNAME.equalsIgnoreCase(username.trim())) {
+            throw new InvalidRegistrationException("The username 'guest' is reserved for guest mode.");
+        }
         String name = (fullName == null || fullName.trim().isEmpty()) ? username.trim() : fullName.trim();
         User user = fileManager.register(username.trim(), password, name, role.trim());
         if (user == null) {
@@ -80,6 +98,9 @@ public class WorkspaceService {
 
     /** Finds the logged-in user named in a request; every protected action needs one. */
     public synchronized User requireUser(String username) throws UnauthorizedActionException {
+        if (username != null && GuestUser.USERNAME.equalsIgnoreCase(username.trim())) {
+            return guestUser;
+        }
         User user = fileManager.findUser(username);
         if (user == null) {
             throw new UnauthorizedActionException("Please log in first.");
@@ -88,6 +109,13 @@ public class WorkspaceService {
     }
 
     /** Business rule: only roles that can manage meetings may continue (polymorphic check). */
+    /** Business rule: only roles that can edit tasks (not a Guest) may change task status. */
+    public static void requireEditor(User user) throws UnauthorizedActionException {
+        if (!user.canEditTasks()) {
+            throw new UnauthorizedActionException("A " + user.getRole() + " can only view the sample data. Log in to change tasks.");
+        }
+    }
+
     public static void requireManager(User user, String action) throws UnauthorizedActionException {
         if (!user.canManageMeetings()) {
             throw new UnauthorizedActionException("A " + user.getRole() + " cannot " + action
@@ -217,7 +245,8 @@ public class WorkspaceService {
      * when the department already has its maximum of pending tasks.
      */
     public synchronized Task toggleTask(User user, String taskId)
-            throws TaskNotFoundException, DepartmentCapacityExceededException {
+            throws TaskNotFoundException, DepartmentCapacityExceededException, UnauthorizedActionException {
+        requireEditor(user);
         Task task = fileManager.findTask(taskId);
         if (task == null) throw new TaskNotFoundException(taskId);
         if ("COMPLETED".equals(task.getStatus())) {
@@ -253,17 +282,19 @@ public class WorkspaceService {
     /** Saves reports/meeting_<id>.txt for one meeting. */
     public synchronized Report exportMeetingReport(User user, String meetingId)
             throws MeetingNotFoundException, IOException {
-        Meeting meeting = fileManager.findMeeting(meetingId);
+        FileManager data = dataFor(user);
+        Meeting meeting = data.findMeeting(meetingId);
         if (meeting == null) throw new MeetingNotFoundException(meetingId);
         return reportGenerator.writeMeetingReport(meeting,
-                fileManager.getTasksForMeeting(meeting.getMeetingId()), user.getFullName());
+                data.getTasksForMeeting(meeting.getMeetingId()), user.getFullName(), user.isGuest());
     }
 
     /** Saves reports/summary_<timestamp>.txt with statistics for every department. */
     public synchronized Report exportSummaryReport(User user) throws IOException {
-        fileManager.rebuildDepartmentTasks();
-        return reportGenerator.writeSummaryReport(fileManager.getDepartments(), fileManager.getDepartmentCount(),
-                fileManager.getTasks(), fileManager.getTaskCount(), fileManager.getMeetingCount(),
-                user.getFullName());
+        FileManager data = dataFor(user);
+        data.rebuildDepartmentTasks();
+        return reportGenerator.writeSummaryReport(data.getDepartments(), data.getDepartmentCount(),
+                data.getTasks(), data.getTaskCount(), data.getMeetingCount(),
+                user.getFullName(), user.isGuest());
     }
 }

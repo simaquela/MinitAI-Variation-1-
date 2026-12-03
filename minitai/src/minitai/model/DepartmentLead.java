@@ -24,6 +24,11 @@ public class DepartmentLead extends User {
     }
 
     @Override
+    public boolean canEditTasks() {
+        return true;
+    }
+
+    @Override
     public String getWelcomeMessage() {
         return "Welcome, " + fullName + ". As Department Lead you can track tasks, "
                 + "update their status and export reports.";

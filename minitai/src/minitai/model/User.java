@@ -24,6 +24,14 @@ public abstract class User {
     /** Whether this user may create meetings (AI analysis + commit), delete tasks and rename departments. */
     public abstract boolean canManageMeetings();
 
+    /** Whether this user may change task status (mark completed / pending). */
+    public abstract boolean canEditTasks();
+
+    /** Whether this user works on the read-only guest demo data instead of the real files. */
+    public boolean isGuest() {
+        return false;
+    }
+
     /** Greeting printed when the user logs in to the console menu. */
     public abstract String getWelcomeMessage();
 

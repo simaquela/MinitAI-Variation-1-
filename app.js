@@ -57,7 +57,7 @@ const MinitAIDepts = {
 
   /** Fetches fresh names from /api/departments (async, fire-and-forget). */
   refresh() {
-    fetch(`${this.API}/api/departments`)
+    fetch(`${this.API}/api/departments?username=${encodeURIComponent(MinitAI.username() || '')}`)
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data && Array.isArray(data.departments) && data.departments.length) {
@@ -94,7 +94,7 @@ const MinitAIDepts = {
     }).catch(() => ({ ok: false, message: 'Could not reach the Java server on localhost:8090.' }));
   },
 };
-MinitAIDepts.refresh();
+// first refresh happens after MinitAI (the session) is defined below
 
 /* ---------- Shared inline SVG icon set ---------- */
 const ICONS = {
@@ -143,9 +143,19 @@ const ICONS = {
     return this.user && this.user.username ? this.user.username : null;
   },
 
-  /** Department Leads may not create meetings, delete tasks or rename departments. */
+  /** Only a Meeting Host / Manager may create meetings, delete tasks or rename departments. */
   canManage() {
-    return !!this.user && this.user.role !== 'Department Lead';
+    return !!this.user && String(this.user.role || '').startsWith('Meeting Host');
+  },
+
+  /** Guests (read-only sample data) cannot change task status. */
+  canEdit() {
+    return !!this.user && !this.isGuest();
+  },
+
+  /** True for "Login as guest" (built-in sample data from demo/*.txt). */
+  isGuest() {
+    return !!this.user && this.user.role === 'Guest';
   },
 
   /** Internal pages need a real backend login; otherwise go to the login page. */
@@ -186,6 +196,7 @@ const ICONS = {
     window.location.href = 'index.html';
   },
 };
+MinitAIDepts.refresh(); // needs MinitAI.username() for guest sample data
 try {
   const broadcast = JSON.parse(localStorage.getItem('minitai.userBroadcast') || 'null');
   MinitAI.lastSessionAt = broadcast && typeof broadcast.at === 'number' ? broadcast.at : 0;
@@ -241,7 +252,7 @@ function renderShell(activeId) {
             <div class="user-chip__avatar">${initials}</div>
             <div class="user-chip__meta">
               <span class="user-chip__name">${user.name}</span>
-              <span class="user-chip__role" data-i18n="${user.role === 'Department Lead' ? 'shell.role.lead' : 'shell.role.host'}">${user.role === 'Department Lead' ? 'Dept Lead' : 'Host / Manager'}</span>
+              <span class="user-chip__role" data-i18n="${user.role === 'Guest' ? 'shell.role.guest' : user.role === 'Department Lead' ? 'shell.role.lead' : 'shell.role.host'}">${user.role === 'Guest' ? 'Guest (read-only)' : user.role === 'Department Lead' ? 'Dept Lead' : 'Host / Manager'}</span>
             </div>
           </div>
         </div>
@@ -293,6 +304,12 @@ function renderShell(activeId) {
     if (el.tagName === 'SCRIPT' || el.tagName === 'LINK' || el.tagName === 'STYLE') continue;
     if (el.classList?.contains('toast-region')) continue;
     pageRoot.appendChild(el);
+  }
+
+  // Guest mode: make it obvious that the board shows built-in SAMPLE data (demo/*.txt).
+  if (MinitAI.isGuest()) {
+    pageRoot.insertAdjacentHTML('afterbegin', `<div class="guest-banner">${ICONS.info} <span>${t('guest.banner')}</span>
+      <a href="#" onclick="MinitAI.logout(); return false;">${t('guest.banner.login')}</a></div>`);
   }
 }
 

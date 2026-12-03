@@ -30,7 +30,7 @@ public class ConsoleMenu {
     private static final String LINE = "------------------------------------------------------------";
 
     private final WorkspaceService workspace;
-    private final FileManager fileManager;
+    private FileManager fileManager; // data of the logged-in user (sample data for guests)
     private final AIHelper aiHelper;
     private final Scanner scanner = new Scanner(System.in);
 
@@ -55,8 +55,9 @@ public class ConsoleMenu {
             System.out.println("MAIN MENU");
             System.out.println(" 1. Login");
             System.out.println(" 2. Register a new account");
+            System.out.println(" 3. Login as guest (read-only sample data)");
             System.out.println(" 0. Quit MinitAI (also stops the web server)");
-            Integer choice = readInt("Choose an option: ", 0, 2);
+            Integer choice = readInt("Choose an option: ", 0, 3);
             if (choice == null) {
                 System.out.println("No console input available - the web server keeps running.");
                 return;
@@ -64,6 +65,7 @@ public class ConsoleMenu {
             switch (choice) {
                 case 1: login(); break;
                 case 2: register(); break;
+                case 3: openUserMenu(workspace.loginAsGuest()); break;
                 default:
                     System.out.println("Goodbye. All data is already saved in the .txt files.");
                     System.exit(0);
@@ -79,8 +81,7 @@ public class ConsoleMenu {
         if (username == null || password == null) return;
         try {
             User user = workspace.login(username, password);
-            System.out.println(user.getWelcomeMessage());
-            userMenu(user);
+            openUserMenu(user);
         } catch (Exception e) {
             printError(e);
         }
@@ -104,6 +105,14 @@ public class ConsoleMenu {
 
     // ---------------- role menus ----------------
 
+    /** Picks the user's data (real or sample, via polymorphic isGuest()) and shows their menu. */
+    private void openUserMenu(User user) {
+        System.out.println(user.getWelcomeMessage());
+        fileManager = workspace.dataFor(user);
+        userMenu(user);
+        fileManager = workspace.getFileManager();
+    }
+
     /** Shows the menu for the logged-in user until they log out. */
     private void userMenu(User user) {
         while (true) {
@@ -113,7 +122,9 @@ public class ConsoleMenu {
             System.out.println(" 2. View meeting history");
             System.out.println(" 3. Search meetings");
             System.out.println(" 4. View a meeting's minutes and tasks");
-            System.out.println(" 5. Mark a task completed / pending");
+            if (user.canEditTasks()) {
+                System.out.println(" 5. Mark a task completed / pending");
+            }
             System.out.println(" 6. Export a meeting report to file");
             System.out.println(" 7. Export the department summary report to file");
             if (user.canManageMeetings()) {
@@ -209,6 +220,7 @@ public class ConsoleMenu {
     // ---------------- task actions ----------------
 
     private void toggleTask(User user) throws Exception {
+        WorkspaceService.requireEditor(user);   // a Guest is rejected before any input
         String id = readLine("Task ID (e.g. T-3): ");
         if (id == null) return;
         Task t = workspace.toggleTask(user, id);
