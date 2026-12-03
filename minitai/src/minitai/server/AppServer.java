@@ -13,47 +13,66 @@ import java.nio.charset.StandardCharsets;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import minitai.console.ConsoleMenu;
+import minitai.exception.AIServiceException;
 import minitai.exception.DepartmentCapacityExceededException;
-import minitai.exception.DuplicateMeetingException;
 import minitai.exception.InvalidAudioException;
-import minitai.exception.InvalidTranscriptException;
+import minitai.exception.MeetingNotFoundException;
 import minitai.exception.TaskNotFoundException;
-import minitai.model.ClientDeliverable;
+import minitai.exception.UnauthorizedActionException;
 import minitai.model.Department;
 import minitai.model.Meeting;
-import minitai.model.RoutineTask;
+import minitai.model.Report;
 import minitai.model.Task;
-import minitai.model.UrgentTask;
+import minitai.model.User;
+import minitai.service.AIHelper;
 import minitai.service.AnalyzeResult;
 import minitai.service.IlmuAiService;
 import minitai.service.IlmuAsrService;
 import minitai.service.Json;
+import minitai.service.ReportGenerator;
+import minitai.service.WorkspaceService;
+import minitai.storage.ConfigLoader;
 import minitai.storage.FileManager;
 
 /**
- * MinitAI HTTP server (port 8090) exposing the REST API and the
- * static Teams-style frontend from the frontend/ directory.
+ * MinitAI entry point. Starts the HTTP server (REST API + the web GUI in
+ * frontend/) and then the Scanner text menu (ConsoleMenu) in this console.
+ * Both share one WorkspaceService, so every business rule lives in Java.
+ * The port and the AI key come from config.txt.
  */
 public class AppServer {
 
-    private static final String[] DEPARTMENT_NAMES = {"Marketing", "Finance", "Engineering", "Operations"};
-    private static final String[] TASK_TYPES = {"URGENT", "CLIENT", "ROUTINE"};
-
+    private final ConfigLoader config = new ConfigLoader();
     private final FileManager fileManager = new FileManager();
-    private final IlmuAiService aiService = new IlmuAiService();
-    private final IlmuAsrService asrService = new IlmuAsrService();
+    private final AIHelper aiHelper = new AIHelper(config);
+    private final IlmuAiService aiService = new IlmuAiService(aiHelper);
+    private final IlmuAsrService asrService = new IlmuAsrService(aiHelper);
+    private final WorkspaceService workspace = new WorkspaceService(fileManager, aiService, new ReportGenerator());
 
-    public static void main(String[] args) throws IOException {
-        new AppServer().start();
+    /** Starts the web server, then the console menu on the same data. */
+    public static void main(String[] args) {
+        AppServer app = new AppServer();
+        try {
+            app.start();
+        } catch (IOException e) {
+            System.out.println("Could not start the web server (" + e.getMessage() + "). "
+                    + "Is the port in config.txt (SERVER_PORT) already in use? The console menu still works.");
+        }
+        new ConsoleMenu(app.workspace, app.aiHelper).run();
     }
 
     private void start() throws IOException {
-        HttpServer server = HttpServer.create(new InetSocketAddress(8090), 0);
+        int port = config.getInt("SERVER_PORT", 8090);
+        HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/", this::handleRoot);
         server.setExecutor(null); // default dispatcher; no java.util thread pools
         server.start();
-        System.out.println("MinitAI server running at http://localhost:8090");
-        System.out.println("ILMU AI mode: " + (aiService.isLiveConfigured() ? "LIVE (key loaded)" : "OFFLINE FALLBACK"));
+        System.out.println("MinitAI server running at http://localhost:" + port);
+        if (!config.isFileFound()) {
+            System.out.println("config.txt not found - copy config.example.txt to config.txt and add your ILMU_API_KEY.");
+        }
+        System.out.println("ILMU AI mode: " + (aiService.isLiveConfigured() ? "LIVE (key loaded from config.txt)" : "OFFLINE FALLBACK"));
         System.out.println("Model: " + aiService.getModel());
         System.out.println("ILMU ASR: " + (asrService.isLiveConfigured() ? "LIVE" : "OFFLINE FALLBACK")
                 + " (engine " + asrService.getModel() + ", en + ms + manglish)");
@@ -89,6 +108,8 @@ public class AppServer {
             handleLogin(exchange);
         } else if ("/api/register".equals(path) && "POST".equals(method)) {
             handleRegister(exchange);
+        } else if ("/api/status".equals(path) && "GET".equals(method)) {
+            handleStatus(exchange);
         } else if ("/api/dashboard".equals(path) && "GET".equals(method)) {
             handleDashboard(exchange);
         } else if ("/api/meetings".equals(path) && "GET".equals(method)) {
@@ -105,6 +126,10 @@ public class AppServer {
             handleToggle(exchange);
         } else if ("/api/tasks".equals(path) && "DELETE".equals(method)) {
             handleDeleteTask(exchange);
+        } else if ("/api/reports/meeting".equals(path) && "POST".equals(method)) {
+            handleMeetingReport(exchange);
+        } else if ("/api/reports/summary".equals(path) && "POST".equals(method)) {
+            handleSummaryReport(exchange);
         } else if ("/api/asr/transcribe".equals(path) && "POST".equals(method)) {
             handleAsrTranscribe(exchange);
         } else if ("/api/asr/status".equals(path) && "GET".equals(method)) {
@@ -118,71 +143,55 @@ public class AppServer {
 
     private void handleLogin(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
-        String username = body == null ? null : body.getString("username");
-        String password = body == null ? null : body.getString("password");
-
-        minitai.model.User user = username == null ? null : fileManager.authenticate(username, password == null ? "" : password);
-        if (user == null) {
-            trySendError(exchange, 400, "InvalidCredentialsException",
-                    "Invalid username or password. Try the Demo Quick Login button.");
-            return;
+        try {
+            User user = workspace.login(body == null ? null : body.getString("username"),
+                    body == null ? null : body.getString("password"));
+            sendJson(exchange, 200, userToJson(user));
+        } catch (Exception e) {
+            sendException(exchange, e);
         }
-        Json res = Json.newObject();
-        res.put("ok", Json.ofBool(true));
-        res.put("username", user.getUsername());
-        res.put("fullName", user.getFullName());
-        res.put("role", user.getRole());
-        sendJson(exchange, 200, res);
     }
 
     // ---------------- POST /api/register ----------------
 
     private void handleRegister(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
-        String username = body == null ? null : body.getString("username");
-        String password = body == null ? null : body.getString("password");
-        String fullName = body == null ? null : body.getString("fullName");
-        String role = body == null ? null : body.getString("role");
+        try {
+            User user = workspace.register(
+                    body == null ? null : body.getString("username"),
+                    body == null ? null : body.getString("password"),
+                    body == null ? null : body.getString("fullName"),
+                    body == null ? null : body.getString("role"));
+            sendJson(exchange, 201, userToJson(user));
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
 
-        if (username == null || username.trim().isEmpty()
-                || password == null || password.trim().isEmpty()) {
-            trySendError(exchange, 400, "InvalidRegistrationException",
-                    "Username and password are required.");
-            return;
-        }
-        if (password.trim().length() < 6) {
-            trySendError(exchange, 400, "InvalidRegistrationException",
-                    "Password must be at least 6 characters.");
-            return;
-        }
-        if (username.trim().contains("|") || (fullName != null && fullName.contains("|"))) {
-            trySendError(exchange, 400, "InvalidRegistrationException",
-                    "Username and full name cannot contain the '|' character.");
-            return;
-        }
-        if (role == null || role.trim().isEmpty()
-                || !("Meeting Host / Manager".equals(role.trim()) || "Department Lead".equals(role.trim()))) {
-            trySendError(exchange, 400, "InvalidRegistrationException",
-                    "Role must be 'Meeting Host / Manager' or 'Department Lead'.");
-            return;
-        }
-
-        String name = (fullName == null || fullName.trim().isEmpty())
-                ? username.trim() : fullName.trim();
-        minitai.model.User user = fileManager.register(
-                username.trim(), password, name, role.trim());
-        if (user == null) {
-            trySendError(exchange, 409, "DuplicateUsernameException",
-                    "Username '" + username.trim() + "' is already taken. Choose another one.");
-            return;
-        }
-
+    /** Account fields the GUI keeps for the session (never the password). */
+    private static Json userToJson(User user) {
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
         res.put("username", user.getUsername());
         res.put("fullName", user.getFullName());
         res.put("role", user.getRole());
-        sendJson(exchange, 201, res);
+        res.put("canManageMeetings", Json.ofBool(user.canManageMeetings()));
+        return res;
+    }
+
+    // ---------------- GET /api/status ----------------
+
+    /** AI availability for the GUI's status pill. */
+    private void handleStatus(HttpExchange exchange) throws IOException {
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
+        res.put("aiLive", Json.ofBool(aiHelper.isConfigured()));
+        res.put("model", aiHelper.getModel());
+        res.put("asrEngine", aiHelper.getAsrModel());
+        res.put("message", aiHelper.isConfigured()
+                ? "ILMU AI connected"
+                : "ILMU AI unavailable: no API key in config.txt. Offline fallback is active.");
+        sendJson(exchange, 200, res);
     }
 
     // ---------------- GET /api/dashboard ----------------
@@ -199,6 +208,7 @@ public class AppServer {
             deptObj.put("routingKey", dept.getRoutingKey());
             deptObj.put("capacity", Department.CAPACITY);
             deptObj.put("taskCount", dept.getTaskCount());
+            deptObj.put("pendingCount", dept.getPendingCount());
             Json taskArr = Json.newArray();
             for (int i = 0; i < dept.getTaskCount(); i++) {
                 taskArr.add(taskToJson(dept.getTasks()[i]));
@@ -292,6 +302,7 @@ public class AppServer {
             o.put("name", dept.getName());
             o.put("capacity", Department.CAPACITY);
             o.put("taskCount", dept.getTaskCount());
+            o.put("pendingCount", dept.getPendingCount());
             arr.add(o);
         }
         res.put("departments", arr);
@@ -318,7 +329,8 @@ public class AppServer {
         }
 
         try {
-            Department renamed = fileManager.renameDepartment(routingKey.trim(), newName);
+            User user = workspace.requireUser(body.getString("username"));
+            Department renamed = workspace.renameDepartment(user, routingKey.trim(), newName);
             System.out.println("[DEPT] renamed '" + routingKey.trim() + "' -> '" + renamed.getName() + "'");
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
@@ -327,54 +339,46 @@ public class AppServer {
             sendJson(exchange, 200, res);
         } catch (minitai.exception.DepartmentNotFoundException e) {
             trySendError(exchange, 404, e);
-        } catch (minitai.exception.InvalidDepartmentNameException e) {
-            trySendError(exchange, 400, e);
+        } catch (Exception e) {
+            sendException(exchange, e);
         }
-    }
-
-    /** routingKey|displayName pairs for the AI service's display mapping. */
-    private String[][] departmentMapping() {
-        int n = fileManager.getDepartmentCount();
-        String[][] mapping = new String[n][];
-        for (int i = 0; i < n; i++) {
-            Department d = fileManager.getDepartments()[i];
-            mapping[i] = new String[] { d.getRoutingKey(), d.getName() };
-        }
-        return mapping;
     }
 
     // ---------------- POST /api/ai/analyze ----------------
 
+    /**
+     * Body: {username, transcript, title, minutesLanguage?, participants?}.
+     * Runs the AI feature through WorkspaceService (Meeting Host only). When
+     * ILMU AI is unavailable the reply carries a fallbackMessage for the GUI.
+     */
     private void handleAnalyze(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         String transcript = body == null ? null : body.getString("transcript");
         String title = body == null ? null : body.getString("title");
 
-        // Optional minutes language ("en" | "ms"): the UI sends "ms" when the
-        // user switched the interface to Bahasa Malaysia so the generated
-        // minutes and task text come back in formal BM as well.
+        // Optional minutes language ("en" | "ms"): "ms" asks for formal BM minutes.
         String minutesLanguage = body == null ? null : body.getString("minutesLanguage");
         if (!"ms".equals(minutesLanguage)) minutesLanguage = "en";
 
-        // Optional participant list: lets the AI attribute each labelled
-        // transcript line ("Name: ...") to its speaker in the formal minutes.
+        // Optional participant list: lets the AI attribute "Name: ..." lines to speakers.
         String[] participants = parseParticipants(body == null ? null : body.get("participants"));
 
+        AnalyzeResult result;
         try {
-            validateTranscript(transcript);
-        } catch (InvalidTranscriptException e) {
-            trySendError(exchange, 400, e);
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            result = workspace.analyze(user, transcript, title, participants, minutesLanguage);
+        } catch (Exception e) {
+            sendException(exchange, e);
             return;
         }
-
-        AnalyzeResult result = aiService.analyzeTranscript(transcript, title, participants, minutesLanguage, departmentMapping());
         Json res = Json.newObject();
         res.put("aiSource", result.getAiSource());
         res.put("formalMinutes", result.getFormalMinutes());
         res.put("minutesLanguage", minutesLanguage);
-        // Keywords the AI deems important (participant names that appear in
-        // the minutes, task-bearing departments, deadline phrases) — the
-        // review GUI highlights these in the minutes editor.
+        if (result.getFallbackMessage() != null) {
+            res.put("fallbackMessage", result.getFallbackMessage());
+        }
+        // Keywords the AI deems important — the review GUI highlights them.
         Json keywords = Json.newArray();
         String[] kws = result.getKeywords();
         for (int i = 0; i < kws.length; i++) {
@@ -387,19 +391,6 @@ public class AppServer {
         }
         res.put("tasks", tasks);
         sendJson(exchange, 200, res);
-    }
-
-    private void validateTranscript(String transcript) throws InvalidTranscriptException {
-        if (transcript == null) {
-            throw new InvalidTranscriptException("Transcript is required.");
-        }
-        if (transcript.trim().isEmpty()) {
-            throw new InvalidTranscriptException("Transcript cannot be blank.");
-        }
-        if (transcript.trim().length() < 15) {
-            throw new InvalidTranscriptException("Transcript must be at least 15 characters. Got "
-                    + transcript.trim().length() + ".");
-        }
     }
 
     /**
@@ -429,33 +420,18 @@ public class AppServer {
 
     // ---------------- POST /api/meetings/commit ----------------
 
+    /**
+     * Body: {username, title, date, transcript, formalMinutes, participants, tasks:[...]}.
+     * Converts the reviewed task rows into Task objects and lets
+     * WorkspaceService check every business rule before saving.
+     */
     private void handleCommit(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         if (body == null) {
-            trySendError(exchange, 400, "InvalidRequestBodyException", "Request body must be valid JSON.");
+            trySendError(exchange, 400, "InvalidMeetingException", "Request body must be valid JSON.");
             return;
         }
-        String title = body.getString("title");
-        String date = body.getString("date");
-        String transcript = body.getString("transcript");
-        String minutes = body.getString("formalMinutes");
-        Json tasksArr = body.get("tasks");
-
-        if (title == null || title.trim().isEmpty() || date == null || date.trim().isEmpty()) {
-            trySendError(exchange, 400, "InvalidMeetingException", "Meeting title and date are required.");
-            return;
-        }
-        if (minutes == null || minutes.trim().isEmpty()) {
-            trySendError(exchange, 400, "InvalidMeetingException", "Formal minutes are required before commit.");
-            return;
-        }
-        if (tasksArr == null || !tasksArr.isArray() || tasksArr.length() == 0) {
-            trySendError(exchange, 400, "InvalidMeetingException", "At least one reviewed task is required before commit.");
-            return;
-        }
-
-        // Attendee list edited on the review screen — stored on the meeting
-        // (semicolon-separated) so the archive keeps who was present.
+        // Attendee list edited on the review screen — stored semicolon-separated.
         String[] participants = parseParticipants(body.get("participants"));
         StringBuilder attendeeLine = new StringBuilder();
         for (int i = 0; i < participants.length; i++) {
@@ -463,85 +439,38 @@ public class AppServer {
             attendeeLine.append(participants[i]);
         }
 
-        // 1. duplicate meeting title check (case-insensitive)
-        if (fileManager.meetingTitleExists(title)) {
-            trySendError(exchange, 400, new DuplicateMeetingException(title));
-            return;
-        }
-
-        // 2. department capacity pre-check (DepartmentCapacityExceededException)
-        // Counts are taken from the authoritative tasks array, so stale
-        // department counts can never let an overflow task through.
-        // Departments resolve by routing key OR current display name so a
-        // renamed department still routes correctly, and the slot index is
-        // derived from the RESOLVED department (routing key), so a renamed
-        // department is counted against its own column, never the Operations
-        // fallback slot.
-        fileManager.rebuildDepartmentTasks();
-        int[] incomingCounts = new int[DEPARTMENT_NAMES.length];
-        for (int i = 0; i < tasksArr.length(); i++) {
+        Json tasksArr = body.get("tasks");
+        int draftCount = tasksArr == null || !tasksArr.isArray() ? 0 : tasksArr.length();
+        Task[] drafts = new Task[draftCount];
+        for (int i = 0; i < draftCount; i++) {
             Json t = tasksArr.get(i);
-            String dept = resolveLiveDepartment(t.getString("department"));
-            Department existing = fileManager.findDepartment(dept);
-            int base = existing == null ? 0 : existing.getTaskCount();
-            String routingKey = existing == null ? IlmuAiService.normalizeDepartment(dept) : existing.getRoutingKey();
-            int idx = -1;
-            for (int di = 0; di < DEPARTMENT_NAMES.length; di++) {
-                if (DEPARTMENT_NAMES[di].equals(routingKey)) { idx = di; break; }
-            }
-            int slot = idx < 0 ? DEPARTMENT_NAMES.length - 1 : idx;
-            incomingCounts[slot]++;
-            if (base + incomingCounts[slot] > Department.CAPACITY) {
-                trySendError(exchange, 400, new DepartmentCapacityExceededException(dept, Department.CAPACITY));
-                return;
-            }
+            if (t == null || !t.isObject()) continue;
+            drafts[i] = Task.fromType(IlmuAiService.normalizeType(t.getString("taskType")), "DRAFT-" + (i + 1),
+                    safe(t.getString("title")), safe(t.getString("description")),
+                    safe(t.getString("department")), null, t.getInt("deadlineDays"), "PENDING",
+                    safe(t.getString("notes")));
         }
-        // 3. persist meeting
-        String meetingId = fileManager.nextMeetingId();
-        fileManager.addMeeting(new Meeting(meetingId, title.trim(), date.trim(),
-                transcript == null ? "" : transcript, minutes, attendeeLine.toString()));
 
-        // 4. persist tasks
-        Json savedTasks = Json.newArray();
-        int committed = 0;
-        for (int i = 0; i < tasksArr.length(); i++) {
-            Json t = tasksArr.get(i);
-            String taskTitle = t.getString("title");
-            if (taskTitle == null || taskTitle.trim().isEmpty()) continue;
-            String department = resolveLiveDepartment(t.getString("department"));
-            String type = IlmuAiService.normalizeType(t.getString("taskType"));
-            int deadlineDays = t.getInt("deadlineDays");
-            if (deadlineDays < 1) deadlineDays = 5;
-            // User-written working notes ("how the task should be done") from
-            // the review screen / side panel — stored as the notes column.
-            String notes = safe(t.getString("notes"));
+        try {
+            User user = workspace.requireUser(body.getString("username"));
+            Meeting meeting = workspace.commitMeeting(user, body.getString("title"), body.getString("date"),
+                    body.getString("transcript"), body.getString("formalMinutes"), attendeeLine.toString(),
+                    drafts, draftCount);
+            Task[] saved = fileManager.getTasksForMeeting(meeting.getMeetingId());
+            Json savedTasks = Json.newArray();
+            for (int i = 0; i < saved.length; i++) savedTasks.add(taskToJson(saved[i]));
 
-            String id = fileManager.nextTaskId();
-            Task task;
-            if ("URGENT".equals(type)) {
-                task = new UrgentTask(id, taskTitle.trim(), safe(t.getString("description")),
-                        department, meetingId, deadlineDays, "PENDING", notes);
-            } else if ("CLIENT".equals(type)) {
-                task = new ClientDeliverable(id, taskTitle.trim(), safe(t.getString("description")),
-                        department, meetingId, deadlineDays, "PENDING", notes);
-            } else {
-                task = new RoutineTask(id, taskTitle.trim(), safe(t.getString("description")),
-                        department, meetingId, deadlineDays, "PENDING", notes);
-            }
-            fileManager.addTask(task);
-            savedTasks.add(taskToJson(task));
-            committed++;
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("meetingId", meeting.getMeetingId());
+            res.put("committedTasks", saved.length);
+            res.put("participants", participantNamesJson(participants));
+            res.put("tasks", savedTasks);
+            res.put("aiSource", aiService.isLiveConfigured() ? IlmuAiService.SOURCE_LIVE : IlmuAiService.SOURCE_OFFLINE);
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
         }
-        fileManager.rebuildDepartmentTasks();
-
-        Json res = Json.newObject();
-        res.put("ok", Json.ofBool(true));
-        res.put("meetingId", meetingId);
-        res.put("committedTasks", committed);
-        res.put("participants", participantNamesJson(participants));
-        res.put("tasks", savedTasks);
-        res.put("aiSource", aiService.isLiveConfigured() ? IlmuAiService.SOURCE_LIVE : IlmuAiService.SOURCE_OFFLINE);
-        sendJson(exchange, 200, res);
     }
 
     /** Builds a JSON string array from the participant names. */
@@ -555,33 +484,19 @@ public class AppServer {
 
     private static String safe(String s) { return s == null ? "" : s; }
 
-    /**
-     * Resolves a task's department reference (routing key or current display
-     * name) to the owning department's canonical name for capacity checks and
-     * persistence. Renamed departments keep routing through their key, while
-     * the stored task carries the department's live display name.
-     */
-    private String resolveLiveDepartment(String reference) {
-        if (reference == null || reference.trim().isEmpty()) return "Operations";
-        Department dept = fileManager.resolveDepartment(reference);
-        if (dept != null) return dept.getName();
-        return IlmuAiService.normalizeDepartment(reference);
-    }
-
     // ---------------- POST /api/asr/transcribe (ILMU ASR v4.2) ----------------
 
     /**
      * Accepts a raw audio payload (self-contained WAV recorded in the browser)
      * as the request body with ?language=en|ms|manglish and forwards it to
-     * ILMU ASR v4.2. "manglish" lets the API auto-detect mixed BM + EN speech.
-     * Optional repeated ?participants=Name query params supply the attendee
-     * list so the accuracy pipeline can snap ASR name drift ("amir faris")
-     * back to the canonical spellings ("Ahmad Fariz").
+     * ILMU ASR through AIHelper. Optional repeated ?participants=Name query
+     * params let the accuracy pipeline snap misheard names to the attendee list.
+     * When the AI is unavailable an AIServiceException fallback message is returned.
      */
     private void handleAsrTranscribe(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getRawQuery();
         String language = "en";
-        String filename = "audio.webm";
+        String filename = "audio.wav";
         String[] participants = new String[0];
         if (query != null) {
             String[] pairs = query.split("&");
@@ -604,39 +519,20 @@ public class AppServer {
         }
 
         byte[] audio = readAll(exchange.getRequestBody());
-
-        if (!asrService.isSupportedLanguage(language)) {
-            trySendError(exchange, 400, "InvalidAudioException",
-                    "Unsupported language '" + language + "'. ILMU ASR v4.2 supports English (en), Bahasa Malaysia (ms) and Manglish (manglish).");
-            return;
-        }
-        if (audio == null || audio.length == 0) {
-            trySendError(exchange, 400, new InvalidAudioException("Audio payload is empty. Record some audio before requesting transcription."));
-            return;
-        }
-
-        if (!asrService.isLiveConfigured()) {
-            trySendError(exchange, 503, "AsrNotConfiguredException",
-                    "ILMU ASR is not configured. Set ILMU_API_KEY in the environment or .env file.");
-            return;
-        }
-
         System.out.println("[ASR] transcribe request: language=" + language
-                + ", filename=" + filename + ", " + audio.length + " bytes"
+                + ", " + audio.length + " bytes"
                 + (participants.length > 0 ? ", participants=" + participants.length : ""));
         String text;
         try {
             text = asrService.transcribe(audio, language, filename, participants);
         } catch (InvalidAudioException e) {
-            System.out.println("[ASR] rejected (InvalidAudioException): " + e.getMessage());
             trySendError(exchange, 400, e);
             return;
-        } catch (Exception e) {
-            // network / API failure — the client falls back to Web Speech API
-            System.out.println("[ASR] upstream failure: "
-                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
-            trySendError(exchange, 502, "AsrServiceException",
-                    "ILMU ASR request failed: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        } catch (AIServiceException e) {
+            String message = "Live transcription is unavailable (" + e.getMessage()
+                    + "). Type or upload the transcript instead - everything else keeps working.";
+            AIHelper.logFallback("Speech transcription", message);
+            trySendError(exchange, 503, "AIServiceException", message);
             return;
         }
         System.out.println("[ASR] transcribed (" + language + "): "
@@ -668,54 +564,86 @@ public class AppServer {
 
     // ---------------- POST /api/tasks/toggle ----------------
 
+    /** Body: {username, taskId}. Any logged-in role may update a task's status. */
     private void handleToggle(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
-        String taskId = body == null ? null : body.getString("taskId");
-        if (taskId == null || taskId.trim().isEmpty()) {
-            trySendError(exchange, 400, "InvalidRequestException", "taskId is required.");
-            return;
-        }
         try {
-            Task toggled = fileManager.toggleTask(taskId.trim());
-            fileManager.rebuildDepartmentTasks();
-            sendJson(exchange, 200, taskToJson(toggled));
-        } catch (TaskNotFoundException e) {
-            trySendError(exchange, 400, e);
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            String taskId = body.getString("taskId");
+            if (taskId == null || taskId.trim().isEmpty()) throw new TaskNotFoundException("(blank)");
+            sendJson(exchange, 200, taskToJson(workspace.toggleTask(user, taskId.trim())));
+        } catch (Exception e) {
+            sendException(exchange, e);
         }
     }
 
-    // ---------------- DELETE /api/tasks ----------------
+    // ---------------- DELETE /api/tasks?taskId=...&username=... ----------------
 
+    /** Deletes a task (Meeting Host only). */
     private void handleDeleteTask(HttpExchange exchange) throws IOException {
-        String query = exchange.getRequestURI().getRawQuery();
-        String taskId = null;
-        if (query != null) {
-            String[] pairs = query.split("&");
-            for (int i = 0; i < pairs.length; i++) {
-                int eq = pairs[i].indexOf('=');
-                if (eq > 0 && "taskId".equals(pairs[i].substring(0, eq))) {
-                    taskId = URLDecoder.decode(pairs[i].substring(eq + 1), StandardCharsets.UTF_8);
-                }
-            }
-        }
-        if (taskId == null || taskId.trim().isEmpty()) {
+        String taskId = queryParam(exchange, "taskId");
+        String username = queryParam(exchange, "username");
+        if (taskId == null || username == null) {
             Json body = readJsonBody(exchange);
-            taskId = body == null ? null : body.getString("taskId");
-        }
-        if (taskId == null || taskId.trim().isEmpty()) {
-            trySendError(exchange, 400, "InvalidRequestException", "taskId is required (query string or JSON body).");
-            return;
+            if (taskId == null && body != null) taskId = body.getString("taskId");
+            if (username == null && body != null) username = body.getString("username");
         }
         try {
-            fileManager.deleteTask(taskId.trim());
-            fileManager.rebuildDepartmentTasks();
+            User user = workspace.requireUser(username);
+            workspace.deleteTask(user, taskId);
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
             res.put("deleted", taskId.trim());
             sendJson(exchange, 200, res);
-        } catch (TaskNotFoundException e) {
-            trySendError(exchange, 400, e);
+        } catch (Exception e) {
+            sendException(exchange, e);
         }
+    }
+
+    // ---------------- POST /api/reports/meeting, /api/reports/summary ----------------
+
+    /** Body: {username, meetingId}. Saves reports/meeting_<id>.txt and returns its text. */
+    private void handleMeetingReport(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            sendReport(exchange, workspace.exportMeetingReport(user, body.getString("meetingId")));
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** Body: {username}. Saves reports/summary_<timestamp>.txt and returns its text. */
+    private void handleSummaryReport(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            sendReport(exchange, workspace.exportSummaryReport(user));
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    private static void sendReport(HttpExchange exchange, Report report) throws IOException {
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
+        res.put("filePath", report.getFilePath());
+        res.put("content", report.getContent());
+        sendJson(exchange, 200, res);
+    }
+
+    /** Reads one URL query parameter (decoded); null when absent. */
+    private static String queryParam(HttpExchange exchange, String name) {
+        String query = exchange.getRequestURI().getRawQuery();
+        if (query == null) return null;
+        String[] pairs = query.split("&");
+        for (int i = 0; i < pairs.length; i++) {
+            int eq = pairs[i].indexOf('=');
+            if (eq > 0 && name.equals(pairs[i].substring(0, eq))) {
+                return URLDecoder.decode(pairs[i].substring(eq + 1), StandardCharsets.UTF_8);
+            }
+        }
+        return null;
     }
 
     // ---------------- static files ----------------
@@ -819,5 +747,19 @@ public class AppServer {
         err.put("exception", exceptionName);
         err.put("message", message);
         sendJson(exchange, status, err);
+    }
+
+    /**
+     * Sends a caught exception to the GUI as {ok:false, exception, message}
+     * with a matching HTTP status, so the exact Java exception name is shown.
+     */
+    private static void sendException(HttpExchange exchange, Exception e) throws IOException {
+        int status = 400;
+        if (e instanceof UnauthorizedActionException) status = 403;
+        else if (e instanceof TaskNotFoundException || e instanceof MeetingNotFoundException) status = 404;
+        else if (e instanceof DepartmentCapacityExceededException) status = 409;
+        else if (e instanceof AIServiceException) status = 503;
+        else if (e instanceof IOException) status = 500;
+        trySendError(exchange, status, e);
     }
 }

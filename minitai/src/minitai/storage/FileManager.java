@@ -76,7 +76,7 @@ public class FileManager {
         for (int i = 0; i < lines.length; i++) {
             String[] parts = lines[i].split("\\|", -1);
             if (parts.length >= 4) {
-                users[userCount] = new User(parts[0], parts[1], parts[2], parts[3]);
+                users[userCount] = User.create(parts[0], parts[1], parts[2], parts[3]);
                 userCount++;
             }
         }
@@ -200,8 +200,8 @@ public class FileManager {
 
     private void seedDefaults() {
         if (userCount == 0) {
-            users[userCount++] = new User("admin", "admin123", "Ahmad Fariz", "Meeting Host");
-            users[userCount++] = new User("lead", "lead123", "Nurul Aina", "Department Lead");
+            users[userCount++] = User.create("admin", "admin123", "Ahmad Fariz", "Meeting Host / Manager");
+            users[userCount++] = User.create("lead", "lead123", "Nurul Aina", "Department Lead");
             saveUsers();
         }
         if (departmentCount == 0) {
@@ -315,7 +315,7 @@ public class FileManager {
     public User register(String username, String password, String fullName, String role) {
         if (usernameExists(username)) return null;
         if (userCount >= MAX_USERS) return null;
-        User user = new User(username, password, fullName, role);
+        User user = User.create(username, password, fullName, role);
         users[userCount] = user;
         userCount++;
         saveUsers();
@@ -434,27 +434,86 @@ public class FileManager {
         return dept;
     }
 
-    /** Toggles a task status across all departments; throws when absent. */
-    public Task toggleTask(String taskId) throws minitai.exception.TaskNotFoundException {
-        Task toggled = null;
+    /** Linear search for a user by username (case-insensitive); null when absent. */
+    public User findUser(String username) {
+        if (username == null) return null;
+        for (int i = 0; i < userCount; i++) {
+            if (users[i].getUsername().equalsIgnoreCase(username.trim())) return users[i];
+        }
+        return null;
+    }
+
+    /** Linear search for a task by id; null when absent. */
+    public Task findTask(String taskId) {
+        if (taskId == null) return null;
         for (int i = 0; i < taskCount; i++) {
-            if (tasks[i].getTaskId().equals(taskId)) {
-                if ("PENDING".equals(tasks[i].getStatus())) tasks[i].setStatus("COMPLETED");
-                else tasks[i].setStatus("PENDING");
-                toggled = tasks[i];
-                break;
+            if (tasks[i].getTaskId().equalsIgnoreCase(taskId.trim())) return tasks[i];
+        }
+        return null;
+    }
+
+    /** Linear search for a meeting by id; null when absent. */
+    public Meeting findMeeting(String meetingId) {
+        if (meetingId == null) return null;
+        for (int i = 0; i < meetingCount; i++) {
+            if (meetings[i].getMeetingId().equalsIgnoreCase(meetingId.trim())) return meetings[i];
+        }
+        return null;
+    }
+
+    /** Returns a right-sized array of the tasks created from one meeting. */
+    public Task[] getTasksForMeeting(String meetingId) {
+        int count = 0;
+        for (int i = 0; i < taskCount; i++) {
+            if (meetingId.equals(tasks[i].getMeetingId())) count++;
+        }
+        Task[] result = new Task[count];
+        int n = 0;
+        for (int i = 0; i < taskCount; i++) {
+            if (meetingId.equals(tasks[i].getMeetingId())) result[n++] = tasks[i];
+        }
+        return result;
+    }
+
+    /**
+     * Linear search over meetings: matches the keyword (case-insensitive)
+     * against id, title, date, minutes and transcript, newest first.
+     * A blank keyword returns every meeting.
+     */
+    public Meeting[] searchMeetings(String keyword) {
+        String q = keyword == null ? "" : keyword.trim().toLowerCase();
+        Meeting[] temp = new Meeting[meetingCount];
+        int found = 0;
+        for (int i = meetingCount - 1; i >= 0; i--) {
+            Meeting m = meetings[i];
+            if (q.isEmpty()
+                    || m.getMeetingId().toLowerCase().contains(q)
+                    || m.getTitle().toLowerCase().contains(q)
+                    || m.getDate().contains(q)
+                    || m.getFormalMinutes().toLowerCase().contains(q)
+                    || m.getRawTranscript().toLowerCase().contains(q)) {
+                temp[found++] = m;
             }
         }
-        if (toggled == null) throw new minitai.exception.TaskNotFoundException(taskId);
+        Meeting[] result = new Meeting[found];
+        for (int i = 0; i < found; i++) result[i] = temp[i];
+        return result;
+    }
+
+    /** Flips a task between PENDING and COMPLETED and saves tasks.txt. */
+    public Task toggleTask(String taskId) throws minitai.exception.TaskNotFoundException {
+        Task task = findTask(taskId);
+        if (task == null) throw new minitai.exception.TaskNotFoundException(taskId);
+        task.setStatus("PENDING".equals(task.getStatus()) ? "COMPLETED" : "PENDING");
         saveTasks();
-        return toggled;
+        return task;
     }
 
     /** Deletes a task from the global array via left-shifting. */
     public void deleteTask(String taskId) throws minitai.exception.TaskNotFoundException {
         int found = -1;
         for (int i = 0; i < taskCount; i++) {
-            if (tasks[i].getTaskId().equals(taskId)) { found = i; break; }
+            if (tasks[i].getTaskId().equalsIgnoreCase(taskId)) { found = i; break; }
         }
         if (found == -1) throw new minitai.exception.TaskNotFoundException(taskId);
         for (int i = found; i < taskCount - 1; i++) {
@@ -474,12 +533,7 @@ public class FileManager {
             Task t = tasks[i];
             Department dept = findDepartment(t.getDepartmentName());
             if (dept == null) continue;
-            if (dept.getTaskCount() >= Department.CAPACITY) continue; // overflow guarded on commit
-            try {
-                dept.addTask(t);
-            } catch (minitai.exception.DepartmentCapacityExceededException e) {
-                // already guarded above
-            }
+            dept.loadTask(t); // capacity was already checked when the task was committed
         }
     }
 }

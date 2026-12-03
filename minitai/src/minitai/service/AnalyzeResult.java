@@ -15,6 +15,7 @@ public class AnalyzeResult {
     private final int taskCount;
     private final String aiSource;
     private final String[] keywords;
+    private String fallbackMessage; // null when the live AI answered
 
     public AnalyzeResult(String formalMinutes, Task[] tasks, int taskCount, String aiSource) {
         this(formalMinutes, tasks, taskCount, aiSource, new String[0]);
@@ -36,4 +37,8 @@ public class AnalyzeResult {
     public int getTaskCount() { return taskCount; }
     public String getAiSource() { return aiSource; }
     public String[] getKeywords() { return keywords; }
+
+    /** Clear message shown to the user when ILMU AI was unavailable (null otherwise). */
+    public String getFallbackMessage() { return fallbackMessage; }
+    public void setFallbackMessage(String fallbackMessage) { this.fallbackMessage = fallbackMessage; }
 }

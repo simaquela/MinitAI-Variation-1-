@@ -68,5 +68,5 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
 - Work on a feature branch, not `master`. After each larger batch of changes, commit and
   push the branch to `origin` (`simaquela/MinitAI-Variation-1-`).
 - Before pushing: compile with zero errors and grep that no `java.util` collection
-  classes appear in `minitai/src`.
+  classes appear in `minitai/src` (`java.util.Scanner` for the console menu is allowed).
 - Talk to the user (team member) in Chinese; keep code, identifiers and commit messages in English.
