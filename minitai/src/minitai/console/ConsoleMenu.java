@@ -216,6 +216,7 @@ public class ConsoleMenu {
     }
 
     private void deleteTask(User user) throws Exception {
+        WorkspaceService.requireManager(user, "delete tasks");
         String id = readLine("Task ID to delete: ");
         if (id == null) return;
         String confirm = readLine("Type YES to delete " + id + ": ");
@@ -244,6 +245,7 @@ public class ConsoleMenu {
 
     /** Collects a transcript, runs the AI analysis, lets the user review, then commits. */
     private void newMeeting(User user) throws Exception {
+        WorkspaceService.requireManager(user, "create meetings"); // check the role before asking for input
         String title = readLine("Meeting title: ");
         if (title == null) return;
         String date = readLine("Date (YYYY-MM-DD, Enter for today): ");

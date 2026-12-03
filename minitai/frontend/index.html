@@ -57,12 +57,12 @@
 
           <div class="field">
             <label class="field__label" for="loginEmail" data-i18n="login.label.email">Email or Username</label>
-            <input class="input" type="text" id="loginEmail" data-i18n-placeholder="login.ph.email" placeholder="you@company.com.my" value="aisyah.rahman@ytl.com.my" autocomplete="username" />
+            <input class="input" type="text" id="loginEmail" data-i18n-placeholder="login.ph.email" placeholder="you@company.com.my" value="admin" autocomplete="username" />
           </div>
 
           <div class="field">
             <label class="field__label" for="loginPassword" data-i18n="login.label.password">Password</label>
-            <input class="input" type="password" id="loginPassword" data-i18n-placeholder="login.ph.password" placeholder="••••••••" value="demo1234" autocomplete="current-password" />
+            <input class="input" type="password" id="loginPassword" data-i18n-placeholder="login.ph.password" placeholder="••••••••" value="admin123" autocomplete="current-password" />
           </div>
 
           <div class="field" id="confirmPasswordField" style="display: none;">
@@ -70,11 +70,11 @@
             <input class="input" type="password" id="regConfirmPassword" data-i18n-placeholder="login.ph.password" placeholder="••••••••" autocomplete="new-password" />
           </div>
 
-          <div class="field">
+          <div class="field" id="roleField" style="display: none;">
             <label class="field__label" for="loginRole" data-i18n="login.label.role">Role</label>
             <select class="select" id="loginRole">
-              <option selected data-i18n="login.role.host">Meeting Host / Manager</option>
-              <option data-i18n="login.role.lead">Department Lead</option>
+              <option selected value="Meeting Host / Manager" data-i18n="login.role.host">Meeting Host / Manager</option>
+              <option value="Department Lead" data-i18n="login.role.lead">Department Lead</option>
             </select>
           </div>
 
@@ -109,6 +109,7 @@
       confirmPasswordField: document.getElementById('confirmPasswordField'),
       confirmPassword: document.getElementById('regConfirmPassword'),
       role: document.getElementById('loginRole'),
+      roleField: document.getElementById('roleField'),
       submitBtn: document.getElementById('submitBtn'),
       switchLink: document.getElementById('switchModeLink'),
     };
@@ -129,14 +130,15 @@
       els.formSub.textContent = on ? t('login.sub.create') : t('login.sub');
       els.fullNameField.style.display = on ? '' : 'none';
       els.confirmPasswordField.style.display = on ? '' : 'none';
+      els.roleField.style.display = on ? '' : 'none'; // the role comes from users.txt when signing in
       els.submitBtn.textContent = on ? t('login.submit.create') : t('login.submit');
       els.email.placeholder = on ? t('login.ph.email.create') : t('login.ph.email');
       els.password.placeholder = on ? t('login.ph.password.create') : t('login.ph.password');
       renderSwitchLink();
       if (!on) {
         // Restore the demo-friendly prefill for sign-in mode.
-        els.email.value = 'aisyah.rahman@ytl.com.my';
-        els.password.value = 'demo1234';
+        els.email.value = 'admin';
+        els.password.value = 'admin123';
       } else {
         els.email.value = '';
         els.password.value = '';
@@ -157,20 +159,38 @@
         e.preventDefault();
         setRegisterMode(!registerMode);
       });
+      // Demo Quick Login = the seeded admin account, still checked by the Java backend.
+      const demo = document.getElementById('demoLogin');
+      if (demo) demo.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (registerMode) setRegisterMode(false);
+        clearError();
+        signIn('admin', 'admin123');
+      });
     }
 
     // Keep dynamic login strings in step with EN/BM switches.
     window.addEventListener('minitai:langchange', () => setRegisterMode(registerMode));
 
-    function doLogin(name, role) {
-      MinitAI.login({ name, role });
+    /* Stores the account returned by the Java backend (/api/login or /api/register). */
+    function doLogin(user) {
+      MinitAI.login({
+        username: user.username,
+        name: user.fullName || user.username,
+        role: user.role,
+      });
       window.location.href = 'dashboard.html';
     }
 
-    function prettyName(username) {
-      return username.split('@')[0]
-        .split(/[._-]/).filter(Boolean)
-        .map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ') || 'New User';
+    /** POSTs JSON to the Java backend; returns {ok, data}. */
+    async function postJson(path, payload) {
+      const res = await fetch(`${MinitAIDepts.API}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, data };
     }
 
     async function doRegister() {
@@ -180,39 +200,32 @@
       const fullName = els.fullName.value.trim();
       const role = els.role.value;
 
-      if (!username) return showError(t('login.err.choose'));
-      if (password.length < 6) return showError(t('login.err.pwlen'));
+      // Only the "passwords match" check stays in the browser; every other
+      // rule is enforced by the Java backend (InvalidRegistrationException).
       if (password !== confirm) return showError(t('login.err.pwmismatch'));
-      if (username.includes('|') || fullName.includes('|')) return showError(t('login.err.pipe'));
 
       els.submitBtn.disabled = true;
       els.submitBtn.textContent = t('login.submit.creating');
       try {
-        const res = await fetch('http://localhost:8090/api/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password, fullName, role }),
-        });
-        if (res.ok) {
-          const user = await res.json();
-          doLogin(user.fullName || prettyName(username), user.role || role);
-          return;
-        }
-        const err = await res.json().catch(() => ({}));
-        showError(err.message || t('login.err.regfail'));
+        const { ok, data } = await postJson('/api/register', { username, password, fullName, role });
+        if (ok) { doLogin(data); return; }
+        showError(`${data.exception || 'Error'}: ${data.message || t('login.err.regfail')}`);
       } catch {
-        // Server unreachable — demo fallback: persist locally so sign-in still works.
-        const localUsers = JSON.parse(localStorage.getItem('minitai.users') || '{}');
-        if (localUsers[username.toLowerCase()]) {
-          showError(t('login.err.taken'));
-        } else {
-          localUsers[username.toLowerCase()] = { password, fullName: fullName || prettyName(username), role };
-          localStorage.setItem('minitai.users', JSON.stringify(localUsers));
-          doLogin(fullName || prettyName(username), role);
-        }
+        showError(t('login.err.server'));
       } finally {
         els.submitBtn.disabled = false;
         els.submitBtn.textContent = registerMode ? t('login.submit.create') : t('login.submit');
+      }
+    }
+
+    /** Signs in through the Java backend (users.txt); no offline shortcut. */
+    async function signIn(username, password) {
+      try {
+        const { ok, data } = await postJson('/api/login', { username, password });
+        if (ok) { doLogin(data); return; }
+        showError(`${data.exception || 'Error'}: ${data.message || t('login.error.default')}`);
+      } catch {
+        showError(t('login.err.server'));
       }
     }
 
@@ -220,28 +233,7 @@
       e.preventDefault();
       clearError();
       if (registerMode) { doRegister(); return; }
-
-      const email = els.email.value.trim();
-      const pw = els.password.value;
-      if (!email || !pw) { showError(t('login.error.default')); return; }
-
-      // Offline demo accounts + locally registered users.
-      const localUsers = JSON.parse(localStorage.getItem('minitai.users') || '{}');
-      const local = localUsers[email.toLowerCase()];
-      if (local && local.password === pw) {
-        doLogin(local.fullName, local.role);
-        return;
-      }
-      if (email === 'admin' && pw === 'admin123') { doLogin('Ahmad Fariz', 'Meeting Host'); return; }
-      if (email === 'lead' && pw === 'lead123') { doLogin('Nurul Aina', 'Department Lead'); return; }
-      doLogin(prettyName(email), els.role.value);
-    });
-
-    document.getElementById('demoLogin').addEventListener('click', (e) => {
-      e.preventDefault();
-      if (registerMode) setRegisterMode(false);
-      document.getElementById('loginRole').value = 'Meeting Host / Manager';
-      doLogin('Aisyah Rahman', 'Meeting Host / Manager');
+      signIn(els.email.value.trim(), els.password.value);
     });
 
     // Initial switch-link copy + active-language highlight.

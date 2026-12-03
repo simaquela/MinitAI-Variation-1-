@@ -653,7 +653,6 @@
     let pcmBuffer = [];
     let chunkSeq = 0;
     let transcribedWords = 0;
-    let fallbackRecognition = null;
     let asrConsecutiveFailures = 0;
 
     function sourceLabel() {
@@ -732,61 +731,42 @@
           if (recording) {
             showAsrStatus(t('trans.status.recWait', { src: sourceLabel(), n: transcribedWords }), 'live');
           }
+        } else if (data && data.exception === 'AIServiceException') {
+          // The Java backend could not reach ILMU ASR (no key / no internet).
+          showAsrFallback(data.message);
+          return;
         } else {
           throw new Error(data.message || `HTTP ${res.status}`);
         }
       } catch (err) {
         asrConsecutiveFailures++;
         showAsrStatus(t('trans.status.chunkFail', { n: seq, err: err.message }), 'error');
-        // ILMU ASR rejected/unreachable — switch live capture to the browser engine.
-        if (!fallbackRecognition && recording && asrConsecutiveFailures >= 2) {
-          asrEngineStatus.textContent = t('trans.engine.fallbackActive');
-          showAsrStatus(t('trans.status.asrFail'), 'error');
-          stopRecorderOnly();
-          startFallbackRecognition();
+        if (recording && asrConsecutiveFailures >= 2) {
+          showAsrFallback(t('trans.asr.fallbackMsg'));
         }
       }
     }
 
-    function startFallbackRecognition() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) {
-        showAsrStatus(t('trans.status.noAsr'), 'error');
-        return;
+    /**
+     * Fallback when live transcription is unavailable: all speech-to-text
+     * runs in the Java backend (AIHelper), so instead of a browser engine we
+     * stop recording, keep whatever was transcribed, and clearly ask the user
+     * to type, paste or upload the transcript — the rest of the app works.
+     */
+    function showAsrFallback(message) {
+      if (recording) {
+        recording = false;
+        recordBtn.classList.remove('is-recording');
+        recordLabel.textContent = t('trans.record.start');
+        liveIndicator.style.display = 'none';
+        stopRecorderOnly();
       }
-      const recognition = new SR();
-      // Manglish has no Web Speech locale — ms-MY handles the Malay half and
-      // tolerates English loan words reasonably well as a fallback.
-      recognition.lang = asrLangEl.value === 'en' ? 'en-MY' : 'ms-MY';
-      recognition.continuous = true;
-      recognition.interimResults = false;
-      recognition.onresult = (event) => {
-        let chunk = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          if (event.results[i].isFinal) chunk += event.results[i][0].transcript + ' ';
-        }
-        if (chunk) {
-          transcribedWords += chunk.trim().split(/\s+/).length;
-          appendTranscript(chunk.trim());
-          showAsrStatus(t('trans.status.fallback', { n: transcribedWords }), 'transcribing');
-        }
-      };
-      recognition.onend = () => {
-        if (recording) { try { recognition.start(); } catch { /* restarting too fast */ } }
-      };
-      recognition.onerror = () => { /* onend will restart while recording */ };
-      try { recognition.start(); } catch { /* already started */ }
-      fallbackRecognition = recognition;
-      showAsrStatus(t('trans.status.fallbackStart'), 'transcribing');
+      asrEngineStatus.textContent = t('trans.engine.notConfigured');
+      showAsrStatus(t('trans.status.asrFail'), 'error');
+      showToast({ title: 'AIServiceException', message: escapeHtmlApp(message || t('trans.asr.fallbackMsg')), timeout: 15000 });
     }
 
-    function stopFallbackRecognition() {
-      if (fallbackRecognition) {
-        const r = fallbackRecognition;
-        fallbackRecognition = null;
-        try { r.onend = null; r.stop(); } catch { /* already stopped */ }
-      }
-    }
+    function stopFallbackRecognition() { /* no browser speech engine is used */ }
 
     async function startRecorder() {
       mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -1000,8 +980,8 @@
         timeout: 4000,
       });
 
-      // If the server-side ASR is unavailable, add browser Web Speech as a second net.
-      if (!asrLive) startFallbackRecognition();
+      // If the server-side ASR is unavailable, say so right away (fallback message).
+      if (!asrLive) showAsrFallback(t('trans.asr.fallbackMsg'));
     });
 
     function stopRecording() {
@@ -1065,10 +1045,8 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
 
     /* Analyze → Review screen */
     document.getElementById('analyzeBtn').addEventListener('click', () => {
-      if (!transcriptEl.value.trim()) {
-        showToast({ title: t('trans.toast.empty.title'), message: t('trans.toast.empty.msg') });
-        return;
-      }
+      // Transcript validation (blank / too short) is done by the Java backend
+      // and shown on the Review screen as InvalidTranscriptException.
       localStorage.setItem('minitai.pendingTranscript', JSON.stringify({
         title: document.getElementById('meetingTitle').value,
         date: document.getElementById('meetingDate').value,

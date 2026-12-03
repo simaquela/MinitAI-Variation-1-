@@ -247,7 +247,7 @@
 
     async function analyzeTranscript() {
       const transcript = pending?.transcript || '';
-      if (!transcript.trim()) {
+      if (!pending) { // opened directly: blank or short transcripts are rejected by the Java backend
         minutesEditor.innerHTML = `<p>${t('review.noTranscript')}</p>`;
         rowsEl.innerHTML = `<div class="empty-state">${t('review.nothing')}</div>`;
         return;
@@ -262,6 +262,7 @@
           // follows the EN/BM interface switch so the generated minutes are
           // written in formal Bahasa Melayu when the UI is in BM.
           body: JSON.stringify({
+            username: MinitAI.username(),
             transcript,
             title: pending?.title || 'Untitled Meeting',
             participants,
@@ -270,9 +271,14 @@
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.message || `analysis failed (${res.status})`);
+          throw new Error(err.exception ? `${err.exception}: ${err.message}` : (err.message || `analysis failed (${res.status})`));
         }
         const data = await res.json();
+        // ILMU AI was unavailable: the Java backend caught AIServiceException
+        // and used the offline parser — tell the user clearly.
+        if (data.fallbackMessage) {
+          showToast({ title: t('ai.fallback.title'), message: escapeHtmlText(data.fallbackMessage), timeout: 15000 });
+        }
         // Server-side participant-name correction ran on the minutes/task
         // text already; keywords drive the in-editor highlighting.
         minutesKeywords = Array.isArray(data.keywords) ? data.keywords : [];
@@ -362,14 +368,13 @@
     window.addEventListener('minitai:deptschange', () => renderRows());
 
     document.getElementById('commitBtn').addEventListener('click', () => {
-      if (!reviewTasks.length) {
-        showToast({ title: t('review.toast.nothing.title'), message: t('review.toast.nothing.msg') });
-        return;
-      }
+      // Every commit rule (at least one task, unique title, department
+      // capacity, Meeting Host role) is checked by the Java backend.
       // The commit uses the EDITED values from this screen — title and
       // participants are editable above the minutes, notes live on each
       // task row.
       const payload = {
+        username: MinitAI.username(),
         title: meetingTitleInput.value.trim() || 'Untitled Meeting',
         date: pending?.date || new Date().toISOString().slice(0, 10),
         transcript: pending?.transcript || '',
@@ -390,38 +395,22 @@
       localStorage.setItem('minitai.lastCommit', JSON.stringify({ ...payload, at: new Date().toISOString() }));
       document.getElementById('commitBtn').disabled = true;
 
-      // Try the real backend first; fall back to localStorage handoff in demo mode.
+      // Only the Java backend saves meetings (meetings.txt / tasks.txt).
       fetch('http://localhost:8090/api/meetings/commit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-        .then((res) => {
+        .then(async (res) => {
           if (res.ok) { window.location.href = 'dashboard.html'; return; }
-          // Backend rejected (capacity/duplicate) — surface it and stay for edits.
-          return res.text().then((body) => {
-            let message = body;
-            try {
-              message = JSON.parse(body).message || body;
-            } catch { /* keep raw body */ }
-            showToast({ title: t('review.toast.rejected.title'), message });
-            document.getElementById('commitBtn').disabled = false;
-          });
+          // Backend rejected it (capacity, duplicate title, role…) — show the
+          // Java exception and stay on the page for edits.
+          await MinitAI.showApiError(res, t('review.toast.rejected.title'));
+          document.getElementById('commitBtn').disabled = false;
         })
         .catch(() => {
-          localStorage.setItem('minitai.committedTasks', JSON.stringify(
-            reviewTasks.map(task => ({
-              dept: task.dept.toLowerCase(),
-              type: task.type,
-              title: task.title,
-              desc: 'Approved via Human-in-the-Loop review.',
-              priority: task.priority != null ? task.priority
-                : task.type === 'UrgentTask' ? 90 : task.type === 'ClientDeliverable' ? 70 : 40,
-              daysLeft: task.days,
-              done: false,
-            }))
-          ));
-          window.location.href = 'dashboard.html';
+          showToast({ title: t('review.toast.rejected.title'), message: t('login.err.server') });
+          document.getElementById('commitBtn').disabled = false;
         });
     });
   </script>

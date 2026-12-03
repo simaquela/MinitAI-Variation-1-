@@ -72,6 +72,7 @@ const SP_I18N = {
     'err.emptyTranscript': 'Capture or paste a transcript before running ILMU AI analysis.',
     'err.nothing': 'Nothing to commit — run ILMU AI analysis first.',
     'err.commitFailed': 'Commit failed — is the MinitAI Java server running on localhost:8090?',
+    'err.serverDown': 'Could not reach the MinitAI Java server on localhost:8090.',
     'err.capacity': 'DepartmentCapacityExceededException: that department is full (max 5 tasks). Pick another department for one of the tasks.',
     'toast.committed': 'Committed to the dashboard — open localhost:8090 to see the tasks on the board.',
     'toast.autoPax': 'Participants added automatically: {names}. Click a speaker chip while recording to label who is talking.',
@@ -92,7 +93,7 @@ const SP_I18N = {
     'st.shareCancelled': 'Meeting audio share cancelled — capturing your mic only.',
     'st.silence': 'Mic is live but no sound detected yet — check the input device and keep speaking. If you wear headphones, remote voices need "All participants" tab audio.',
     'st.newSession': 'New session — press Record Mic to start transcribing.',
-    'st.webSpeech': '● Recording — Web Speech fallback (local mic only) · {n} words transcribed',
+    'st.asrFallback': 'Live transcription unavailable (AIServiceException: no ILMU key or no internet). Type or paste the transcript — analysis still works.',
     'st.webSpeechStart': '● Recording — Web Speech fallback (local mic only, ms-MY / en-MY)',
     'st.noVoice': 'Voice capture unavailable in this browser build.',
     'st.micUnavailable': 'Mic unavailable ({err}) — trying browser speech…',
@@ -148,6 +149,7 @@ const SP_I18N = {
     'err.emptyTranscript': 'Rakam atau tampal transkrip sebelum menjalankan analisis ILMU AI.',
     'err.nothing': 'Tiada apa-apa untuk dikomit — jalankan analisis ILMU AI dahulu.',
     'err.commitFailed': 'Komit gagal — adakah pelayan Java MinitAI berjalan di localhost:8090?',
+    'err.serverDown': 'Tidak dapat menghubungi pelayan Java MinitAI di localhost:8090.',
     'err.capacity': 'DepartmentCapacityExceededException: jabatan tersebut penuh (maks 5 tugas). Pilih jabatan lain untuk salah satu tugas.',
     'toast.committed': 'Dikomit ke papan pemuka — buka localhost:8090 untuk melihat tugas di papan.',
     'toast.autoPax': 'Peserta ditambah secara automatik: {names}. Klik cip pembicara semasa merakam untuk melabelkan siapa sedang bercakap.',
@@ -168,7 +170,7 @@ const SP_I18N = {
     'st.shareCancelled': 'Perkongsian audio mesyuarat dibatalkan — merakam mic anda sahaja.',
     'st.silence': 'Mic aktif tetapi tiada bunyi dikesan lagi — semak peranti input dan teruskan bercakap. Jika anda memakai fon kepala, suara jauh memerlukan audio tab "Semua peserta".',
     'st.newSession': 'Sesi baharu — tekan Rakam Mic untuk mula mentranskripsi.',
-    'st.webSpeech': '● Merakam — sandaran Web Speech (mic setempat sahaja) · {n} perkataan ditranskrip',
+    'st.asrFallback': 'Transkripsi langsung tidak tersedia (AIServiceException: tiada kunci ILMU atau internet). Taip atau tampal transkrip — analisis masih berfungsi.',
     'st.webSpeechStart': '● Merakam — sandaran Web Speech (mic setempat sahaja, ms-MY / en-MY)',
     'st.noVoice': 'Rakaman suara tidak tersedia dalam binaan pelayar ini.',
     'st.micUnavailable': 'Mic tidak tersedia ({err}) — mencuba pertuturan pelayar…',
@@ -711,6 +713,7 @@ const STORE_KEY = 'minitai.session';
 const session = {
   transcript: '',
   taskRows: [],       // last analyzed task rows {title, department, type, deadlineDays}
+  formalMinutes: '',  // minutes returned by the Java backend's AI analysis
   words: 0,           // running word count for status lines
   startedAt: null,    // capture start timestamp (null = no active capture)
   participants: [],   // participant names for speaker labelling
@@ -728,6 +731,7 @@ function restoreSession() {
     const saved = store[STORE_KEY];
     if (!saved) return;
     session.taskRows = saved.taskRows || [];
+    session.formalMinutes = saved.formalMinutes || '';
     if (saved.transcript) {
       els.transcript.value = saved.transcript;
       updateCount();
@@ -781,7 +785,7 @@ let asrFailures = 0; // consecutive rejected chunks → switch to Web Speech
     if (els.engineStatus) {
       els.engineStatus.innerHTML = asrLive
         ? '<span class="sp-dot sp-dot--live"></span> ILMU ASR v4.2 + LLM Live'
-        : '<span class="sp-dot sp-dot--warn"></span> ILMU ASR offline — Web Speech fallback';
+        : '<span class="sp-dot sp-dot--warn"></span> ILMU ASR offline — type or paste the transcript';
     }
   } catch { /* server down — mic falls back to Web Speech */ }
 })();
@@ -927,7 +931,7 @@ els.micBtn.addEventListener('click', async () => {
     startWebSpeechCapture();
     return;
   }
-  // ILMU ASR is always the primary engine; Web Speech is only a fallback.
+  // ILMU ASR (through the Java backend) is the only speech engine.
   // (Previously one failed chunk permanently pushed the session to Web
   // Speech — now only two consecutive failures switch mid-capture.)
   try {
@@ -1063,7 +1067,7 @@ async function startIlmuWavCapture() {
       const seq = ++chunkSeq;
       transcribeChunkWithIlmu(wav, seq).then((ok) => {
         if (!ok && asrFailures >= 2 && recording) {
-          // ILMU ASR keeps failing — keep capturing via browser speech
+          // ILMU ASR keeps failing (AIServiceException) — stop and show the fallback message
           stopRecorderOnly();
           startWebSpeechCapture();
         }
@@ -1153,45 +1157,17 @@ function stopMicCapture() {
   );
 }
 
+/**
+ * Fallback when live transcription is unavailable. All speech-to-text runs in
+ * the Java backend (AIHelper → ILMU ASR); when that is not possible (no key in
+ * config.txt, no internet, no microphone) capture stops and the user is asked
+ * to type or paste the transcript instead. The rest of the panel keeps working.
+ */
 function startWebSpeechCapture() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    showMicStatus(tt('st.noVoice'), 'off');
-    return;
-  }
-  const recognition = new SR();
-  const srLang = els.asrLang ? els.asrLang.value : 'ms';
-  // Manglish has no Web Speech locale — ms-MY handles the Malay half and
-  // tolerates English loan words reasonably well as a fallback.
-  recognition.lang = srLang === 'en' ? 'en-MY' : 'ms-MY';
-  recognition.continuous = true;
-  recognition.interimResults = false;
-  recognition.onresult = (event) => {
-    let chunk = '';
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      if (event.results[i].isFinal) chunk += event.results[i][0].transcript + ' ';
-    }
-    if (chunk) {
-      transcribedWords += chunk.trim().split(/\s+/).length;
-      appendTranscript(chunk.trim());
-      showMicStatus(tt('st.webSpeech', { n: transcribedWords }), 'warn');
-    }
-  };
-  recognition.onend = () => {
-    if (recording) { try { recognition.start(); } catch { /* restart race */ } }
-    else {
-      els.micBtn.classList.remove('is-recording');
-      els.micLabel.textContent = tt('cap.record');
-      window.__minitaiRecognition = null;
-    }
-  };
-  recognition.onerror = () => recognition.onend();
-  recognition.start();
-  window.__minitaiRecognition = recognition;
-  recording = true;
-  els.micBtn.classList.add('is-recording');
-  els.micLabel.textContent = tt('cap.stop');
-  showMicStatus(tt('st.webSpeechStart'), 'warn');
+  recording = false;
+  els.micBtn.classList.remove('is-recording');
+  els.micLabel.textContent = tt('cap.record');
+  showMicStatus(tt('st.asrFallback'), 'warn');
 }
 
 /* ---------- Optional: passive caption sync (never enables captions) ---------- */
@@ -1272,20 +1248,19 @@ function showCaptionStatus(message) {
 /* ---------- Analyze with ILMU AI ---------- */
 els.analyzeBtn.addEventListener('click', async () => {
   const transcript = els.transcript.value.trim();
-  if (!transcript) {
-    els.commitError.textContent = tt('err.emptyTranscript');
-    els.commitError.classList.remove('sp-error--hidden');
-    els.resultsCard.classList.remove('sp-card--hidden');
-    return;
-  }
   els.analyzeBtn.disabled = true;
   els.analyzeBtn.textContent = tt('act.analyzing');
+  els.commitError.classList.add('sp-error--hidden');
 
+  // All analysis runs in the Java backend (AIHelper → ILMU AI, or the Java
+  // offline parser when AIServiceException is caught). Errors such as
+  // InvalidTranscriptException or UnauthorizedActionException are shown as-is.
   try {
     const res = await fetch(`${API_BASE}/api/ai/analyze`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        username: panelUser ? panelUser.username : null,
         transcript,
         participants,
         // minutes follow the panel's EN/BM interface language
@@ -1293,22 +1268,28 @@ els.analyzeBtn.addEventListener('click', async () => {
         language: 'ms-MY / en-MY',
       }),
     });
-    if (!res.ok) throw new Error(`analyze failed: ${res.status}`);
-    const data = await res.json();
-    // ILMU LIVE response: { aiSource, formalMinutes, tasks: [...] }
-    const rawTasks = data.tasks || data.recommendedTasks || [];
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`${data.exception || 'Error'}: ${data.message || res.status}`);
+    // Response: { aiSource, formalMinutes, fallbackMessage?, tasks: [...] }
+    const rawTasks = data.tasks || [];
     tasks = rawTasks.map(normalizeTask);
+    session.formalMinutes = data.formalMinutes || '';
     els.analyzeBtn.textContent = data.aiSource === 'ILMU_LIVE'
       ? tt('act.analyzeLive')
       : tt('act.analyzeOffline');
-  } catch {
-    // Offline fallback — mirrors the web app's heuristic extraction.
-    tasks = extractTasksLocally(transcript);
+    session.taskRows = tasks;
+    saveSession();
+    renderTasks();
+    if (data.fallbackMessage) {
+      // ILMU AI unavailable: the Java backend's clear fallback message.
+      els.commitError.textContent = `AIServiceException: ${data.fallbackMessage}`;
+      els.commitError.classList.remove('sp-error--hidden');
+    }
+  } catch (err) {
+    els.resultsCard.classList.remove('sp-card--hidden');
+    els.commitError.textContent = err.message === 'Failed to fetch' ? tt('err.serverDown') : err.message;
+    els.commitError.classList.remove('sp-error--hidden');
   }
-
-  session.taskRows = tasks;
-  saveSession();
-  renderTasks();
   els.analyzeBtn.disabled = false;
   els.analyzeBtn.textContent = tt('act.analyze');
 });
@@ -1331,22 +1312,6 @@ function normalizeTask(t) {
     // User-editable working notes ("how the task should be done").
     notes: t.notes || '',
   };
-}
-
-function extractTasksLocally(transcript) {
-  const rules = [
-    { re: /marketing|slides|campaign|mockup|social media/i, department: 'Marketing', title: 'Marketing follow-up from meeting', type: 'ClientDeliverable', deadlineDays: 5 },
-    { re: /finance|budget|invoice|payment|gst/i, department: 'Finance', title: 'Finance follow-up from meeting', type: 'RoutineTask', deadlineDays: 7 },
-    { re: /engineering|bug|login|deploy|fix|ci\s*pipeline/i, department: 'Engineering', title: 'Engineering follow-up from meeting', type: 'UrgentTask', deadlineDays: 2 },
-    { re: /operations|book|room|catering|logistics|register/i, department: 'Operations', title: 'Operations follow-up from meeting', type: 'RoutineTask', deadlineDays: 4 },
-  ];
-  const matches = rules.filter(r => r.re.test(transcript));
-  return (matches.length ? matches : [rules[3]]).map(r => ({
-    title: r.title,
-    department: r.department,
-    type: r.type,
-    deadlineDays: r.deadlineDays,
-  }));
 }
 
 function renderTasks() {
@@ -1401,11 +1366,7 @@ els.taskList.addEventListener('input', (e) => {
 
 /* ---------- Commit to Dashboard ---------- */
 els.commitBtn.addEventListener('click', async () => {
-  if (!tasks.length) {
-    els.commitError.textContent = tt('err.nothing');
-    els.commitError.classList.remove('sp-error--hidden');
-    return;
-  }
+  // Commit rules (tasks present, capacity, role, unique title) are checked by the Java backend.
   els.commitBtn.disabled = true;
   els.commitBtn.textContent = tt('act.committing');
 
@@ -1415,10 +1376,12 @@ els.commitBtn.addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         source: 'chrome-side-panel',
+        username: panelUser ? panelUser.username : null,
         title: `Side Panel Capture ${new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}`,
         date: new Date().toISOString().slice(0, 10),
         transcript: els.transcript.value,
-        formalMinutes: 'Committed via MinitAI Chrome side panel.',
+        // the minutes written by the Java backend's AI analysis
+        formalMinutes: session.formalMinutes || '',
         // The attendee list travels with the meeting so the archive keeps
         // who was present.
         participants,
@@ -1434,11 +1397,11 @@ els.commitBtn.addEventListener('click', async () => {
         })),
       }),
     });
-    if (!res.ok) {
-      const body = await res.text();
-      throw new Error(body || `commit failed: ${res.status}`);
-    }
     const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      // show the Java exception name + message (e.g. UnauthorizedActionException)
+      throw new Error(`${data.exception || 'Error'}: ${data.message || res.status}`);
+    }
     els.commitBtn.textContent = tt('act.committed');
     els.commitError.classList.add('sp-error--hidden');
     showToastPanel(tt('toast.committed'));
@@ -1458,10 +1421,8 @@ els.commitBtn.addEventListener('click', async () => {
       }
     } catch { /* tabs API unavailable — dashboard still refreshes on focus */ }
   } catch (err) {
-    let message = `${tt('err.commitFailed')} (${err.message})`;
-    if (err.message.includes('DepartmentCapacityExceededException')) {
-      message = tt('err.capacity');
-    }
+    // network failure -> generic hint; otherwise the Java exception text as-is
+    const message = err.message === "Failed to fetch" ? tt("err.commitFailed") : err.message;
     els.commitBtn.disabled = false;
     els.commitBtn.textContent = tt('act.commit');
     els.commitError.textContent = message;

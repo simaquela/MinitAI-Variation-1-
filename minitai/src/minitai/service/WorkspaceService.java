@@ -88,7 +88,7 @@ public class WorkspaceService {
     }
 
     /** Business rule: only roles that can manage meetings may continue (polymorphic check). */
-    private static void requireManager(User user, String action) throws UnauthorizedActionException {
+    public static void requireManager(User user, String action) throws UnauthorizedActionException {
         if (!user.canManageMeetings()) {
             throw new UnauthorizedActionException("A " + user.getRole() + " cannot " + action
                     + ". Ask a " + MeetingHost.ROLE + ".");

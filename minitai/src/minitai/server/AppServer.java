@@ -223,8 +223,40 @@ public class AppServer {
             meetings.add(meetingToJson(fileManager.getMeetings()[i]));
         }
         res.put("meetings", meetings);
+        res.put("stats", dashboardStats());
         res.put("aiSource", aiService.isLiveConfigured() ? IlmuAiService.SOURCE_LIVE : IlmuAiService.SOURCE_OFFLINE);
         sendJson(exchange, 200, res);
+    }
+
+    /**
+     * KPI numbers for the dashboard, counted here in Java with loops:
+     * meetings, active/completed tasks, high-priority alerts (pending URGENT
+     * tasks or pending tasks due within 2 days) and full departments.
+     */
+    private Json dashboardStats() {
+        int active = 0;
+        int completed = 0;
+        int alerts = 0;
+        for (int i = 0; i < fileManager.getTaskCount(); i++) {
+            Task t = fileManager.getTasks()[i];
+            if ("COMPLETED".equals(t.getStatus())) {
+                completed++;
+            } else {
+                active++;
+                if ("URGENT".equals(t.getTaskType()) || t.getDeadlineDays() <= 2) alerts++;
+            }
+        }
+        int full = 0;
+        for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
+            if (fileManager.getDepartments()[d].isFull()) full++;
+        }
+        Json stats = Json.newObject();
+        stats.put("meetings", fileManager.getMeetingCount());
+        stats.put("activeTasks", active);
+        stats.put("completedTasks", completed);
+        stats.put("alerts", alerts);
+        stats.put("fullDepartments", full);
+        return stats;
     }
 
     private Json taskToJson(Task t) {
@@ -271,8 +303,10 @@ public class AppServer {
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
         Json meetings = Json.newArray();
-        for (int i = 0; i < fileManager.getMeetingCount(); i++) {
-            Meeting m = fileManager.getMeetings()[i];
+        // Optional ?q= keyword: linear search over meetings, newest first.
+        Meeting[] found = fileManager.searchMeetings(queryParam(exchange, "q"));
+        for (int i = 0; i < found.length; i++) {
+            Meeting m = found[i];
             Json mo = meetingToJson(m);
             Json taskArr = Json.newArray();
             for (int j = 0; j < fileManager.getTaskCount(); j++) {

@@ -1252,3 +1252,7 @@ mark.kw--dept {
 [data-theme="dark"] .mapping-phrase { color: var(--indigo-500); }
 [data-theme="dark"] .dept-explainer__list code { background: var(--canvas); color: var(--indigo-500); }
 [data-theme="dark"] .user-chip__role { background: var(--indigo-100); color: var(--indigo-500); }
+
+/* AI offline / server unreachable state for the topbar status pill */
+.status-pill.is-offline { background: var(--amber-100, #fff4ce); color: var(--amber-700, #8a5a00); }
+.status-pill.is-offline .status-pill__dot { background: var(--amber-700, #8a5a00); animation: none; }
