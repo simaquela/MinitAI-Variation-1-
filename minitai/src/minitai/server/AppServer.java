@@ -510,13 +510,19 @@ public class AppServer {
      * Accepts a raw audio payload (self-contained WAV recorded in the browser)
      * as the request body with ?language=en|ms|manglish and forwards it to
      * ILMU ASR v4.2. "manglish" lets the API auto-detect mixed BM + EN speech.
+     * Optional repeated ?participants=Name query params supply the attendee
+     * list so the accuracy pipeline can snap ASR name drift ("amir faris")
+     * back to the canonical spellings ("Ahmad Fariz").
      */
     private void handleAsrTranscribe(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getRawQuery();
         String language = "en";
         String filename = "audio.webm";
+        String[] participants = new String[0];
         if (query != null) {
             String[] pairs = query.split("&");
+            String[] found = new String[pairs.length];
+            int pi = 0;
             for (int i = 0; i < pairs.length; i++) {
                 int eq = pairs[i].indexOf('=');
                 if (eq <= 0) continue;
@@ -524,7 +530,13 @@ public class AppServer {
                 String v = URLDecoder.decode(pairs[i].substring(eq + 1), StandardCharsets.UTF_8);
                 if ("language".equals(k)) language = v;
                 else if ("filename".equals(k)) filename = v;
+                else if ("participants".equals(k) && !v.trim().isEmpty()
+                        && v.length() <= 60 && !v.contains("|")) {
+                    if (pi < found.length) found[pi++] = v.trim();
+                }
             }
+            participants = new String[pi];
+            for (int i = 0; i < pi; i++) participants[i] = found[i];
         }
 
         byte[] audio = readAll(exchange.getRequestBody());
@@ -546,10 +558,11 @@ public class AppServer {
         }
 
         System.out.println("[ASR] transcribe request: language=" + language
-                + ", filename=" + filename + ", " + audio.length + " bytes");
+                + ", filename=" + filename + ", " + audio.length + " bytes"
+                + (participants.length > 0 ? ", participants=" + participants.length : ""));
         String text;
         try {
-            text = asrService.transcribe(audio, language, filename);
+            text = asrService.transcribe(audio, language, filename, participants);
         } catch (InvalidAudioException e) {
             System.out.println("[ASR] rejected (InvalidAudioException): " + e.getMessage());
             trySendError(exchange, 400, e);

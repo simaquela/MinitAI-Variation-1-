@@ -620,9 +620,16 @@ async function transcribeChunkWithIlmu(blob, seq) {
     const lang = els.asrLang ? els.asrLang.value : 'ms';
     // "manglish" tells the server to omit the language hint so ILMU ASR
     // auto-detects and transcribes mixed BM + EN in one pass.
-    const query = lang === 'manglish'
+    let query = lang === 'manglish'
       ? 'language=manglish'
       : `language=${encodeURIComponent(lang)}`;
+    // The attendee list lets the server's accuracy pipeline snap ASR name
+    // drift ("amir faris") back to the exact participant spelling.
+    if (participants.length) {
+      for (const p of participants.slice(0, 12)) {
+        query += `&participants=${encodeURIComponent(p)}`;
+      }
+    }
     const res = await fetch(
       `${API_BASE}/api/asr/transcribe?${query}&filename=chunk.wav`,
       { method: 'POST', body: blob }
@@ -630,6 +637,9 @@ async function transcribeChunkWithIlmu(blob, seq) {
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.text && data.text.trim()) return data.text.trim();
     if (res.ok) return ''; // silent chunk (nobody spoke)
+    if (data && data.exception === 'InvalidAudioException') {
+      return ''; // server-side silence gate: near-silent chunk, nothing said
+    }
     throw new Error(data.message || `HTTP ${res.status}`);
   };
   try {
@@ -752,6 +762,12 @@ async function startIlmuWavCapture() {
   let chunkSamples = 0;
   let soundSamples = 0;
   let firstChunk = true;
+  // Rolling 1-second tail kept from the previous chunk and PREPENDED to the
+  // next one: words straddling a 5s chunk boundary used to be lost entirely
+  // (verified live - "a hotfix deployed by tomorrow" vanished at a cut).
+  // With the overlap the boundary words survive in both chunks and the
+  // server-side dedup removes the duplicated run.
+  let overlapTail = null;
   scriptNode.onaudioprocess = (e) => {
     if (!recording) return;
     const input = e.inputBuffer.getChannelData(0);
@@ -774,10 +790,15 @@ async function startIlmuWavCapture() {
       const merged = new Float32Array(chunkSamples);
       let off = 0;
       for (const b of pcmBuffer) { merged.set(b, off); off += b.length; }
+      // send THIS chunk prefixed with the PREVIOUS chunk's tail, then keep
+      // this chunk's last 1s as the tail for the next one
+      const wav = encodeWavWithOverlap(merged, sampleRate, overlapTail);
+      const tailLen = Math.min(sampleRate, merged.length);
+      overlapTail = merged.slice(merged.length - tailLen);
       pcmBuffer = [];
       chunkSamples = 0;
       const seq = ++chunkSeq;
-      transcribeChunkWithIlmu(encodeWav(merged, sampleRate), seq).then((ok) => {
+      transcribeChunkWithIlmu(wav, seq).then((ok) => {
         if (!ok && asrFailures >= 2 && recording) {
           // ILMU ASR keeps failing — keep capturing via browser speech
           stopRecorderOnly();
@@ -786,6 +807,8 @@ async function startIlmuWavCapture() {
       });
     }
   };
+  // used by stopMicCapture to flush the final buffered speech
+  scriptNode.__getFlushState = () => ({ tail: overlapTail, buffer: pcmBuffer.slice(), samples: chunkSamples });
   source.connect(scriptNode);
   scriptNode.connect(audioContext.destination); // required for onaudioprocess to fire
 
@@ -799,6 +822,19 @@ async function startIlmuWavCapture() {
       showMicStatus(tt('st.silence'), 'warn');
     }
   }, 7000);
+}
+
+/* Prepends the previous chunk's tail (up to 1s) to the current samples,
+ * producing a self-contained WAV with the overlap. When tail is null
+ * (first chunk) the WAV is plain. */
+function encodeWavWithOverlap(samples, sampleRate, tail) {
+  let body = samples;
+  if (tail && tail.length) {
+    body = new Float32Array(tail.length + samples.length);
+    body.set(tail, 0);
+    body.set(samples, tail.length);
+  }
+  return encodeWav(body, sampleRate);
 }
 
 function stopRecorderOnly() {
@@ -823,6 +859,21 @@ function stopRecorderOnly() {
 }
 
 function stopMicCapture() {
+  // Flush whatever speech was buffered after the last 5s boundary: without
+  // this, the final sentence of a meeting was lost whenever recording
+  // stopped mid-chunk.
+  try {
+    if (scriptNode && scriptNode.__getFlushState && audioContext) {
+      const state = scriptNode.__getFlushState();
+      if (state && state.samples > audioContext.sampleRate * 0.7) {
+        const merged = new Float32Array(state.samples);
+        let off = 0;
+        for (const b of state.buffer) { merged.set(b, off); off += b.length; }
+        const seq = ++chunkSeq;
+        transcribeChunkWithIlmu(encodeWavWithOverlap(merged, audioContext.sampleRate, state.tail), seq);
+      }
+    }
+  } catch { /* flushing is best-effort; the recorder is closing anyway */ }
   stopRecorderOnly();
   window.__minitaiRecognition?.stop();
   recording = false;
