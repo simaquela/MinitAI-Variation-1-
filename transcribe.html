@@ -353,19 +353,22 @@
      * MediaRecorder is not used: its timeslice chunks are non-self-contained
      * webm fragments (no headers) which ILMU ASR rejects — that is why mic
      * capture previously transcribed nothing. Instead raw PCM is captured
-     * through a ScriptProcessor and wrapped into a complete 16-bit mono WAV
-     * per chunk, which the API transcribes accurately.
+     * through an AudioWorklet (pcm-worklet.js) and wrapped into a complete
+     * 16-bit mono WAV per chunk, which the API transcribes accurately. The
+     * worklet replaced the deprecated ScriptProcessorNode (Chrome deprecation
+     * warning) and runs on the audio rendering thread, so main-thread busy
+     * periods can no longer drop samples.
      *
      * ALL PARTICIPANTS: getUserMedia only hears the local mic, so remote
      * speakers were missing from transcripts. When "Capture all participants"
      * is on, the meeting tab's audio is captured with getDisplayMedia and
-     * summed into the same ScriptProcessor, so everyone in the meeting is
+     * summed into the same worklet input, so everyone in the meeting is
      * transcribed — including when the user wears headphones. */
     let recording = false;
     let audioContext = null;
     let mediaStream = null;
     let displayStream = null;
-    let scriptNode = null;
+    let workletNode = null;
     let pcmBuffer = [];
     let chunkSeq = 0;
     let transcribedWords = 0;
@@ -554,13 +557,23 @@
         throw new Error(t('trans.status.audioContext'));
       }
       const source = audioContext.createMediaStreamSource(mediaStream);
-      scriptNode = audioContext.createScriptProcessor(4096, 1, 1);
+      // AudioWorklet capture (ScriptProcessorNode is deprecated — Chrome
+      // warns on every recording session). pcm-worklet.js is a separate
+      // same-origin script file the Java server serves with a JS MIME type.
+      await audioContext.audioWorklet.addModule('pcm-worklet.js');
+      workletNode = new AudioWorkletNode(audioContext, 'pcm-capture-processor', {
+        numberOfInputs: 1,
+        numberOfOutputs: 0, // capture-only: nothing is played back
+        channelCount: 1,
+        channelCountMode: 'explicit',
+        channelInterpretation: 'speakers',
+      });
       // Sum the meeting audio into the same mono input as the mic: Web Audio
-      // mixes every source connected to a node's input, and the mono
-      // ScriptProcessor down-mixes stereo tab audio automatically.
+      // mixes every source connected to a node's input, and the explicit mono
+      // channel count down-mixes stereo tab audio automatically.
       if (displayStream) {
         try {
-          audioContext.createMediaStreamSource(displayStream).connect(scriptNode);
+          audioContext.createMediaStreamSource(displayStream).connect(workletNode);
         } catch { /* keep mic-only path if display wiring fails */ }
       }
       pcmBuffer = [];
@@ -573,9 +586,10 @@
       // at a cut). With the overlap the boundary words survive in both
       // chunks and the server-side dedup removes the duplicated run.
       let overlapTail = null; // Float32Array of up to sampleRate samples
-      scriptNode.onaudioprocess = (e) => {
+      workletNode.port.onmessage = (e) => {
         if (!recording) return;
-        const input = e.inputBuffer.getChannelData(0);
+        const input = e.data;
+        if (!(input instanceof Float32Array) || input.length === 0) return;
         // level gate: skip near-silent windows so we don't upload room noise
         let peak = 0;
         for (let i = 0; i < input.length; i++) {
@@ -583,7 +597,7 @@
           if (v > peak) peak = v;
         }
         if (peak > 0.005) {
-          pcmBuffer.push(new Float32Array(input));
+          pcmBuffer.push(input);
           chunkSamples += input.length;
         }
         const sampleRate = audioContext.sampleRate;
@@ -604,9 +618,9 @@
         }
       };
       // used by stopRecording to flush the final buffered speech
-      scriptNode.__getOverlapTail = () => ({ tail: overlapTail, buffer: pcmBuffer.slice(), samples: chunkSamples });
-      source.connect(scriptNode);
-      scriptNode.connect(audioContext.destination); // required for onaudioprocess to fire
+      const flushState = () => ({ tail: overlapTail, buffer: pcmBuffer.slice(), samples: chunkSamples, sampleRate: audioContext.sampleRate });
+      workletNode.__getFlushState = flushState;
+      source.connect(workletNode);
     }
 
     /* Prepends the previous chunk's tail (up to 1s) to the current samples,
@@ -623,9 +637,9 @@
     }
 
     function stopRecorderOnly() {
-      if (scriptNode) {
-        try { scriptNode.disconnect(); scriptNode.onaudioprocess = null; } catch { /* already gone */ }
-        scriptNode = null;
+      if (workletNode) {
+        try { workletNode.port.onmessage = null; workletNode.disconnect(); } catch { /* already gone */ }
+        workletNode = null;
       }
       if (audioContext) {
         try { audioContext.close(); } catch { /* already closed */ }
@@ -690,13 +704,13 @@
       // without this, the final sentence of a meeting was lost whenever
       // recording stopped mid-chunk.
       try {
-        if (scriptNode && scriptNode.__getOverlapTail) {
-          const state = scriptNode.__getOverlapTail();
-          if (state && state.samples > audioContext.sampleRate * 0.7) {
+        if (workletNode && workletNode.__getFlushState) {
+          const state = workletNode.__getFlushState();
+          if (state && state.samples > state.sampleRate * 0.7) {
             const merged = new Float32Array(state.samples);
             let off = 0;
             for (const b of state.buffer) { merged.set(b, off); off += b.length; }
-            transcribeChunk(encodeWavWithOverlap(merged, audioContext.sampleRate, state.tail));
+            transcribeChunk(encodeWavWithOverlap(merged, state.sampleRate, state.tail));
           }
         }
       } catch { /* flushing is best-effort; the recorder is closing anyway */ }
