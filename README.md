@@ -2,6 +2,14 @@
 
 Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU AI.
 
+> **Feature round 3 (2026-12-03).** Extension login + reliable transcript handoff, verified live end-to-end:
+> 1. **Extension login (shared accounts).** The Chrome side panel now has a sign-in card that authenticates against the SAME `users.txt` as the website (`POST /api/login`) — sign in on the panel and the website's topbar switches to that user (Ahmad Fariz / role / avatar initials) on the next page load; sign in or out on the website and the panel mirrors it, live and on next open. Newest action wins (timestamps in `chrome.storage.local` + `localStorage.minitai.userBroadcast`); legacy website sessions report with timestamp 0 so any real login supersedes them. A user chip in the panel shows the signed-in user with a Log out button. Core user data (username, full name, role) is carried across both surfaces — the panel's `chrome-extension://` origin can't touch `localhost` localStorage, so all traffic flows through `handoff.js` postMessages + the background service worker.
+> 2. **Transcript handoff, fixed.** "Open Full Kanban Dashboard ↗" previously staged NOTHING (plain link to `localhost:8090`) and the "Send Transcript" link staged with a fire-and-forget storage write that could lose the race against navigation; the received transcript was also APPENDED to the demo sample text and the meeting title stayed "Weekly Sync…". Now: both links await a `chrome.storage.local` write before opening `transcribe.html?fromExtension=1`; `handoff.js` posts on the page's `load` event (was `document_start`, which raced the page's listener registration and silently dropped messages on some loads); the transcript REPLACES the sample text and carries the meeting title ("Side Panel Capture …") + participants; the dashboard link sets `openReview` so the page immediately runs ILMU analysis → review flow — captured minutes become board tasks in one click.
+> 3. **Commit feedback.** After the panel's "✓ Commit to Dashboard", the panel notifies every open `localhost:8090` tab (`chrome.tabs.sendMessage` → `handoff.js` → `window.postMessage EXTENSION_COMMITTED`): the dashboard reloads itself WITHOUT a page refresh and shows a "Tasks Committed from Chrome Extension" toast. The full loop was verified live: capture (4,878 chars) → panel Analyze (2 tasks) → Commit → open dashboard columns updated in place (Engineering 3/5→4/5, Finance 3/5→4/5) → tasks.txt/meetings.txt persisted.
+> 4. **CSP error fix.** The extension card's Errors button reported "Executing inline event handler violates CSP" — task rows were built with inline `onchange` attributes, which extension pages block (so panel edits to tasks were silently never applied). Rows now use `data-field` attributes with one delegated `change` listener; task edits work and persist. (The remaining entry on the errors page is only a *warning*: `ScriptProcessorNode` is deprecated — the mic capture still works.)
+>
+> Extension is now **v1.7.0** — reload it in `chrome://extensions` after pulling.
+
 > **Feature round 2 (2026-12-03).** Department renaming + dark mode, verified live:
 > 1. **Renameable departments (fully synced).** Each department has a fixed internal *routing key* (Marketing/Finance/Engineering/Operations — what the AI classifier and capacity logic key on) and a renameable *display name*. A pencil button on every board column (and the department page) opens a rename dialog; `FileManager.renameDepartment()` rewrites `departments.txt` (now `routingKey|displayName`) **and every related task in tasks.txt**, so the board, task cards, review dropdowns, minutes prose, keyword highlighting, mapping table, history labels and the Chrome extension all pick up the new name instantly. `/api/ai/analyze` tells ILMU the display-name mapping so minutes read naturally (e.g. "Marketing (Pemasaran)"), and `/api/meetings/commit` resolves either routing keys or display names. New endpoints: `GET /api/departments`, `POST /api/departments/rename`; new custom exceptions `InvalidDepartmentNameException` (blank/pipe/too-long/duplicate) and `DepartmentNotFoundException` (404). Renames survive server restarts (legacy single-name `departments.txt` lines migrate automatically).
 > 2. **Dark mode.** A full dark palette via CSS variables on `<html data-theme="dark">` — same layout, features, badges and highlights, remapped colors (dark surfaces, adjusted badge/keyword tones, dark login gradient). Toggle in the topbar next to EN/BM (and on the login screen); preference persists in `localStorage.minitai.theme` and applies before first paint (no flash). Bump `manifest.json` version after pulling so the extension reloads cleanly.
@@ -106,16 +114,18 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
    - A live **status indicator** sits above the transcript: green = recording (with a running word count), blue = a chunk is being transcribed, red = an error. When you stop, it summarizes the session.
    - Optional: toggle **"Sync Live Captions"** to also read captions already shown in a Meet / Teams / Zoom tab. This is purely passive — the extension never enables captions or opens the meeting app's language settings. If captions are off, sync simply stays idle.
 4. Click **"Analyze with ILMU AI"** (`POST /api/ai/analyze`) — extracted tasks appear as editable rows.
-5. Click **"Commit to Dashboard"** (`POST /api/meetings/commit`) to push approved tasks to the board, then use **"Open Full Kanban Dashboard"** to jump to `http://localhost:8090`.
+5. Click **"Commit to Dashboard"** (`POST /api/meetings/commit`) to push approved tasks to the board, then use **"Open Full Kanban Dashboard"** to jump to `http://localhost:8090` — the captured transcript is staged first, so the page opens with your meeting in the box (and the dashboard link continues straight into the Analyze → Review flow).
+6. **Sign in** with the same account as the web app (e.g. `admin`/`admin123`) — the website and the panel share the session: sign in on either side and the other picks it up.
 
 ### Extension files
 
 | File | Role |
 |------|------|
-| `chrome-extension/manifest.json` | Manifest V3; permissions `sidePanel`, `activeTab`, `scripting`; host permissions for `localhost:8090`, Meet, Teams |
-| `chrome-extension/background.js` | Service worker — opens the side panel on icon click, relays caption updates |
+| `chrome-extension/manifest.json` | Manifest V3 (v1.7.0); permissions `sidePanel`, `activeTab`, `scripting`, `storage`; host permissions for `localhost:8090`, Meet, Teams, Zoom |
+| `chrome-extension/background.js` | Service worker — opens the side panel on icon click, relays caption updates, and relays login/logout sessions (`WEB_SESSION`) and commit notifications between the website tabs and the panel |
 | `chrome-extension/content.js` | Detects Meet/Teams, scrapes live captions from the DOM when sync is toggled |
-| `chrome-extension/sidepanel.html` / `.js` / `.css` | The compact Teams-style companion panel UI and logic |
+| `chrome-extension/handoff.js` | Content script on `localhost:8090` — bridges the extension ⇄ website: transcript handoff (replace + title + participants + openReview), session adoption, commit notifications (all via `window.postMessage`) |
+| `chrome-extension/sidepanel.html` / `.js` / `.css` | The compact Teams-style companion panel UI and logic, including the login card + signed-in user chip |
 
 ## Project Structure
 

@@ -125,19 +125,55 @@ const ICONS = {
   pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
 };
 
-/* ---------- Session state (persisted across screens) ---------- */
-const MinitAI = {
+/* ---------- Session state (persisted across screens) ----------
+ * The session is also mirrored into localStorage as a broadcast for the
+ * Chrome extension: its handoff.js content script reads
+ * 'minitai.userBroadcast' on page load (and the panel reads it on open) so
+ * signing in or out on the website keeps the extension's login in step,
+ * and vice versa — the extension login posts its session through the same
+ * channel ('minitai.extensionUser' in chrome.storage.local). */const MinitAI = {
   user: JSON.parse(localStorage.getItem('minitai.user') || 'null'),
+  // Timestamp of the last sign-in/out on the website; sessions stored before
+  // this extension sync existed have no broadcast entry and count as 0, so
+  // any extension login (always newer) supersedes them.
+  lastSessionAt: 0,
 
   login(user) {
     this.user = user;
+    this.lastSessionAt = Date.now();
     localStorage.setItem('minitai.user', JSON.stringify(user));
+    localStorage.setItem('minitai.userBroadcast', JSON.stringify({ at: this.lastSessionAt, user }));
   },
   logout() {
+    this.user = null;
+    this.lastSessionAt = Date.now();
     localStorage.removeItem('minitai.user');
+    // Broadcast the sign-out too — the extension mirrors it, and the
+    // userBroadcast timestamp proves the website acted last.
+    localStorage.setItem('minitai.userBroadcast', JSON.stringify({ at: this.lastSessionAt, user: null }));
     window.location.href = 'index.html';
   },
 };
+try {
+  const broadcast = JSON.parse(localStorage.getItem('minitai.userBroadcast') || 'null');
+  MinitAI.lastSessionAt = broadcast && typeof broadcast.at === 'number' ? broadcast.at : 0;
+} catch { /* corrupted entry — keep 0 */ }
+
+/* Adoption of an extension-side login: handoff.js (content script) posts
+ * EXTENSION_USER_SESSION once the page has loaded. The newest session wins —
+ * an extension login newer than the website's last sign-in/out is adopted
+ * (and broadcast back so other tabs pick it up); a newer website action is
+ * respected instead. */
+window.addEventListener('message', (event) => {
+  if (event.source !== window) return;
+  const msg = event.data;
+  if (!msg || msg.source !== 'minitai-extension' || msg.type !== 'EXTENSION_USER_SESSION') return;
+  const at = msg.at || 0;
+  if (at <= MinitAI.lastSessionAt) return; // website acted more recently
+  if (!msg.user) return;
+  MinitAI.login(msg.user);
+  location.reload(); // re-render the shell/topbar with the signed-in user
+});
 
 /* ---------- App shell ---------- */
 function renderShell(activeId, { userName, role } = {}) {
@@ -163,7 +199,7 @@ function renderShell(activeId, { userName, role } = {}) {
         <div class="topbar__right">
           <span class="workspace-badge">${ICONS.workspace} <span data-i18n="shell.workspace">YTL / UM Hackathon Workspace</span></span>
           <span class="status-pill"><span class="status-pill__dot"></span> <span data-i18n="shell.connected">ILMU AI Connected</span></span>
-          <button type="button" class="theme-toggle" id="themeToggleBtn" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle()">${ICONS.sunMoon}</button>
+          <button type="button" class="theme-toggle" id="themeToggleBtn" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle()">${ICONS.moon}</button>
           <div class="lang-switch" role="group" data-i18n-title="shell.lang.aria" title="Interface language">
             <button type="button" class="lang-switch__btn" data-lang-btn="en" onclick="MinitAILang.setLang('en')">EN</button>
             <button type="button" class="lang-switch__btn" data-lang-btn="ms" onclick="MinitAILang.setLang('ms')">BM</button>

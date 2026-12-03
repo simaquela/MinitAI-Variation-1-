@@ -25,6 +25,32 @@
   </header>
 
   <main class="sp-main">
+    <!-- Login (extension shares accounts with the website's users.txt) -->
+    <section class="sp-card sp-card--login" id="loginCard">
+      <div class="sp-card__title" data-sp-i18n="login.title">Sign in to MinitAI</div>
+      <div class="sp-login-error sp-error--hidden" id="loginError"></div>
+      <label class="sp-field-row">
+        <span class="sp-field-label" data-sp-i18n="login.user">Email or Username</span>
+        <input class="sp-input" id="loginUsername" autocomplete="username" placeholder="admin" />
+      </label>
+      <label class="sp-field-row">
+        <span class="sp-field-label" data-sp-i18n="login.pass">Password</span>
+        <input class="sp-input" id="loginPassword" type="password" autocomplete="current-password" placeholder="••••••••" />
+      </label>
+      <button class="sp-btn sp-btn--primary sp-btn--block" id="loginBtn" data-sp-i18n="login.submit">Sign In</button>
+      <div class="sp-login-hint" data-sp-i18n="login.hint">Same account as the web app — tasks you commit here land on your board.</div>
+    </section>
+
+    <!-- Signed-in user chip -->
+    <div class="sp-userchip" id="userChip" hidden>
+      <div class="sp-userchip__avatar" id="userAvatar">?</div>
+      <div class="sp-userchip__meta">
+        <span class="sp-userchip__name" id="userName"></span>
+        <span class="sp-userchip__role" id="userRole"></span>
+      </div>
+      <button class="sp-userchip__logout" id="logoutBtn" title="Log out" data-sp-i18n-title="login.logout">Log out</button>
+    </div>
+
     <!-- Capture section -->
     <section class="sp-card">
       <div class="sp-card__title" data-sp-i18n="cap.title">Live Transcription</div>
@@ -92,13 +118,12 @@
       <div class="sp-error sp-error--hidden" id="commitError"></div>
     </section>
 
-    <a class="sp-dashboard-link" href="http://localhost:8090/transcribe.html?fromExtension=1" target="_blank" rel="noopener" data-sp-i18n="act.send">
+    <a class="sp-dashboard-link" href="http://localhost:8090/transcribe.html?fromExtension=1" id="sendLink" target="_blank" rel="noopener" data-sp-i18n="act.send">
       Send Transcript to Web App &amp; Open ↗
     </a>
     <a class="sp-dashboard-link" href="http://localhost:8090" target="_blank" rel="noopener" data-sp-i18n="act.open">
       Open Full Kanban Dashboard ↗
-    </a>
-  </main>
+    </a>  </main>
 
   <script src="sidepanel.js"></script>
 </body>

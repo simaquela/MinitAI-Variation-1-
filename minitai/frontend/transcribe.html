@@ -701,20 +701,26 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
 
     /* Receive the transcript captured in the Chrome extension side panel.
      * The extension's handoff.js content script posts it here because the
-     * panel (chrome-extension:// origin) cannot touch this page's storage. */
+     * panel (chrome-extension:// origin) cannot touch this page's storage.
+     * The captured transcript REPLACES the demo sample text (appending used
+     * to mix the meeting into the sample content and lose the title), and
+     * the panel's title/participants come along. With openReview set (the
+     * "Open Full Kanban Dashboard" link in the panel) the page continues
+     * straight into the ILMU analysis → review flow so the captured minutes
+     * become board tasks in one click. */
+    let handoffReceived = false;
     window.addEventListener('message', (event) => {
       const msg = event.data;
       if (event.source !== window || msg?.source !== 'minitai-extension' || msg?.type !== 'TRANSCRIPT_HANDOFF') return;
       if (msg.transcript && msg.transcript.trim()) {
-        if (transcriptEl.value.trim()) {
-          transcriptEl.value = transcriptEl.value.trimEnd() + ' ' + msg.transcript.trim();
-        } else {
-          transcriptEl.value = msg.transcript.trim();
-        }
+        transcriptEl.value = msg.transcript.trim();
         updateCounts();
+        if (msg.title && msg.title.trim()) {
+          document.getElementById('meetingTitle').value = msg.title.trim();
+        }
         // The panel's participant list comes along with the transcript so the
         // speaker chips are ready immediately on this screen.
-        if (Array.isArray(msg.participants) && msg.participants.length && !participants.length) {
+        if (Array.isArray(msg.participants) && msg.participants.length) {
           participants = msg.participants.slice(0, 12).map(p => String(p).trim()).filter(Boolean);
           participantsInput.value = participants.join(', ');
           renderSpeakerChips();
@@ -726,6 +732,12 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
           type: 'success',
           timeout: 6000,
         });
+        handoffReceived = true;
+        if (msg.openReview) {
+          // Run the same Analyze path the button uses — review.html then
+          // loads the transcript from minitai.pendingTranscript.
+          document.getElementById('analyzeBtn').click();
+        }
       }
     });
   </script>

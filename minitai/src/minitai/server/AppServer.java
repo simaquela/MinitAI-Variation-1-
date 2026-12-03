@@ -422,7 +422,10 @@ public class AppServer {
         // Counts are taken from the authoritative tasks array, so stale
         // department counts can never let an overflow task through.
         // Departments resolve by routing key OR current display name so a
-        // renamed department still routes correctly.
+        // renamed department still routes correctly, and the slot index is
+        // derived from the RESOLVED department (routing key), so a renamed
+        // department is counted against its own column, never the Operations
+        // fallback slot.
         fileManager.rebuildDepartmentTasks();
         int[] incomingCounts = new int[DEPARTMENT_NAMES.length];
         for (int i = 0; i < tasksArr.length(); i++) {
@@ -430,9 +433,10 @@ public class AppServer {
             String dept = resolveLiveDepartment(t.getString("department"));
             Department existing = fileManager.findDepartment(dept);
             int base = existing == null ? 0 : existing.getTaskCount();
+            String routingKey = existing == null ? IlmuAiService.normalizeDepartment(dept) : existing.getRoutingKey();
             int idx = -1;
             for (int di = 0; di < DEPARTMENT_NAMES.length; di++) {
-                if (DEPARTMENT_NAMES[di].equals(dept)) { idx = di; break; }
+                if (DEPARTMENT_NAMES[di].equals(routingKey)) { idx = di; break; }
             }
             int slot = idx < 0 ? DEPARTMENT_NAMES.length - 1 : idx;
             incomingCounts[slot]++;
@@ -441,7 +445,6 @@ public class AppServer {
                 return;
             }
         }
-
         // 3. persist meeting
         String meetingId = fileManager.nextMeetingId();
         fileManager.addMeeting(new Meeting(meetingId, title.trim(), date.trim(),

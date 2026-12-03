@@ -48,6 +48,27 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       captionsOn: message.captionsOn,
     }).catch(() => {});
   }
+  if (message?.type === 'WEB_SESSION') {
+    // The website (localhost tab) signed in or out — mirror the session into
+    // the side panel so both surfaces share the same core user data. Newest
+    // wins: a legacy website session (at = 0, stored before this sync
+    // existed) must never overwrite a real extension login, and a genuine
+    // website sign-in/out (real timestamp) always supersedes it.
+    chrome.storage.local.get('minitai.extensionUser').then((store) => {
+      const existing = store['minitai.extensionUser'];
+      const at = typeof message.at === 'number' ? message.at : 0;
+      if (existing && typeof existing.at === 'number' && existing.at > at) return; // older — ignore
+      return chrome.storage.local.set({
+        'minitai.extensionUser': { at, user: message.user || null },
+      }).then(() => {
+        chrome.runtime.sendMessage({
+          type: 'WEB_SESSION_RELAY',
+          user: message.user || null,
+          at,
+        }).catch(() => { /* panel closed — storage entry covers the next open */ });
+      });
+    }).catch(() => {});
+  }
   sendResponse({ ok: true });
   return false;
 });

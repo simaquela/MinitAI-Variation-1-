@@ -102,6 +102,8 @@ const I18N = {
     'dash.toast.deleted.title': 'Task Deleted',
     'dash.toast.deleted.msg': 'Task removed from the department board (tasks.txt updated).',
     'dash.toast.backend.msg': 'Could not reach the Java server — is it running on localhost:8090?',
+    'dash.toast.extCommit.title': 'Tasks Committed from Chrome Extension',
+    'dash.toast.extCommit.msg': '{n} task(s) from the side panel capture were committed (meeting {id}) and are now on the board below.',
 
     /* ---------- dashboard: expandable cards & department drill-down ---------- */
     'dash.expand.title': 'View details and explanation',
@@ -362,6 +364,8 @@ const I18N = {
     'dash.toast.deleted.title': 'Tugas Dipadam',
     'dash.toast.deleted.msg': 'Tugas dibuang daripada papan jabatan (tasks.txt dikemas kini).',
     'dash.toast.backend.msg': 'Pelayan Java tidak dapat dihubungi — adakah ia berjalan di localhost:8090?',
+    'dash.toast.extCommit.title': 'Tugas Dikomit daripada Ekstensi Chrome',
+    'dash.toast.extCommit.msg': '{n} tugas daripada rakaman panel sisi telah dikomit (mesyuarat {id}) dan kini berada di papan di bawah.',
 
     /* ---------- papan pemuka: kad boleh kembang & halaman jabatan ---------- */
     'dash.expand.title': 'Lihat butiran dan penjelasan',

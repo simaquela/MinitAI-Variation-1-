@@ -13,3 +13,6 @@ minitai/server.log
 # OS junk
 Thumbs.db
 .DS_Store
+
+# Agent session tooling
+.jscheck/

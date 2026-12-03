@@ -1,27 +1,111 @@
 /* MinitAI — localhost handoff bridge (content script).
- * Runs only on http://localhost:8090/transcribe.html. The side panel cannot
- * write into the page's localStorage (different origin), so the extension
- * handoff value in chrome.storage.local is relayed into the page through a
- * window.postMessage — the page listens for it and fills the transcript box.
+ * Runs on http://localhost:8090 pages. The side panel (chrome-extension://
+ * origin) cannot write the page's localStorage, so everything the panel
+ * stages in chrome.storage.local is relayed into the page through
+ * window.postMessage:
+ *   - TRANSCRIPT_HANDOFF on /transcribe.html?fromExtension=1: the captured
+ *     transcript REPLACES the demo sample text in the box (it used to append,
+ *     which mixed the meeting into the sample content), together with the
+ *     meeting title, participants and an openReview flag that sends the page
+ *     straight to the review flow.
+ *   - EXTENSION_USER_SESSION on every page: the extension login/logout, so
+ *     signing in on the panel signs the website in with the same core user
+ *     data (username, full name, role).
+ * Messages are posted only after the page fully loaded — posting earlier
+ * (document_start) raced the page's own script registration and the message
+ * was silently dropped on some loads.
  */
 (() => {
   if (window.__minitaiHandoffLoaded) return;
   window.__minitaiHandoffLoaded = true;
 
   const HANDOFF_KEY = 'minitai.extensionHandoff';
+  const USER_KEY = 'minitai.extensionUser';
+  const BROADCAST_KEY = 'minitai.userBroadcast';
+
+  // Resolve when the page (including its inline scripts and their message
+  // listeners) has fully loaded, so no postMessage is ever dropped.
+  function whenPageReady(fn) {
+    if (document.readyState === 'complete') fn();
+    else window.addEventListener('load', () => fn(), { once: true });
+  }
+
+  // Relay the extension's login session to the page. The page adopts it only
+  // when it is newer than the website's own last sign-in/out.
+  whenPageReady(() => {
+    chrome.storage.local.get(USER_KEY).then((store) => {
+      const wrapped = store[USER_KEY];
+      if (!wrapped) return;
+      if (Date.now() - (wrapped.at || 0) > 7 * 24 * 60 * 60 * 1000) return; // stale
+      window.postMessage({
+        source: 'minitai-extension',
+        type: 'EXTENSION_USER_SESSION',
+        user: wrapped.user,
+        at: wrapped.at,
+      }, '*');
+    }).catch(() => {});
+  });
+
+  // Relay commit notifications from the panel to an open dashboard tab.
+  // This is a listener, not a dispatch — safe to register immediately.
+  chrome.runtime.onMessage.addListener((message, _sender, _sendResponse) => {
+    if (message?.type === 'EXTENSION_COMMITTED') {
+      window.postMessage({
+        source: 'minitai-extension',
+        type: 'EXTENSION_COMMITTED',
+        tasks: message.tasks,
+        committedTasks: message.committedTasks,
+        meetingId: message.meetingId,
+      }, '*');
+    }
+  });
+
+  // Report website-side sign-in / sign-out to the extension so the panel
+  // mirrors the same core user session. Sessions created before this sync
+  // existed have no broadcast entry — they are reported with timestamp 0 so
+  // the extension still picks the user up, without ever overriding a newer
+  // extension-side login.
+  let lastBroadcast = -1;
+  function reportSession() {
+    let user = null;
+    let at = 0;
+    try {
+      const entry = JSON.parse(localStorage.getItem(BROADCAST_KEY) || 'null');
+      if (entry && typeof entry.at === 'number') {
+        user = entry.user || null;
+        at = entry.at;
+      } else {
+        user = JSON.parse(localStorage.getItem('minitai.user') || 'null'); // legacy session
+        at = 0;
+      }
+    } catch { /* corrupted entry — ignore */ }
+    if (at === lastBroadcast) return; // unchanged
+    lastBroadcast = at;
+    chrome.runtime.sendMessage({ type: 'WEB_SESSION', user, at })
+      .catch(() => { /* service worker asleep — next panel open reads storage */ });
+  }
+  reportSession();
+  window.addEventListener('storage', (e) => {
+    if (e.key === BROADCAST_KEY || e.key === 'minitai.user') reportSession();
+  });
+
   const params = new URLSearchParams(location.search);
   if (!params.get('fromExtension')) return;
 
-  chrome.storage.local.get(HANDOFF_KEY).then((store) => {
-    const handoff = store[HANDOFF_KEY];
-    if (!handoff || !handoff.transcript) return;
-    // Only recent handoffs apply (older than 10 minutes are stale).
-    if (Date.now() - (handoff.at || 0) > 10 * 60 * 1000) return;
-    window.postMessage({
-      source: 'minitai-extension',
-      type: 'TRANSCRIPT_HANDOFF',
-      transcript: handoff.transcript,
-      participants: handoff.participants,
-    }, '*');
-  }).catch(() => {});
+  whenPageReady(() => {
+    chrome.storage.local.get(HANDOFF_KEY).then((store) => {
+      const handoff = store[HANDOFF_KEY];
+      if (!handoff || !handoff.transcript) return;
+      // Only recent handoffs apply (older than 10 minutes are stale).
+      if (Date.now() - (handoff.at || 0) > 10 * 60 * 1000) return;
+      window.postMessage({
+        source: 'minitai-extension',
+        type: 'TRANSCRIPT_HANDOFF',
+        transcript: handoff.transcript,
+        participants: handoff.participants,
+        title: handoff.title,
+        openReview: !!handoff.openReview,
+      }, '*');
+    }).catch(() => {});
+  });
 })();

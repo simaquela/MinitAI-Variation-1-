@@ -1,3 +1,0 @@
-admin|admin123|Ahmad Fariz|Meeting Host
-lead|lead123|Nurul Aina|Department Lead
-alvin.hjx|secret99|Alvin Ho Jin Xian|Department Lead

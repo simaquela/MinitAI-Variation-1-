@@ -28,6 +28,18 @@ const TYPE_TO_API = { UrgentTask: 'URGENT', ClientDeliverable: 'CLIENT', Routine
    ============================================================ */
 const SP_I18N = {
   en: {
+    'login.title': 'Sign in to MinitAI',
+    'login.user': 'Email or Username',
+    'login.pass': 'Password',
+    'login.submit': 'Sign In',
+    'login.submitting': 'Signing in…',
+    'login.logout': 'Log out',
+    'login.hint': 'Same account as the web app — tasks you commit here land on your board.',
+    'login.err.failed': 'Sign-in failed — is the MinitAI Java server running on localhost:8090?',
+    'login.err.invalid': 'Invalid username or password.',
+    'login.err.empty': 'Enter a username and password.',
+    'login.toast.welcome': 'Welcome back, {name}! You are signed in on the extension and the web app.',
+    'login.toast.bye': 'Signed out. The transcript captured in this panel is kept.',
     'cap.title': 'Live Transcription',
     'cap.record': 'Record Mic → ILMU ASR',
     'cap.stop': 'Stop Mic Capture',
@@ -85,6 +97,18 @@ const SP_I18N = {
     'hint.detected': 'Detected {platform}. Mic recording needs no captions — caption sync is optional.',
   },
   ms: {
+    'login.title': 'Log masuk ke MinitAI',
+    'login.user': 'E-mel atau Nama Pengguna',
+    'login.pass': 'Kata Laluan',
+    'login.submit': 'Log Masuk',
+    'login.submitting': 'Sedang log masuk…',
+    'login.logout': 'Log keluar',
+    'login.hint': 'Akaun yang sama dengan aplikasi web — tugas yang dikomit di sini masuk ke papan anda.',
+    'login.err.failed': 'Log masuk gagal — adakah pelayan Java MinitAI berjalan di localhost:8090?',
+    'login.err.invalid': 'Nama pengguna atau kata laluan tidak sah.',
+    'login.err.empty': 'Masukkan nama pengguna dan kata laluan.',
+    'login.toast.welcome': 'Selamat kembali, {name}! Anda telah log masuk di ekstensi dan aplikasi web.',
+    'login.toast.bye': 'Telah log keluar. Transkrip yang dirakam dalam panel ini dikekalkan.',
     'cap.title': 'Transkripsi Langsung',
     'cap.record': 'Rakam Mic → ILMU ASR',
     'cap.stop': 'Hentikan Rakaman Mic',
@@ -161,6 +185,10 @@ function applyPanelLang() {
   document.querySelectorAll('[data-sp-i18n-placeholder]').forEach((el) => {
     el.placeholder = tt(el.getAttribute('data-sp-i18n-placeholder'));
   });
+  document.querySelectorAll('[data-sp-i18n-title]').forEach((el) => {
+    el.title = tt(el.getAttribute('data-sp-i18n-title'));
+    el.setAttribute('aria-label', el.title);
+  });
   document.querySelectorAll('.sp-lang-btn').forEach((btn) => {
     btn.classList.toggle('is-active', btn.getAttribute('data-sp-lang') === panelLang);
   });
@@ -169,6 +197,9 @@ function applyPanelLang() {
   }
   if (typeof els !== 'undefined' && els.syncLabel && !els.syncToggle.checked) {
     els.syncLabel.textContent = tt('cap.sync');
+  }
+  if (typeof els !== 'undefined' && els.loginBtn) {
+    els.loginBtn.textContent = els.loginBtn.disabled ? tt('login.submitting') : tt('login.submit');
   }
 }
 
@@ -184,6 +215,9 @@ document.querySelectorAll('.sp-lang-btn').forEach((btn) => {
     panelLang = btn.getAttribute('data-sp-lang') === 'ms' ? 'ms' : 'en';
     chrome.storage.local.set({ [SP_LANG_KEY]: panelLang }).catch(() => {});
     applyPanelLang();
+    // Notify bits that translate themselves outside applyPanelLang
+    // (the Clear Transcript button label).
+    window.dispatchEvent(new CustomEvent('minitai:panellangchange', { detail: { lang: panelLang } }));
   });
 });
 
@@ -212,7 +246,153 @@ const els = {
   commitError: document.getElementById('commitError'),
   participantsInput: document.getElementById('participantsInput'),
   speakerChips: document.getElementById('speakerChips'),
+  loginCard: document.getElementById('loginCard'),
+  loginUsername: document.getElementById('loginUsername'),
+  loginPassword: document.getElementById('loginPassword'),
+  loginBtn: document.getElementById('loginBtn'),
+  loginError: document.getElementById('loginError'),
+  userChip: document.getElementById('userChip'),
+  userAvatar: document.getElementById('userAvatar'),
+  userName: document.getElementById('userName'),
+  userRole: document.getElementById('userRole'),
+  logoutBtn: document.getElementById('logoutBtn'),
 };
+
+/* ---------- Extension login (shares users.txt with the web app) ----------
+ * POST /api/login authenticates against the same users.txt the website
+ * uses, so one account works in both places. The core session (username,
+ * full name, role) is kept in chrome.storage.local and pushed INTO the
+ * website's localStorage.minitai.user by the handoff bridge (the panel's
+ * chrome-extension:// origin cannot touch the localhost origin directly).
+ * When the panel opens, a fresh website session (sign-in or sign-out)
+ * registered in storage is pulled INTO the extension, keeping both sides
+ * in step. */
+const USER_KEY = 'minitai.panelUser';
+let sessionSyncedAt = 0; // timestamp of the newest login/logout across both surfaces
+
+function showLoginError(message) {
+  if (!els.loginError) return;
+  els.loginError.textContent = message;
+  els.loginError.classList.remove('sp-error--hidden');
+}
+
+function hideLoginError() {
+  if (els.loginError) els.loginError.classList.add('sp-error--hidden');
+}
+
+function renderUser() {
+  const signedIn = !!panelUser;
+  if (els.loginCard) els.loginCard.classList.toggle('sp-card--hidden', signedIn);
+  if (els.userChip) els.userChip.hidden = !signedIn;
+  if (signedIn) {
+    const initials = String(panelUser.name || panelUser.username || '?')
+      .split(' ').map(p => p[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
+    els.userAvatar.textContent = initials || '?';
+    els.userName.textContent = panelUser.name || panelUser.username;
+    els.userRole.textContent = panelUser.role || '';
+  }
+}
+
+async function savePanelUser() {
+  sessionSyncedAt = Date.now();
+  try {
+    if (panelUser) {
+      await chrome.storage.local.set({
+        [USER_KEY]: panelUser,
+        // The website reads this on load and adopts the session, so signing
+        // in on the extension also signs the web app in.
+        'minitai.extensionUser': { at: sessionSyncedAt, user: panelUser },
+      });
+    } else {
+      await chrome.storage.local.remove([USER_KEY]);
+      await chrome.storage.local.set({
+        // A sign-out on the panel is also broadcast with its timestamp.
+        'minitai.extensionUser': { at: sessionSyncedAt, user: null },
+      });
+    }
+  } catch { /* storage unavailable — session lives for this panel only */ }
+}
+
+function setPanelUser(user, { persist = true } = {}) {
+  panelUser = user;
+  renderUser();
+  if (persist) savePanelUser();
+}
+
+let panelUser = null;
+
+els.loginBtn?.addEventListener('click', async () => {
+  const username = els.loginUsername.value.trim();
+  const password = els.loginPassword.value;
+  hideLoginError();
+  if (!username || !password) {
+    showLoginError(tt('login.err.empty'));
+    return;
+  }
+  els.loginBtn.disabled = true;
+  els.loginBtn.textContent = tt('login.submitting');
+  try {
+    const res = await fetch(`${API_BASE}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showLoginError(res.status === 400 ? tt('login.err.invalid') : `${tt('login.err.failed')} (HTTP ${res.status})`);
+      return;
+    }
+    setPanelUser({
+      username: data.username || username,
+      name: data.fullName || data.username || username,
+      role: data.role || '',
+    });
+    showToastPanel(tt('login.toast.welcome', { name: panelUser.name }));
+  } catch {
+    showLoginError(tt('login.err.failed'));
+  } finally {
+    els.loginBtn.disabled = false;
+    els.loginBtn.textContent = tt('login.submit');
+  }
+});
+
+els.loginPassword?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') els.loginBtn.click();
+});
+
+els.logoutBtn?.addEventListener('click', () => {
+  setPanelUser(null);
+  showToastPanel(tt('login.toast.bye'));
+});
+
+// Restore the last panel session on open, then check whether the website
+// logged in/out more recently and mirror that into the extension.
+(async () => {
+  try {
+    const store = await chrome.storage.local.get([USER_KEY, 'minitai.extensionUser']);
+    const web = store['minitai.extensionUser'];
+    if (web && typeof web.at === 'number') {
+      sessionSyncedAt = web.at;
+      panelUser = web.user || null; // most recent cross-surface session wins
+    } else if (store[USER_KEY]) {
+      panelUser = store[USER_KEY]; // legacy panel-only login
+    }
+    renderUser();
+  } catch { /* storage unavailable — stay signed out */ }
+})();
+
+// A tab on the website just signed in or out — handoff.js posts it here via
+// the background worker. Newest session wins so both surfaces agree.
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === 'WEB_SESSION_RELAY') {
+    const at = message.at || 0;
+    if (at >= (sessionSyncedAt || 0)) {
+      sessionSyncedAt = at;
+      panelUser = message.user || null;
+      renderUser();
+    }
+  }
+});
 
 let tasks = [];
 let recording = false;
@@ -855,24 +1035,46 @@ function renderTasks() {
   els.commitError.classList.add('sp-error--hidden');
   els.taskCount.textContent = tasks.length;
 
+  // NOTE: no inline onchange/onclick handlers here — extension pages enforce
+  // a Content Security Policy that BLOCKS inline event handlers (they were
+  // silently never fired, so panel edits to task rows were lost). Edits are
+  // wired with delegated listeners on the list container instead.
   els.taskList.innerHTML = tasks.length
     ? tasks.map((t, i) => `
-      <div class="sp-task-row">
-        <input class="sp-task-row__title" value="${t.title.replace(/"/g, '&quot;')}"
-          onchange="tasks[${i}].title = this.value" />
+      <div class="sp-task-row" data-index="${i}">
+        <input class="sp-task-row__title" data-field="title" value="${t.title.replace(/"/g, '&quot;')}" />
         <div class="sp-task-row__fields">
-          <select onchange="tasks[${i}].department = this.value">
+          <select data-field="department">
             ${DEPTS.list.map(d => `<option ${d === t.department ? 'selected' : ''}>${d}</option>`).join('')}
           </select>
-          <select onchange="tasks[${i}].type = this.value">
+          <select data-field="type">
             ${TYPES.map(y => `<option ${y === t.type ? 'selected' : ''}>${y}</option>`).join('')}
           </select>
-          <input type="number" min="1" max="60" value="${t.deadlineDays}"
-            onchange="tasks[${i}].deadlineDays = parseInt(this.value, 10) || 1" title="Deadline (days)" />
+          <input type="number" min="1" max="60" data-field="deadlineDays" value="${t.deadlineDays}" title="Deadline (days)" />
         </div>
       </div>`).join('')
     : `<div class="sp-empty">${tt('act.noTasks')}</div>`;
 }
+
+/* Delegated edit handling: one listener covers all current and future rows. */
+els.taskList.addEventListener('change', (e) => {
+  const row = e.target.closest('.sp-task-row');
+  const field = e.target.getAttribute('data-field');
+  if (!row || !field) return;
+  const task = tasks[parseInt(row.getAttribute('data-index'), 10)];
+  if (!task) return;
+  if (field === 'title') {
+    task.title = e.target.value;
+  } else if (field === 'department') {
+    task.department = e.target.value;
+  } else if (field === 'type') {
+    task.type = e.target.value;
+  } else if (field === 'deadlineDays') {
+    task.deadlineDays = parseInt(e.target.value, 10) || 1;
+  }
+  session.taskRows = tasks;
+  saveSession();
+});
 
 /* ---------- Commit to Dashboard ---------- */
 els.commitBtn.addEventListener('click', async () => {
@@ -909,9 +1111,25 @@ els.commitBtn.addEventListener('click', async () => {
       const body = await res.text();
       throw new Error(body || `commit failed: ${res.status}`);
     }
+    const data = await res.json().catch(() => ({}));
     els.commitBtn.textContent = tt('act.committed');
     els.commitError.classList.add('sp-error--hidden');
     showToastPanel(tt('toast.committed'));
+    // Tell any already-open localhost tab that tasks landed on the board —
+    // the dashboard reloads itself and shows a success banner. sessionStorage
+    // on the website cannot be written cross-origin, so the banner state is
+    // carried in the message instead.
+    try {
+      const tabs = await chrome.tabs.query({ url: 'http://localhost:8090/*' });
+      for (const tab of tabs) {
+        chrome.tabs.sendMessage(tab.id, {
+          type: 'EXTENSION_COMMITTED',
+          tasks: data.tasks || [],
+          committedTasks: data.committedTasks || 0,
+          meetingId: data.meetingId || '',
+        }).catch(() => { /* tab not listening — it refreshes on focus */ });
+      }
+    } catch { /* tabs API unavailable — dashboard still refreshes on focus */ }
   } catch (err) {
     let message = `${tt('err.commitFailed')} (${err.message})`;
     if (err.message.includes('DepartmentCapacityExceededException')) {
@@ -955,22 +1173,52 @@ clearBtn.addEventListener('click', () => {
   showMicStatus(tt('st.newSession'), 'live');
 });
 
-const sendLink = document.querySelector('a[href*="fromExtension=1"]');
+const sendLink = document.getElementById('sendLink');
 if (sendLink) sendLink.parentElement.insertBefore(clearBtn, sendLink);
 
 /* ---------- Send to Web App ----------
- * The link navigates to /transcribe.html?fromExtension=1 which pulls this
- * transcript from chrome.storage.local (the panel and the localhost page run
- * different origins, so localStorage can't be shared). */
-sendLink?.addEventListener('click', () => {
-  // Persist the latest transcript text right before the handoff, then place a
-  // copy in the key the web app polls for.
+ * Both links ("Send Transcript to Web App" and "Open Full Kanban Dashboard")
+ * stage the panel's content into chrome.storage.local BEFORE navigating — the
+ * write is awaited so the page load can never beat it (the old fire-and-forget
+ * set() could lose the transcript to the navigation race). The dashboard link
+ * carries a flag telling the website to open the review flow immediately, so
+ * the captured minutes become board tasks in one click. */
+async function stageHandoff(dest) {
   session.transcript = els.transcript.value;
   session.taskRows = tasks;
   session.participants = participants;
   session.speakingIdx = speakingIdx;
-  chrome.storage.local.set({
-    [STORE_KEY]: session,
-    'minitai.extensionHandoff': { transcript: els.transcript.value, at: Date.now(), participants },
-  }).catch(() => {});
+  try {
+    await chrome.storage.local.set({
+      [STORE_KEY]: session,
+      'minitai.extensionHandoff': {
+        transcript: els.transcript.value,
+        at: Date.now(),
+        participants,
+        title: sessionTitle(),
+        openReview: dest === 'dashboard',
+      },
+    });
+  } catch { /* storage write failed — page shows its no-transcript hint */ }
+}
+
+function sessionTitle() {
+  if (session.startedAt) {
+    return 'Side Panel Capture ' + new Date(session.startedAt)
+      .toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+  return 'Side Panel Capture ' + new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+sendLink?.addEventListener('click', async (e) => {
+  e.preventDefault();
+  await stageHandoff('transcribe');
+  window.open('http://localhost:8090/transcribe.html?fromExtension=1', '_blank', 'noopener');
+});
+
+const openLink = document.querySelector('a[href="http://localhost:8090"]');
+openLink?.addEventListener('click', async (e) => {
+  e.preventDefault();
+  await stageHandoff('dashboard');
+  window.open('http://localhost:8090/transcribe.html?fromExtension=1', '_blank', 'noopener');
 });
