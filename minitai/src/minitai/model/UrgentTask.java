@@ -18,12 +18,14 @@ public class UrgentTask extends Task {
 
     @Override
     public int calculatePriorityScore() {
-        return 90 + Math.max(0, 10 - deadlineDays);
+        return 90 + urgencyBonus();
     }
 
     @Override
     public String getDeadlineWarning() {
-        return "CRITICAL ESCALATION: Action required within " + deadlineDays + " day(s)";
+        String common = commonDeadlineWarning();
+        if (common != null) return common;
+        return "CRITICAL ESCALATION: Action required " + dueText();
     }
 
     @Override

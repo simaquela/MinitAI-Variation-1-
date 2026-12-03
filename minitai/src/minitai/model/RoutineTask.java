@@ -17,12 +17,14 @@ public class RoutineTask extends Task {
 
     @Override
     public int calculatePriorityScore() {
-        return 40 + Math.max(0, 10 - deadlineDays);
+        return 40 + urgencyBonus();
     }
 
     @Override
     public String getDeadlineWarning() {
-        return "STANDARD SCHEDULE: Complete within " + deadlineDays + " day(s)";
+        String common = commonDeadlineWarning();
+        if (common != null) return common;
+        return "STANDARD SCHEDULE: Complete " + dueText();
     }
 
     @Override

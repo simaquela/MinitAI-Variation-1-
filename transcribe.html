@@ -27,11 +27,11 @@
         <div style="display: grid; grid-template-columns: 1.6fr 1fr; gap: 12px;">
           <div class="field" style="margin-bottom: 12px;">
             <label class="field__label" for="meetingTitle" data-i18n="trans.label.meetingTitle">Meeting Title</label>
-            <input class="input" id="meetingTitle" value="Weekly Sync — Q4 Client Pitch Preparation" />
+            <input class="input" id="meetingTitle" value="" data-i18n-placeholder="trans.title.ph" placeholder="e.g. Weekly sync — Q4 client pitch" />
           </div>
           <div class="field" style="margin-bottom: 12px;">
             <label class="field__label" for="meetingDate" data-i18n="trans.label.date">Date</label>
-            <input class="input" id="meetingDate" type="date" value="2026-11-27" />
+            <input class="input" id="meetingDate" type="date" value="" />
           </div>
         </div>
 
@@ -111,7 +111,7 @@
             <span id="asrStatusText">Waiting…</span>
           </div>
           <div class="transcript-box">
-            <textarea class="textarea" id="transcript" spellcheck="false">Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah, finance check budget sekali, engineering fix login bug asap.</textarea>
+            <textarea class="textarea" id="transcript" spellcheck="false" data-i18n-placeholder="trans.transcript.ph" placeholder="Start recording, paste a transcript here, upload a .txt file, or load the sample meeting."></textarea>
             <div class="transcript-box__count" id="countRow"><span id="charCount">112</span> characters · <span id="wordCount">24</span> words</div>
           </div>
         </div>
@@ -124,6 +124,13 @@
 
       <!-- Right column: live tips & status -->
       <aside style="display: flex; flex-direction: column; gap: 16px;">
+        <!-- Follow-up agenda: earlier open tasks, most urgent first (from the Java backend) -->
+        <section class="followup" id="agendaPanel" hidden aria-labelledby="agendaTitle" style="margin-bottom: 0;">
+          <h2 class="followup__title" id="agendaTitle" data-i18n="follow.agenda.title">Open tasks to follow up</h2>
+          <p class="followup__sub" data-i18n="follow.agenda.sub">Ask about these during the meeting. When someone says one is done, MinitAI suggests closing it on the review screen.</p>
+          <ul class="followup__list" id="agendaList"></ul>
+        </section>
+
         <section class="card panel">
           <div class="ai-status">
             <div class="ai-status__icon">
@@ -168,6 +175,37 @@
   <script src="app.js"></script>
   <script>
     renderShell('transcribe');
+
+    // New meetings default to today's date (local time), not a fixed demo date.
+    (() => {
+      const now = new Date();
+      const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const dateEl = document.getElementById('meetingDate');
+      if (!dateEl.value) dateEl.value = iso;
+    })();
+
+    /* Earlier open tasks to chase in this meeting (sorted by due date in Java). */
+    let agendaTasks = [];
+    function renderAgenda() {
+      const panel = document.getElementById('agendaPanel');
+      panel.hidden = !agendaTasks.length;
+      const shown = agendaTasks.slice(0, 6);
+      const more = agendaTasks.length - shown.length;
+      const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      document.getElementById('agendaList').innerHTML = shown.map(task => `
+        <li class="followup__item">
+          <div class="followup__body">
+            <span class="followup__name" style="display:block">${esc(task.title)}</span>
+            <span class="followup__meta">${esc(task.department)} · ${esc(task.taskId)}</span>
+          </div>
+          ${MinitAI.dueChip(task)}
+        </li>`).join('') + (more > 0 ? `<li class="followup__more">${esc(t('follow.agenda.more', { n: more }))}</li>` : '');
+    }
+    fetch(`${MinitAIDepts.API}/api/tasks/open?username=${encodeURIComponent(MinitAI.username() || '')}`)
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { agendaTasks = (data && data.tasks) || []; renderAgenda(); })
+      .catch(() => { /* server down: the rest of the page still works */ });
+    window.addEventListener('minitai:langchange', renderAgenda);
 
     const transcriptEl = document.getElementById('transcript');
     const recordBtn = document.getElementById('recordBtn');
@@ -1114,6 +1152,8 @@ Okay lagi satu, operations please book the boardroom for rehearsal hari Selasa, 
 Finance, kalau budget overshoot lagi tell me early ya, jangan last minute. Engineering tuh, login bug tu dah lama pending, client dah komplen dua kali.
 Marketing, slides tu jangan lupa include the new pricing table kan. Client tuh quite particular one.
 Last sekali, everyone update your status in the tracker by Thursday. Meeting adjourned.`;
+      const titleEl = document.getElementById('meetingTitle');
+      if (!titleEl.value.trim()) titleEl.value = 'Weekly Sync — Q4 Client Pitch Preparation';
       updateCounts();
       showToast({ title: t('trans.toast.sample.title'), message: t('trans.toast.sample.msg'), type: 'success', timeout: 3500 });
     });

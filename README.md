@@ -2,6 +2,14 @@
 
 Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU AI.
 
+> **Productivity round (2026-12-03, eighth round).** Business & Productivity features, a redesigned UI and a first-run tutorial:
+> 1. **Real due dates + overdue reminders.** Every task now stores a calendar `dueDate` (meeting date + deadline days, or a date picked on the review screen) and a `completedDate` — new columns 10–11 in tasks.txt; older rows are migrated on load. "Due in 3 days" therefore stays correct after a restart. Java computes `getDaysLeft()`, `isOverdue()` and a due bucket (OVERDUE / TODAY / THIS_WEEK / LATER / DONE); priority scores now rise as the real date approaches (overdue ranks highest). The dashboard opens with **Today's focus** (overdue, due today, next 7 days — sorted in Java with a selection sort); reports gained an Overdue column and due dates.
+> 2. **Meeting-to-meeting follow-up.** Analysis receives the open tasks from earlier meetings. When the new transcript says one is finished ("login bug tu dah fix", "invoice sudah dihantar"), ILMU AI returns it in `completedTaskIds` (offline: `FollowUpDetector` keyword matching). The review screen lists these with the quoted evidence; ticked ones are closed in the same commit (freeing department capacity), and the minutes get a "Follow-up on earlier tasks" section. The New Meeting page shows the open tasks to chase as an agenda.
+> 3. **Ask MinitAI.** A new page (and console option 11) answers questions such as "Bila deadline mockup untuk Client ABC?" from the stored meetings and tasks. `MeetingAssistant` ranks records with keyword scoring in Java, sends only those to `AIHelper.ask()`, and the answer cites `[M-1]`/`[T-3]` sources that link to the meeting history. Offline, it lists the best-matching records instead.
+> 4. **Redesign + onboarding.** New design system (OKLCH palette, Plus Jakarta Sans, labelled sidebar, plain-language task types instead of class names, no gradients or hero-metric cards), a 7-step guided tour that starts on first login (replay with "Take the tour"), an empty-workspace guide, Undo after marking a task done, delete confirmation, a working top search box, and a New Meeting page that starts empty with today's date.
+>
+> New classes: `FollowUpDetector`, `MeetingAssistant`, `AskResult`, `InvalidQuestionException` (42 classes in total). New endpoints: `POST /api/ask`, `GET /api/tasks/open`.
+
 > **Speaker auto-identification round (2026-12-03, seventh round).** The transcript now labels who is talking automatically, with the user's permission:
 > 1. **Permission-based.** A new "Auto-identify speakers" toggle (shown under the participant chips on both the web transcribe page and the extension side panel) opts the meeting into automatic labelling; the very first record-start also asks via a toast. Manual chip clicks ALWAYS override the engine, and voice profiles are per-session — nothing is stored after the meeting.
 > 2. **Voice-print switching.** Each recorded chunk's mean fundamental pitch (mean-removed autocorrelation over 40 ms voiced frames, 80–500 Hz, with octave-error correction) is matched against per-participant rolling pitch profiles (EMA-updated, ±45 Hz tolerance). A voice inside the current speaker's band reinforces their profile; a voice matching another participant's band switches the label; a sustained unknown voice claims the next unprofiled participant after ~0.35 s of evidence (intonation spikes don't flip labels). Algorithm verified live in the browser with synthetic voices: 110→110.0 Hz, 210→209.8 Hz, 95→95.0 Hz, 240→180.6 Hz, silence→0; male-vs-female distinct, same-speaker drift stable.
@@ -86,17 +94,17 @@ The login screen also has a **Demo Quick Login** link (signs in as `admin` throu
 | Rule | Where |
 |------|-------|
 | Java backend for all logic, GUI frontend | `minitai/src/minitai/**` (Java), `minitai/frontend/` (HTML/CSS/JS GUI that only calls the REST API) |
-| ≥10 classes, Week 1–10 topics | 38 classes: models, services, storage, console, server, 13 custom exceptions |
+| ≥10 classes, Week 1–10 topics | 42 classes: models, services, storage, console, server, 14 custom exceptions |
 | Text menu with `Scanner` | `console/ConsoleMenu.java` — login/register, role-based menus, input validation loops |
-| Plain arrays + `int` counters, no Java Collections | `FileManager` (`User[]`, `Meeting[]`, `Task[]`, `Department[]` + counters), `Department.tasks[]`, `ConfigLoader` parallel arrays; loops for search/add/delete (left-shift) |
-| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask` (`calculatePriorityScore()`, `getDeadlineWarning()`); `User` → `MeetingHost` / `DepartmentLead` / `GuestUser` (`canManageMeetings()`, `canEditTasks()`, `isGuest()`, `getRole()`, `getWelcomeMessage()`) |
-| Custom exceptions | `AIServiceException`, `DepartmentCapacityExceededException`, `DuplicateMeetingException`, `InvalidTranscriptException`, `InvalidAudioException`, `InvalidCredentialsException`, `InvalidRegistrationException`, `InvalidMeetingException`, `MeetingNotFoundException`, `TaskNotFoundException`, `UnauthorizedActionException`, `InvalidDepartmentNameException`, `DepartmentNotFoundException` |
+| Plain arrays + `int` counters, no Java Collections | `FileManager` (`User[]`, `Meeting[]`, `Task[]`, `Department[]` + counters), `Department.tasks[]`, `ConfigLoader` parallel arrays; loops for search/add/delete (left-shift); selection sort for Today's focus (`getOpenTasksByDueDate`); score arrays for Ask MinitAI retrieval |
+| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask` (`calculatePriorityScore()`, `getDeadlineWarning()` — both use the shared due-date helpers `urgencyBonus()` / `commonDeadlineWarning()` in `Task`); `User` → `MeetingHost` / `DepartmentLead` / `GuestUser` (`canManageMeetings()`, `canEditTasks()`, `isGuest()`, `getRole()`, `getWelcomeMessage()`) |
+| Custom exceptions | `AIServiceException`, `DepartmentCapacityExceededException`, `DuplicateMeetingException`, `InvalidTranscriptException`, `InvalidAudioException`, `InvalidCredentialsException`, `InvalidRegistrationException`, `InvalidMeetingException`, `MeetingNotFoundException`, `TaskNotFoundException`, `UnauthorizedActionException`, `InvalidDepartmentNameException`, `DepartmentNotFoundException`, `InvalidQuestionException` |
 | Text-file persistence, reload on restart | `users.txt`, `departments.txt`, `meetings.txt`, `tasks.txt` (formats below) |
 | Reports saved to file | `ReportGenerator` → `reports/meeting_<id>.txt`, `reports/summary_<timestamp>.txt` (GUI buttons + console options 6/7) |
-| One AI helper class | `service/AIHelper.java` — `String ask(String prompt)` (and `transcribe(...)` for speech); **every** AI request goes through it |
+| One AI helper class | `service/AIHelper.java` — `String ask(String prompt)` (and `transcribe(...)` for speech); **every** AI request goes through it: meeting analysis + follow-up detection (`IlmuAiService`) and Ask MinitAI (`MeetingAssistant`) |
 | `HttpURLConnection` + String-based JSON | `AIHelper.post()` uses `java.net.HttpURLConnection`; JSON built with string concatenation + `escapeJson`, parsed with `indexOf`/`substring` (`extractStringField`) |
 | API key from `config.txt` | `storage/ConfigLoader.java` reads `config.txt`; `config.example.txt` documents the setup |
-| Fallback: `AIServiceException` | Thrown by `AIHelper` (no key / no internet / bad reply); caught in `IlmuAiService` (offline parser + clear `fallbackMessage`) and `AppServer` (speech) — the rest keeps working |
+| Fallback: `AIServiceException` | Thrown by `AIHelper` (no key / no internet / bad reply); caught in `IlmuAiService` (offline parser + offline follow-up matching + clear `fallbackMessage`), `MeetingAssistant` (shows the matching records) and `AppServer` (speech) — the rest keeps working |
 | AI log | Every AI reply shown to a user is appended to `ai_log.txt` (fallbacks are logged too, and so are lines from the optional browser speech recognition, via `POST /api/asr/browser-log` → `AIHelper.logExternalReply`) |
 | ASR reply parsing | `AIHelper.extractTranscript()` reads the speech-to-text JSON with `indexOf`/`substring`: a top-level `"text"` wins, otherwise the `"text"` of every entry in a `"segments"` array is joined (string-aware bracket matching, no JSON library) |
 
@@ -104,15 +112,18 @@ The login screen also has a **Demo Quick Login** link (signs in as `admin` throu
 
 | Role | Can do |
 |------|--------|
-| **Meeting Host / Manager** | Create meetings (AI analysis + commit), delete tasks, rename departments, toggle task status, export reports |
-| **Department Lead** | View board / history, search, toggle task status, export reports — creating meetings, deleting tasks or renaming departments throws `UnauthorizedActionException` |
-| **Guest** (`GuestUser`, "Login as guest") | Read-only tour of a built-in **sample workspace** (`minitai/demo/*.txt`: 4 history meetings, 16 tasks): view board / history / search, export reports (saved as `reports/sample_*.txt`, header marked SAMPLE DATA). Every change (toggle, analyze, commit, delete, rename) throws `UnauthorizedActionException`. The demo files are opened by a read-only `FileManager`, so they never change. The username `guest` is reserved and cannot be registered |
+| **Meeting Host / Manager** | Create meetings (AI analysis + commit, confirm follow-ups), delete tasks, rename departments, toggle task status, ask MinitAI, export reports |
+| **Department Lead** | View board / history / Today's focus, search, ask MinitAI, toggle task status, export reports — creating meetings, deleting tasks or renaming departments throws `UnauthorizedActionException` |
+| **Guest** (`GuestUser`, "Login as guest") | Read-only tour of a built-in **sample workspace** (`minitai/demo/*.txt`: 4 history meetings, 16 tasks): view board / history / search, ask MinitAI about the sample data, export reports (saved as `reports/sample_*.txt`, header marked SAMPLE DATA). Every change (toggle, analyze, commit, delete, rename) throws `UnauthorizedActionException`. The demo files are opened by a read-only `FileManager`, so they never change. The username `guest` is reserved and cannot be registered |
 
 - A department holds at most **5 PENDING tasks** (`DepartmentCapacityExceededException`); completed tasks do not count, and re-opening a completed task into a full department is refused.
 - Meeting titles are unique, case-insensitive (`DuplicateMeetingException`).
 - A transcript must have at least 15 characters (`InvalidTranscriptException`).
 - Passwords need ≥ 6 characters; usernames are unique (`InvalidRegistrationException`).
-- Task priority (polymorphic): URGENT `90 + max(0, 10 − days)`, CLIENT `75 + …`, ROUTINE `40 + …`.
+- Task priority (polymorphic): URGENT `90 + bonus`, CLIENT `75 + bonus`, ROUTINE `40 + bonus`, where bonus = `10 − days left` clamped to 0–15 (days left come from the real due date, so overdue tasks rank highest).
+- Every task has a real due date. A due date picked on the review screen may not be before the meeting date; otherwise it is meeting date + deadline days.
+- Follow-ups: only an earlier task that is still PENDING can be closed by a later meeting, and only after the Meeting Host ticks it on the review screen. A meeting may be saved with no new tasks if it closes at least one follow-up.
+- Ask MinitAI answers only from the user's own workspace (guests: the sample data); questions must be 3–500 characters (`InvalidQuestionException`).
 
 ## Text File Formats (`minitai/`)
 
@@ -124,11 +135,11 @@ All records are one line each, fields separated by `|`. Newlines inside text are
 | `users.txt` | `username\|password\|fullName\|role` |
 | `departments.txt` | `routingKey\|displayName` |
 | `meetings.txt` | `meetingId\|title\|date\|rawTranscript\|formalMinutes\|participant1;participant2;…` |
-| `tasks.txt` | `taskId\|title\|description\|department\|meetingId\|status\|deadlineDays\|taskType\|notes` (status `PENDING`/`COMPLETED`, type `URGENT`/`CLIENT`/`ROUTINE`) |
+| `tasks.txt` | `taskId\|title\|description\|department\|meetingId\|status\|deadlineDays\|taskType\|notes\|dueDate\|completedDate` (status `PENDING`/`COMPLETED`, type `URGENT`/`CLIENT`/`ROUTINE`, dates `yyyy-MM-dd`, completedDate empty while pending; rows without a dueDate get meeting date + deadlineDays when loaded) |
 | `ai_log.txt` | Blocks of `[yyyy-MM-dd HH:mm:ss] AI REPLY \| source` + request + reply (or `FALLBACK \| feature` + message), separated by a dashed line |
 | `reports/meeting_<id>.txt` | Meeting report: details, participants, formal minutes, task table with priority and deadline warnings, progress |
 | `reports/summary_<timestamp>.txt` | Department summary: per-department pending/completed/type counts (2D int array), capacity, pending tasks sorted by priority |
-| `demo/departments.txt`, `demo/meetings.txt`, `demo/tasks.txt` | Guest-mode sample workspace, same formats as above, loaded read-only (`new FileManager("demo", true)`) |
+| `demo/departments.txt`, `demo/meetings.txt`, `demo/tasks.txt` | Guest-mode sample workspace, same formats as above, loaded read-only (`new FileManager("demo", true)`); its dates are shifted in memory so the newest sample meeting is always 3 days ago |
 | `reports/sample_meeting_<id>.txt`, `reports/sample_summary_<timestamp>.txt` | Reports exported by a Guest from the sample data |
 
 ## Console Menu (Scanner)
@@ -146,7 +157,11 @@ Runs in the same console as the server. Main menu: `1 Login`, `2 Register`, `3 L
 | 7 | Export the department summary report to file | all |
 | 8 | New meeting: analyze a transcript with ILMU AI (type it or load a `.txt`), review/edit/remove tasks, commit | Meeting Host |
 | 9 | Delete a task | Meeting Host |
+| 10 | Today's focus: overdue, due today and due in the next 7 days | all |
+| 11 | Ask MinitAI a question about past meetings (answer + cited sources) | all |
 | 0 | Logout | all |
+
+Option 8 also lists earlier tasks the meeting reported as done and asks which to close on commit (`Y`, `N` or numbers like `1,3`).
 
 Invalid input (letters instead of numbers, out-of-range choices, unknown IDs) is caught and the menu asks again — the program never crashes.
 
@@ -155,24 +170,27 @@ Invalid input (letters instead of numbers, out-of-range choices, unknown IDs) is
 | # | Screen | File | What it does |
 |---|--------|------|--------------|
 | 1 | Login | `minitai/frontend/index.html` | Sign in / register through the Java backend (`/api/login`, `/api/register`), Demo Quick Login (admin), **Login as guest** (read-only sample workspace, yellow banner on every page) |
-| 2 | Dashboard | `minitai/frontend/dashboard.html` | KPI row, 4-column department Kanban (capacity 5/dept), task cards with priority & escalation badges, expandable detail panels, department drill-down links, error toast |
+| 2 | Dashboard | `minitai/frontend/dashboard.html` | One-line summary, **Today's focus** (overdue / due today / next 7 days, tick to complete with Undo), department board (5 open tasks per department) with plain-language type, real due dates and expandable details; first-run guided tour; empty-workspace guide |
 | 2b | Department Detail | `minitai/frontend/department.html` | Per-department page: full task breakdown with explanations, routing profile, priority formula, live capacity |
-| 3 | New Meeting / AI Transcribe | `minitai/frontend/transcribe.html` | **Live ILMU ASR v4.2 voice transcription** (EN / BM) in 5-second chunks, `.txt` upload, sample transcript loader, Manglish→department mapping preview. If ILMU ASR is unavailable, an **optional** "Use browser speech recognition" button appears (Chrome Web Speech, clearly labelled as not ILMU AI; off unless clicked; every recognised line is logged to `ai_log.txt` by the backend) |
-| 4 | Human-in-the-Loop Review | `minitai/frontend/review.html` | Editable **meeting title + participants** above the minutes, editable formal minutes with **AI keyword highlighting** (participants/departments/deadlines), and AI-recommended task rows with **how-to-do-it notes** textareas before commit |
+| 3 | New Meeting / AI Transcribe | `minitai/frontend/transcribe.html` | Starts empty with today's date; **open tasks to follow up** agenda; **Live ILMU ASR v4.2 voice transcription** (EN / BM) in 5-second chunks, `.txt` upload, sample transcript loader, Manglish→department mapping preview. If ILMU ASR is unavailable, an **optional** "Use browser speech recognition" button appears (Chrome Web Speech, clearly labelled as not ILMU AI; off unless clicked; every recognised line is logged to `ai_log.txt` by the backend) |
+| 4 | Human-in-the-Loop Review | `minitai/frontend/review.html` | Editable **meeting title + participants** above the minutes, editable formal minutes with **AI keyword highlighting** (participants/departments/deadlines), AI-recommended task rows with **how-to-do-it notes** and a **due-date picker**, and **earlier tasks reported done** (with the quoted evidence) to confirm before commit |
+| 6 | Ask MinitAI | `minitai/frontend/ask.html` | Ask about past meetings in BM or English; answer with cited `[M-x]`/`[T-x]` sources that open the meeting history; example questions |
 | 5 | Meeting History & Archive | `minitai/frontend/history.html` | Live archive from `/api/meetings` (search runs in Java), Export Meeting Report button: master-detail list with formal minutes, participant chips, original transcript accordion, and task outcomes with how-to notes |
 
-All screens share a persistent navigation shell (dark indigo icon rail + top header with global search, workspace badge, live ILMU AI status pill (from `/api/status`), and user avatar).
+All screens share a persistent navigation shell (labelled sidebar with Dashboard / New meeting / Ask MinitAI / Meeting history / Take the tour / Log out, plus a top bar with meeting search, live ILMU AI status pill (from `/api/status`), theme and language switches, and the user).
 
 ### Try the full flow
 
 1. Open **http://localhost:8090** → sign in (or Demo Quick Login).
-2. Click **"+ New Meeting Transcript"** → the transcript is pre-filled with a realistic Manglish meeting.
+2. Click **New meeting** → **Load Sample Manglish Meeting** (or record / paste your own). The right column lists open tasks to follow up.
 3. Click **"Analyze with ILMU AI"** → Review screen with formalized minutes and AI-recommended tasks.
 4. Edit titles / departments / types / deadlines as needed.
 5. Click **"Approve & Commit to System"** → back on the Dashboard with the new tasks. A rejected commit (department full, duplicate title) shows an error toast instead of navigating away.
 6. Explore **Meeting History** for the archive and click **Export Meeting Report**; on the Dashboard click **Export Summary Report** (files appear in `minitai/reports/`).
 7. Sign in as `lead` / `lead123` to see the Department Lead rules (no New Meeting / delete buttons; the backend also rejects those actions).
 8. Log out and click **Login as guest** to browse the built-in sample meetings and tasks without an account (read-only).
+9. **Follow-up:** record a second meeting that says an earlier task is finished (e.g. "Login bug tu dah fix") — the review screen lists it under "Earlier tasks reported done"; approve and the task is closed.
+10. **Ask MinitAI:** open Ask MinitAI and try "What is overdue right now?" — the answer cites its sources.
 
 ## REST API
 
@@ -186,13 +204,15 @@ Every protected call carries the signed-in `username`; the Java backend looks th
 | `GET` | `/api/status` | AI availability for the status pill (`aiLive`, model, message) |
 | `GET` | `/api/departments` | Live department list with routing keys, display names and pending counts |
 | `POST` | `/api/departments/rename` | Body `{"username","routingKey","newName"}` — Meeting Host only |
-| `GET` | `/api/dashboard` | Departments with tasks + `pendingCount`, meetings, and KPI `stats` counted in Java |
+| `GET` | `/api/dashboard` | Departments with tasks + `pendingCount`, meetings, `stats` (incl. `overdue`, `dueToday`, `dueThisWeek`) counted in Java, `focus` (Today's focus, sorted) and `today`. Every task carries `dueDate`, `completedDate`, `daysLeft`, `dueBucket` |
 | `GET` | `/api/meetings?q=` | Meeting archive with tasks; optional keyword search done in Java |
-| `POST` | `/api/ai/analyze` | Body `{"username","transcript","title","participants","minutesLanguage"}` — Meeting Host only. AI via `AIHelper.ask()`; when ILMU AI is unavailable the reply carries `fallbackMessage` (offline parser) |
+| `POST` | `/api/ai/analyze` | Body `{"username","transcript","title","participants","minutesLanguage"}` — Meeting Host only. AI via `AIHelper.ask()`; when ILMU AI is unavailable the reply carries `fallbackMessage` (offline parser). Also returns `followUps`: earlier open tasks the meeting reports as done, each with `evidence` |
+| `POST` | `/api/ask` | Body `{"username","question"}` → `answer`, `sources` (`id`, `title`, `kind`, `cited`), `aiSource`, optional `fallbackMessage`; any role (guests ask about the sample data); `InvalidQuestionException` |
+| `GET` | `/api/tasks/open?username=` | Open tasks, most urgent first (the New Meeting agenda) |
 | `POST` | `/api/asr/transcribe` | Raw WAV body + `?language=en\|ms\|manglish` + repeated `?participants=` → speech-to-text via `AIHelper.transcribe()`; HTTP 503 `AIServiceException` with a fallback message when unavailable |
 | `GET` | `/api/asr/status` | ASR engine availability |
 | `POST` | `/api/asr/browser-log` | Body `{"username","text","language"}` — logs a line from the optional browser speech recognition to `ai_log.txt` |
-| `POST` | `/api/meetings/commit` | Body `{"username","title","date","transcript","formalMinutes","participants","tasks":[…]}` — Meeting Host only; `DuplicateMeetingException`, `DepartmentCapacityExceededException` (409), `InvalidMeetingException` |
+| `POST` | `/api/meetings/commit` | Body `{"username","title","date","transcript","formalMinutes","participants","tasks":[…],"completeTaskIds":[…]}` (each task may carry a `dueDate`) — Meeting Host only; `DuplicateMeetingException`, `DepartmentCapacityExceededException` (409), `InvalidMeetingException` |
 | `POST` | `/api/tasks/toggle` | Body `{"username","taskId"}` — Meeting Host or Department Lead (Guest → 403); re-opening into a full department is refused |
 | `DELETE` | `/api/tasks?taskId=&username=` | Meeting Host only (`TaskNotFoundException` 404) |
 | `POST` | `/api/reports/meeting` | Body `{"username","meetingId"}` → saves `reports/meeting_<id>.txt` (`MeetingNotFoundException`) |
@@ -250,7 +270,7 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
     ├── src/minitai/
     │   ├── server/AppServer.java   # HTTP server + JSON API + CORS
     │   ├── console/ConsoleMenu.java # Scanner text menu (role-based)
-    │   ├── service/                # AIHelper (all AI calls), WorkspaceService (business rules), ReportGenerator, IlmuAiService, IlmuAsrService, AsrTextNormalizer, AsrAccuracyBenchmark, LiveAsrEval, AnalyzeResult, Json
+    │   ├── service/                # AIHelper (all AI calls), WorkspaceService (business rules), ReportGenerator, IlmuAiService, FollowUpDetector, MeetingAssistant, AskResult, IlmuAsrService, AsrTextNormalizer, AsrAccuracyBenchmark, LiveAsrEval, AnalyzeResult, Json
     │   ├── model/                  # Task (Urgent/Client/Routine), User (MeetingHost/DepartmentLead/GuestUser), Meeting, Department, Report
     │   ├── exception/              # DepartmentCapacityExceededException, DuplicateMeetingException, ...
     │   └── storage/                # FileManager (txt persistence, arrays + counters), ConfigLoader (config.txt)
@@ -260,13 +280,14 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
         ├── transcribe.html         # Screen 3: New meeting & AI transcription
         ├── review.html             # Screen 4: Human-in-the-loop review
         ├── history.html            # Screen 5: Meeting history & archive
-        ├── styles.css              # Teams-inspired design system
-        └── app.js                  # Shared shell, icons, toasts, session state
+        ├── ask.html                # Screen 6: Ask MinitAI
+        ├── styles.css              # Design system (OKLCH tokens, components, tour)
+        └── app.js                  # Shared shell, icons, toasts, session state, due-date helpers, guided tour
 ```
 
 ## Design Notes
 
 - **Live ASR**: `POST /api/asr/transcribe` forwards recorded audio chunks to ILMU ASR v4.2 (`/v1/audio/transcriptions`, multipart). The transcribe page records with a ScriptProcessor into self-contained WAV chunks (5s + 1s rolling overlap) so text streams in while the meeting runs; English and Bahasa Malaysia are selectable, and when ILMU ASR is unavailable the page stops recording and shows the `AIServiceException` fallback message (type or upload the transcript instead). **All-participants capture:** a "Capture all participants" toggle (on by default) mixes the meeting tab's audio (`getDisplayMedia`, "Share tab audio") with the mic in a Web Audio graph, so remote speakers are transcribed alongside the local voice — even with headphones. A live status banner (green recording / blue transcribing / red error, with a running word count) shows exactly what the engine is doing. **Accuracy (2026-12-03 round):** 10,000-case deterministic benchmark — WER 5.94% → 0.08% (98.6% reduction), exact match 54.4% → 98.5%; live TTS→ASR eval 1.52% → 0.96%. See the ASR accuracy round note above for the full error model and fixes.
-- **Palette**: light canvas `#F5F5F5` / `#FFFFFF`, Teams indigo `#4F52B2` / `#6264A7`, slate borders `#E1E1E1`; semantic badges — Red (UrgentTask), Amber (ClientDeliverable), Blue (RoutineTask), Green (Completed).
+- **Design system**: OKLCH tokens with one deep-teal brand hue and neutrals tinted toward it; Plus Jakarta Sans (system fallback); a separately composed dark theme; status colours always paired with text or an icon (red = overdue/urgent, amber = due today/client, blue = routine, green = done); visible keyboard focus and `prefers-reduced-motion` support. Guidelines followed: the *impeccable* frontend-design rules (no gradients, no hero-metric cards, no nested cards, product language instead of class names).
 - **Error handling**: every Java exception reaches the GUI as `{exception, message}` and is shown as a toast with the exact exception name (e.g. `DepartmentCapacityExceededException` when a department already has 5 pending tasks); the console menu prints `[ExceptionName] message`.
 - **Offline fallback**: when the key in `config.txt` is missing or the call fails, `AIHelper` throws `AIServiceException`; `IlmuAiService` catches it, logs it to `ai_log.txt`, returns a clear `fallbackMessage`, and drafts the minutes with the Java Malay/Manglish keyword parser so the demo always works.

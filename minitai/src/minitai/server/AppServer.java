@@ -27,6 +27,8 @@ import minitai.model.Task;
 import minitai.model.User;
 import minitai.service.AIHelper;
 import minitai.service.AnalyzeResult;
+import minitai.service.AskResult;
+import minitai.service.MeetingAssistant;
 import minitai.service.IlmuAiService;
 import minitai.service.IlmuAsrService;
 import minitai.service.Json;
@@ -51,7 +53,8 @@ public class AppServer {
     // read-only sample workspace shown to "Login as guest" (demo/*.txt)
     private final FileManager demoFileManager = new FileManager("demo", true);
     private final WorkspaceService workspace =
-            new WorkspaceService(fileManager, demoFileManager, aiService, new ReportGenerator());
+            new WorkspaceService(fileManager, demoFileManager, aiService, new ReportGenerator(),
+                    new MeetingAssistant(aiHelper));
 
     /** Starts the web server, then the console menu on the same data. */
     public static void main(String[] args) {
@@ -141,6 +144,10 @@ public class AppServer {
             handleAsrTranscribe(exchange);
         } else if ("/api/asr/status".equals(path) && "GET".equals(method)) {
             handleAsrStatus(exchange);
+        } else if ("/api/ask".equals(path) && "POST".equals(method)) {
+            handleAsk(exchange);
+        } else if ("/api/tasks/open".equals(path) && "GET".equals(method)) {
+            handleOpenTasks(exchange);
         } else {
             trySendError(exchange, 404, "RouteNotFoundException", "No route for " + method + " " + path);
         }
@@ -232,6 +239,15 @@ public class AppServer {
         }
         res.put("meetings", meetings);
         res.put("stats", dashboardStats(data));
+        // "Today's focus": overdue, due today and due this week, most urgent first (sorted in Java).
+        Json focus = Json.newArray();
+        Task[] open = data.getOpenTasksByDueDate();
+        for (int i = 0; i < open.length; i++) {
+            if ("LATER".equals(open[i].getDueBucket())) break; // sorted, so the rest are later too
+            focus.add(taskToJson(open[i]));
+        }
+        res.put("focus", focus);
+        res.put("today", Task.today().toString());
         res.put("sampleData", Json.ofBool(data.isReadOnly()));
         res.put("aiSource", aiService.isLiveConfigured() ? IlmuAiService.SOURCE_LIVE : IlmuAiService.SOURCE_OFFLINE);
         sendJson(exchange, 200, res);
@@ -246,13 +262,21 @@ public class AppServer {
         int active = 0;
         int completed = 0;
         int alerts = 0;
+        int overdue = 0;
+        int dueToday = 0;
+        int dueThisWeek = 0;
         for (int i = 0; i < data.getTaskCount(); i++) {
             Task t = data.getTasks()[i];
-            if ("COMPLETED".equals(t.getStatus())) {
+            if (t.isCompleted()) {
                 completed++;
             } else {
                 active++;
-                if ("URGENT".equals(t.getTaskType()) || t.getDeadlineDays() <= 2) alerts++;
+                // real dates now: overdue / due within 2 days / urgent type
+                if ("URGENT".equals(t.getTaskType()) || t.getDaysLeft() <= 2) alerts++;
+                String bucket = t.getDueBucket();
+                if ("OVERDUE".equals(bucket)) overdue++;
+                else if ("TODAY".equals(bucket)) dueToday++;
+                else if ("THIS_WEEK".equals(bucket)) dueThisWeek++;
             }
         }
         int full = 0;
@@ -265,6 +289,9 @@ public class AppServer {
         stats.put("completedTasks", completed);
         stats.put("alerts", alerts);
         stats.put("fullDepartments", full);
+        stats.put("overdue", overdue);
+        stats.put("dueToday", dueToday);
+        stats.put("dueThisWeek", dueThisWeek);
         return stats;
     }
 
@@ -281,6 +308,10 @@ public class AppServer {
         o.put("notes", t.getNotes());               // user's "how to do it" captions
         o.put("priorityScore", t.calculatePriorityScore()); // polymorphic dispatch
         o.put("deadlineWarning", t.getDeadlineWarning());   // polymorphic dispatch
+        o.put("dueDate", t.getDueDate());                   // real calendar date (yyyy-MM-dd)
+        o.put("completedDate", t.getCompletedDate());
+        o.put("daysLeft", t.getDaysLeft());                 // negative = overdue
+        o.put("dueBucket", t.getDueBucket());               // OVERDUE / TODAY / THIS_WEEK / LATER / DONE
         return o;
     }
 
@@ -435,7 +466,69 @@ public class AppServer {
             tasks.add(taskToJson(result.getTasks()[i]));
         }
         res.put("tasks", tasks);
+        // Earlier open tasks this meeting reports as finished (reviewer confirms on commit).
+        Json followUps = Json.newArray();
+        for (int i = 0; i < result.getFollowUpCount(); i++) {
+            Task earlier = fileManager.findTask(result.getFollowUpIds()[i]);
+            if (earlier == null) continue;
+            Json f = taskToJson(earlier);
+            f.put("evidence", result.getFollowUpEvidence()[i] == null ? "" : result.getFollowUpEvidence()[i]);
+            followUps.add(f);
+        }
+        res.put("followUps", followUps);
         sendJson(exchange, 200, res);
+    }
+
+    // ---------------- POST /api/ask ----------------
+
+    /**
+     * Body: {username, question}. "Ask MinitAI": Java finds the matching
+     * meetings/tasks, AIHelper.ask() answers from them with [id] citations.
+     * Guests ask about the sample data. Falls back to a record list offline.
+     */
+    private void handleAsk(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            AskResult result = workspace.ask(user, body == null ? null : body.getString("question"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("question", result.getQuestion());
+            res.put("answer", result.getAnswer());
+            res.put("aiSource", result.getAiSource());
+            if (result.getFallbackMessage() != null) res.put("fallbackMessage", result.getFallbackMessage());
+            Json sources = Json.newArray();
+            for (int i = 0; i < result.getSourceCount(); i++) {
+                Json s = Json.newObject();
+                s.put("id", result.getSourceId(i));
+                s.put("title", result.getSourceTitle(i));
+                s.put("kind", result.getSourceKind(i));
+                s.put("cited", Json.ofBool(result.isSourceCited(i)));
+                sources.add(s);
+            }
+            res.put("sources", sources);
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    // ---------------- GET /api/tasks/open?username= ----------------
+
+    /** Open tasks, most urgent first - the transcribe page shows them as the follow-up agenda. */
+    private void handleOpenTasks(HttpExchange exchange) throws IOException {
+        try {
+            User user = workspace.requireUser(queryParam(exchange, "username"));
+            Task[] open = workspace.openTasksFor(user);
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            Json arr = Json.newArray();
+            for (int i = 0; i < open.length; i++) arr.add(taskToJson(open[i]));
+            res.put("tasks", arr);
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
     }
 
     /**
@@ -494,13 +587,23 @@ public class AppServer {
                     safe(t.getString("title")), safe(t.getString("description")),
                     safe(t.getString("department")), null, t.getInt("deadlineDays"), "PENDING",
                     safe(t.getString("notes")));
+            drafts[i].setDueDate(t.getString("dueDate")); // optional date picked on the review screen
+        }
+
+        // Earlier tasks the reviewer confirmed as finished in this meeting.
+        Json completeArr = body.get("completeTaskIds");
+        int completeCount = completeArr == null || !completeArr.isArray() ? 0 : completeArr.length();
+        String[] completeIds = new String[completeCount];
+        for (int i = 0; i < completeCount; i++) {
+            Json id = completeArr.get(i);
+            completeIds[i] = id == null || id.asString() == null ? "" : id.asString();
         }
 
         try {
             User user = workspace.requireUser(body.getString("username"));
             Meeting meeting = workspace.commitMeeting(user, body.getString("title"), body.getString("date"),
                     body.getString("transcript"), body.getString("formalMinutes"), attendeeLine.toString(),
-                    drafts, draftCount);
+                    drafts, draftCount, completeIds, completeCount);
             Task[] saved = fileManager.getTasksForMeeting(meeting.getMeetingId());
             Json savedTasks = Json.newArray();
             for (int i = 0; i < saved.length; i++) savedTasks.add(taskToJson(saved[i]));

@@ -8,69 +8,46 @@
 </head>
 <body>
   <div class="page" id="page">
-    <div class="page__title-row">
+    <header class="page-head">
       <div>
-        <h1 class="page__title" data-i18n="dash.title">Department Task Board</h1>
-        <p class="page__subtitle" data-i18n="dash.subtitle">MinitAI segregated tasks across 4 departments · Capacity limit 5 tasks per department</p>
+        <h1 class="page__title" data-i18n="dash.title2">Dashboard</h1>
+        <p class="page__subtitle" id="dashSummary">&nbsp;</p>
       </div>
-      <div style="display: flex; gap: 8px;">
+      <div class="page-head__actions">
         <button type="button" class="btn btn--subtle" id="summaryReportBtn" onclick="exportReport('summary')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
-          <span data-i18n="report.btn.summary">Export Summary Report</span>
+          <span data-i18n="report.btn.summary">Export summary report</span>
         </button>
         <a href="transcribe.html" class="btn btn--primary" id="newMeetingBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-          <span data-i18n="dash.newMeeting">New Meeting Transcript</span>
+          <span data-i18n="dash.newMeeting2">New meeting</span>
         </a>
       </div>
-    </div>
+    </header>
 
-    <!-- KPI summary row -->
-    <section class="kpi-row" aria-label="Key metrics">
-      <div class="kpi">
-        <div class="kpi__icon kpi__icon--indigo">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
-        </div>
-        <div>
-          <div class="kpi__label" data-i18n="dash.kpi.meetings">Meetings Processed</div>
-          <div class="kpi__value" id="kpiMeetings">…</div>
-          <div class="kpi__hint" data-i18n="dash.kpi.meetingsHint">Committed meetings persisted in meetings.txt</div>
-        </div>
+    <!-- Today's focus: overdue, due today and next 7 days, sorted by the Java backend -->
+    <section class="focus" id="focusPanel" aria-labelledby="focusTitle">
+      <div class="focus__head">
+        <h2 class="section-title" id="focusTitle" data-i18n="focus.title">Today's focus</h2>
+        <p class="focus__counts" id="focusCounts"></p>
       </div>
-      <div class="kpi">
-        <div class="kpi__icon kpi__icon--blue">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
-        </div>
-        <div>
-          <div class="kpi__label" data-i18n="dash.kpi.active">Active Tasks</div>
-          <div class="kpi__value" id="kpiActive">…</div>
-          <div class="kpi__hint" id="kpiActiveHint" data-i18n="dash.kpi.activeHint">Live from the Java backend</div>
-        </div>
-      </div>
-      <div class="kpi">
-        <div class="kpi__icon kpi__icon--red">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" y="17" r="0.4" fill="currentColor"/></svg>
-        </div>
-        <div>
-          <div class="kpi__label" data-i18n="dash.kpi.alerts">High-Priority Alerts</div>
-          <div class="kpi__value" id="kpiAlerts">…</div>
-          <div class="kpi__hint" data-i18n="dash.kpi.alertsHint">Urgent tasks pending · deadlines ≤ 2 days</div>
-        </div>
-      </div>
-      <div class="kpi">
-        <div class="kpi__icon kpi__icon--green">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M2.5 20c1.2-3 3.7-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 15.6c2 .4 3.7 1.7 4.6 4.4"/></svg>
-        </div>
-        <div>
-          <div class="kpi__label" data-i18n="dash.kpi.capacity">Department Capacity</div>
-          <div class="kpi__value" id="kpiCapacity">…</div>
-          <div class="kpi__hint" id="kpiCapacityHint" data-i18n="dash.kpi.capacityHint">Max 5 active tasks per department</div>
-        </div>
-      </div>
+      <div id="focusList" class="focus__list"><p class="muted" data-i18n="common.loading">Loading…</p></div>
     </section>
 
-    <!-- Kanban board -->
-    <section class="board" id="board" aria-label="Department task board"></section>
+    <!-- Department board -->
+    <section class="board-section" aria-labelledby="boardTitle">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="boardTitle" data-i18n="board.title">Department board</h2>
+          <p class="section-sub" data-i18n="board.sub">Each department can hold up to 5 open tasks, so nobody is overloaded.</p>
+        </div>
+        <button type="button" class="btn btn--ghost" id="renameDeptBtn" onclick="openDepartmentRenameModal()" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>
+          <span data-i18n="board.rename">Rename departments</span>
+        </button>
+      </div>
+      <div class="board" id="board" aria-label="Department task board"></div>
+    </section>
   </div>
 
   <script src="lang.js"></script>
@@ -98,10 +75,6 @@
       });
     }
 
-    // Map backend taskType (URGENT|CLIENT|ROUTINE) to the card badge classes.
-    const TYPE_BADGES = { URGENT: 'badge--urgent', CLIENT: 'badge--client', ROUTINE: 'badge--routine' };
-    const TYPE_LABELS = { URGENT: 'UrgentTask', CLIENT: 'ClientDeliverable', ROUTINE: 'RoutineTask' };
-
     let departments = []; // [{name, capacity, taskCount, tasks:[...]}] straight from /api/dashboard
     let lastDashboardData = null;
 
@@ -110,55 +83,106 @@
     }
 
     async function loadDashboard() {
-      let board;
       try {
         const res = await fetch(`${API}/api/dashboard?username=${encodeURIComponent(MinitAI.username())}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         departments = data.departments || [];
         lastDashboardData = data;
-        renderBoard();
-        renderKpis(data);
-        return;
+        renderAll();
       } catch (err) {
-        board = document.getElementById('board');
-        board.innerHTML = `<div class="empty-state">${esc(t('dash.unreachable', { err: err.message }))}</div>`;
+        document.getElementById('board').innerHTML = `<div class="empty-state">${esc(t('dash.unreachable', { err: err.message }))}</div>`;
+        document.getElementById('focusList').innerHTML = '';
         showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.unreachable.msg') });
-        return;
       }
     }
 
-    function deadlineTag(task) {
-      const days = task.deadlineDays;
-      if (days == null) return '';
-      const critical = days <= 2 && task.status !== 'COMPLETED';
-      return `
-        <span class="deadline-tag ${critical ? 'deadline-tag--critical' : ''}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-          ${task.deadlineWarning || t('dash.escalation', { n: days })}
-        </span>`;
+    function renderAll() {
+      if (!lastDashboardData) return;
+      renderSummary(lastDashboardData);
+      renderFocus(lastDashboardData);
+      renderBoard();
     }
 
-    /* Plain-language explanation of a task card's numbers — mirrors the
-     * exact Java polymorphic logic in UrgentTask / ClientDeliverable /
-     * RoutineTask (calculatePriorityScore / getDeadlineWarning). */
+    /* One plain sentence instead of a row of big-number cards. */
+    function renderSummary(data) {
+      const s = data.stats || {};
+      const today = MinitAI.fmtDate(data.today || new Date().toISOString().slice(0, 10));
+      const n = (v) => v ?? 0;
+      const plural = (key, v) => t(n(v) === 1 ? key + '1' : key, { n: n(v) });
+      document.getElementById('dashSummary').textContent =
+        [today, plural('sum.open', s.activeTasks), plural('sum.done', s.completedTasks), plural('sum.meetings', s.meetings)].join(' · ');
+    }
+
+    /* Today's focus: overdue / due today / next 7 days (sorted in Java). */
+    function renderFocus(data) {
+      const s = data.stats || {};
+      const focus = data.focus || [];
+      const counts = [];
+      if (s.overdue) counts.push(`<span class="count count--overdue">${esc(t('focus.count.overdue', { n: s.overdue }))}</span>`);
+      if (s.dueToday) counts.push(`<span class="count count--today">${esc(t('focus.count.today', { n: s.dueToday }))}</span>`);
+      if (s.dueThisWeek) counts.push(`<span class="count">${esc(t('focus.count.week', { n: s.dueThisWeek }))}</span>`);
+      document.getElementById('focusCounts').innerHTML = counts.join('');
+
+      const list = document.getElementById('focusList');
+      if (!(s.meetings > 0)) {
+        // brand-new workspace: point at the first step instead of an empty board
+        list.innerHTML = `
+          <div class="onboard">
+            <h3 class="onboard__title">${esc(t('onboard.title'))}</h3>
+            <ol class="onboard__steps">
+              <li><strong>${esc(t('onboard.s1'))}</strong> ${esc(t('onboard.s1b'))}</li>
+              <li><strong>${esc(t('onboard.s2'))}</strong> ${esc(t('onboard.s2b'))}</li>
+              <li><strong>${esc(t('onboard.s3'))}</strong> ${esc(t('onboard.s3b'))}</li>
+            </ol>
+            ${MinitAI.canManage()
+              ? `<a class="btn btn--primary" href="transcribe.html">${ICONS.mic}<span>${esc(t('onboard.cta'))}</span></a>`
+              : `<p class="muted">${esc(t('onboard.lead'))}</p>`}
+          </div>`;
+        return;
+      }
+      if (!focus.length) {
+        list.innerHTML = `<p class="focus__empty">${ICONS.check}<span>${esc(t('focus.empty'))}</span></p>`;
+        return;
+      }
+      const groups = [
+        { key: 'OVERDUE', label: t('focus.group.overdue') },
+        { key: 'TODAY', label: t('focus.group.today') },
+        { key: 'THIS_WEEK', label: t('focus.group.week') },
+      ];
+      list.innerHTML = groups.map(g => {
+        const items = focus.filter(task => task.dueBucket === g.key);
+        if (!items.length) return '';
+        return `
+          <div class="focus__group">
+            <h3 class="focus__group-title">${esc(g.label)}</h3>
+            <ul class="focus__rows">
+              ${items.map(task => `
+                <li class="focus-row">
+                  ${MinitAI.canEdit()
+                    ? `<button type="button" class="check-btn" onclick="toggleTask('${esc(task.taskId)}')"
+                        title="${esc(t('task.markDone'))}" aria-label="${esc(t('task.markDoneNamed', { title: task.title }))}">${ICONS.check}</button>`
+                    : '<span class="check-btn check-btn--static" aria-hidden="true"></span>'}
+                  <div class="focus-row__main">
+                    <span class="focus-row__title">${esc(task.title)}</span>
+                    <span class="focus-row__meta">${esc(task.department)} · ${esc(MinitAI.typeLabel(task))} · ${esc(task.taskId)}</span>
+                  </div>
+                  ${MinitAI.dueChip(task)}
+                </li>`).join('')}
+            </ul>
+          </div>`;
+      }).join('');
+    }
+
+    /* Plain-language explanation behind a card's numbers (Java polymorphic logic). */
     function taskExplanation(task) {
       const parts = [];
       parts.push(t('dash.exp.origin', { id: task.meetingId || '—' }));
-      parts.push(t('dash.exp.deadline', { n: task.deadlineDays ?? '—' }));
-      if (task.taskType === 'URGENT') {
-        parts.push(t('dash.exp.urgent', { n: task.priorityScore }));
-      } else if (task.taskType === 'CLIENT') {
-        parts.push(t('dash.exp.client', { n: task.priorityScore }));
-      } else {
-        parts.push(t('dash.exp.routine', { n: task.priorityScore }));
-      }
+      if (task.dueDate) parts.push(t('dash.exp.due', { date: MinitAI.fmtDate(task.dueDate), rel: MinitAI.dueLabel(task).text }));
+      const key = task.taskType === 'URGENT' ? 'dash.exp.urgent' : task.taskType === 'CLIENT' ? 'dash.exp.client' : 'dash.exp.routine';
+      parts.push(t(key, { n: task.priorityScore }));
       parts.push(task.status === 'COMPLETED' ? t('dash.exp.done') : t('dash.exp.pending'));
       return parts;
-    }
-
-    function taskTypeLabel(task) {
-      return TYPE_LABELS[task.taskType] || task.taskType || 'Task';
     }
 
     function renderBoard() {
@@ -167,61 +191,57 @@
         const active = dep.pendingCount; // counted by the Java backend
         const isFull = active >= dep.capacity;
         const pct = Math.min(100, Math.round((active / dep.capacity) * 100));
-        // NOTE: task objects are named `task` — a `t` parameter would shadow
-        // the global translation helper t() and crash the render.
-        const cards = dep.tasks.map(task => `
-          <article class="task-card ${task.status === 'COMPLETED' ? 'is-done' : ''}" data-id="${esc(task.taskId)}">
-            <div class="task-card__badges">
-              <span class="badge ${TYPE_BADGES[task.taskType] || 'badge--routine'}">${taskTypeLabel(task)}</span>
-              <span class="badge badge--completed" style="${task.status === 'COMPLETED' ? '' : 'display:none'}">${esc(t('dash.completed'))}</span>
+        // open tasks first (most urgent first), then completed
+        const tasks = dep.tasks.slice().sort((a, b) => {
+          const da = a.status === 'COMPLETED' ? 1 : 0;
+          const db = b.status === 'COMPLETED' ? 1 : 0;
+          return da - db || (a.daysLeft ?? 0) - (b.daysLeft ?? 0);
+        });
+        // NOTE: task objects are named `task` — a `t` parameter would shadow t().
+        const cards = tasks.map(task => {
+          const done = task.status === 'COMPLETED';
+          return `
+          <article class="task-card ${done ? 'is-done' : ''}" data-id="${esc(task.taskId)}">
+            <div class="task-card__top">
+              <span class="type-tag type-tag--${esc((task.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task))}</span>
+              ${MinitAI.dueChip(task)}
             </div>
-            <h4 class="task-card__title">${esc(task.title)}</h4>
-            <p class="task-card__desc">${esc(task.description)}</p>
-            <div class="task-card__meta">
-              <span class="priority-badge ${task.priorityScore >= 85 ? 'priority-badge--high' : task.priorityScore >= 60 ? 'priority-badge--med' : ''}">${esc(t('dash.priority', { n: task.priorityScore }))}</span>
-              ${deadlineTag(task)}
-            </div>
+            <h3 class="task-card__title">${esc(task.title)}</h3>
+            ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
             <div class="task-card__actions">
-              ${MinitAI.canEdit() ? `<button class="icon-btn icon-btn--complete" title="${esc(t('dash.toggle.title'))}" aria-label="${esc(t('dash.toggle.title'))}"
-                onclick="toggleTask('${esc(task.taskId)}')">${ICONS.check}</button>` : ''}
-              ${MinitAI.canManage() ? `<button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
-                onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
-              <button class="task-card__expand" title="${esc(t('dash.expand.title'))}" aria-label="${esc(t('dash.expand.title'))}"
-                onclick="toggleCardDetail('${esc(task.taskId)}', this)" aria-expanded="false">
-                <span>${esc(t('dash.expand.label'))}</span>
-                <svg class="task-card__expand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              ${MinitAI.canEdit() ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
+                  ${done ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
+              <button type="button" class="link-btn link-btn--muted task-card__expand" aria-expanded="false"
+                onclick="toggleCardDetail('${esc(task.taskId)}', this)">
+                <span>${esc(t('dash.expand.label'))}</span>${ICONS.chevron}
               </button>
+              ${MinitAI.canManage() ? `<button type="button" class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}"
+                aria-label="${esc(t('dash.delete.named', { title: task.title }))}" onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
             </div>
             <div class="task-card__detail" id="detail-${esc(task.taskId)}" hidden>
               <ul class="task-card__detail-list">
                 ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
               </ul>
-              ${task.description ? `<div class="task-card__detail-quote">${esc(task.description)}</div>` : ''}
+              ${task.notes ? `<div class="task-card__detail-quote"><strong>${esc(t('task.notes'))}</strong> ${esc(task.notes)}</div>` : ''}
             </div>
-          </article>`).join('');
+          </article>`;
+        }).join('');
 
         return `
-          <section class="dep-col" aria-label="${esc(dep.name)} column">
-            <header class="dep-col__header">
-              <div class="dep-col__name-row">
-                <a class="dep-col__name-link" href="department.html?dept=${encodeURIComponent(dep.routingKey || dep.name)}" title="${esc(t('dash.col.viewDept', { name: dep.name }))}">
-                  <span class="dep-col__name">${esc(dep.name)}</span>
-                  <svg class="dep-col__name-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
-                </a>
-                <span class="capacity-pill ${isFull ? 'is-full' : ''}">${esc(t('dash.col.count', { n: active, cap: dep.capacity }))}</span>
-                ${MinitAI.canManage() ? `<button class="dept-edit-btn" title="${esc(t('dept.rename.edit', { name: dep.name }))}" aria-label="${esc(t('dept.rename.edit', { name: dep.name }))}"
-                  onclick="openDepartmentRenameModal()">${ICONS.pencil}</button>` : ''}
-              </div>
-              <div class="capacity-bar"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
+          <section class="lane ${isFull ? 'is-full' : ''}" aria-label="${esc(dep.name)}">
+            <header class="lane__head">
+              <a class="lane__name" href="department.html?dept=${encodeURIComponent(dep.routingKey || dep.name)}" title="${esc(t('dash.col.viewDept', { name: dep.name }))}">${esc(dep.name)}</a>
+              <span class="lane__count ${isFull ? 'is-full' : ''}">${esc(t('board.count', { n: active, cap: dep.capacity }))}</span>
             </header>
-            <div class="dep-col__list">${cards || `<div class="empty-state">${esc(t('dash.noTasks'))}</div>`}</div>
+            <div class="capacity-bar" role="img" aria-label="${esc(t('board.count', { n: active, cap: dep.capacity }))}"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
+            <div class="lane__list">${cards || `<p class="lane__empty">${esc(t('dash.noTasks'))}</p>`}</div>
           </section>`;
       }).join('');
     }
 
     /* Expand / collapse a task card's detail explanation. */
     function toggleCardDetail(taskId, btn) {
-      const detail = document.getElementById(`detail-${esc(taskId)}`);
+      const detail = document.getElementById(`detail-${taskId}`);
       if (!detail) return;
       const open = !detail.hidden;
       detail.hidden = open;
@@ -229,21 +249,16 @@
       btn.closest('.task-card').classList.toggle('is-expanded', !open);
     }
 
-    /* KPI numbers are calculated by the Java backend (/api/dashboard "stats"). */
-    function renderKpis(data) {
-      const s = data.stats || {};
-      document.getElementById('kpiMeetings').textContent = s.meetings ?? 0;
-      document.getElementById('kpiActive').textContent = s.activeTasks ?? 0;
-      document.getElementById('kpiActiveHint').textContent = t('dash.kpi.completedHint', { n: s.completedTasks ?? 0 });
-      document.getElementById('kpiAlerts').textContent = s.alerts ?? 0;
-
-      const fullDepts = s.fullDepartments ?? 0;
-      document.getElementById('kpiCapacity').textContent = `${departments.length - fullDepts} / ${departments.length}`;
-      document.getElementById('kpiCapacityHint').textContent =
-        fullDepts > 0 ? t('dash.kpi.fullDepts', { n: fullDepts }) : t('dash.kpi.allCapacity');
+    function findTask(taskId) {
+      for (const dep of departments) {
+        const hit = dep.tasks.find(task => task.taskId === taskId);
+        if (hit) return hit;
+      }
+      return null;
     }
 
-    async function toggleTask(taskId) {
+    async function toggleTask(taskId, isUndo = false) {
+      const before = findTask(taskId);
       try {
         const res = await fetch(`${API}/api/tasks/toggle`, {
           method: 'POST',
@@ -255,12 +270,25 @@
           return;
         }
         await loadDashboard();
+        // a mis-click is easy to undo
+        if (!isUndo && before) {
+          const nowDone = before.status !== 'COMPLETED';
+          showToast({
+            title: nowDone ? t('task.toast.done') : t('task.toast.reopened'),
+            message: esc(before.title),
+            type: 'success',
+            timeout: 6000,
+            action: { label: esc(t('task.undo')), onClick: () => toggleTask(taskId, true) },
+          });
+        }
       } catch (err) {
         showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
       }
     }
 
     async function deleteTask(taskId) {
+      const task = findTask(taskId);
+      if (!window.confirm(t('dash.delete.confirm', { title: task ? task.title : taskId }))) return;
       try {
         const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}&username=${encodeURIComponent(MinitAI.username())}`, { method: 'DELETE' });
         if (!res.ok) {
@@ -277,9 +305,29 @@
     /* ---------- Boot ---------- */
     renderShell('dashboard');
     // Department Leads cannot create meetings (enforced again by the Java backend).
-    if (!MinitAI.canManage()) document.getElementById('newMeetingBtn').style.display = 'none';
-    loadDashboard();
+    if (!MinitAI.canManage()) document.getElementById('newMeetingBtn').remove();
+    if (MinitAI.canManage()) document.getElementById('renameDeptBtn').hidden = false;
+    loadDashboard().then(() => {
+      // first visit (or "Take the tour" from another page): run the guided tour
+      if (sessionStorage.getItem('minitai.tourPending')) {
+        sessionStorage.removeItem('minitai.tourPending');
+        setTimeout(() => MinitAITour.start(true), 300);
+      } else {
+        MinitAITour.maybeAutoStart();
+      }
+    });
     showExtensionCommitBanner();
+    (() => {
+      const saved = JSON.parse(sessionStorage.getItem('minitai.justCommitted') || 'null');
+      if (!saved) return;
+      sessionStorage.removeItem('minitai.justCommitted');
+      showToast({
+        title: t('commit.toast.title', { id: saved.meetingId || '' }),
+        message: esc(t('commit.toast.msg', { n: saved.tasks || 0, closed: saved.closed || 0 })),
+        type: 'success',
+        timeout: 7000,
+      });
+    })();
 
     // New tasks committed from the Review screen or the Chrome extension land in
     // tasks.txt — reload from the backend when the tab regains focus.
@@ -289,10 +337,7 @@
 
     // Re-render dynamic board/KPI text when the interface language flips.
     window.addEventListener('minitai:langchange', () => {
-      if (departments.length) {
-        renderBoard();
-        if (lastDashboardData) renderKpis(lastDashboardData);
-      }
+      if (departments.length) renderAll();
     });
 
     // A department was renamed in the modal — the backend already synced the

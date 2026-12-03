@@ -16,6 +16,13 @@
       <span class="status-pill"><span class="status-pill__dot"></span> <span data-i18n="review.pill">Awaiting approval</span></span>
     </div>
 
+    <!-- Follow-up: earlier open tasks this meeting reported as finished -->
+    <section class="followup" id="followupPanel" hidden aria-labelledby="followupTitle">
+      <h2 class="followup__title" id="followupTitle" data-i18n="follow.review.title">Earlier tasks reported done</h2>
+      <p class="followup__sub" data-i18n="follow.review.sub">ILMU AI heard these earlier tasks being reported as finished. Ticked tasks are marked done when you approve.</p>
+      <ul class="followup__list" id="followupList"></ul>
+    </section>
+
     <div class="review-grid">
       <!-- Left: formalized minutes -->
       <section class="card panel">
@@ -93,6 +100,7 @@
     renderShell('transcribe'); // stays within the New Meeting flow
 
     const pending = JSON.parse(localStorage.getItem('minitai.pendingTranscript') || 'null');
+    const meetingDate = /^\d{4}-\d{2}-\d{2}$/.test(pending?.date || '') ? pending.date : new Date().toISOString().slice(0, 10);
     const participants = (pending && Array.isArray(pending.participants)) ? pending.participants : [];
 
     const TYPES = ['UrgentTask', 'RoutineTask', 'ClientDeliverable'];
@@ -153,9 +161,41 @@
         dept,
         type: mapped,
         days,
-        priority: src.priorityScore,
-        warning: src.deadlineWarning,
+        due: addDays(meetingDate, days),
       };
+    }
+
+    /* yyyy-MM-dd helpers for the due-date picker (the Java backend re-checks the date). */
+    function addDays(iso, n) {
+      const [y, m, d] = iso.split('-').map(Number);
+      const date = new Date(y, m - 1, d + n);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    }
+    function daysBetween(fromIso, toIso) {
+      const [y1, m1, d1] = fromIso.split('-').map(Number);
+      const [y2, m2, d2] = toIso.split('-').map(Number);
+      return Math.round((new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 86400000);
+    }
+    function setDue(i, value) {
+      if (!value) return;
+      reviewTasks[i].due = value;
+      reviewTasks[i].days = Math.max(1, daysBetween(meetingDate, value));
+    }
+
+    /* Follow-ups: earlier open tasks this meeting reported as finished. */
+    let followUps = [];
+    function renderFollowUps() {
+      const panel = document.getElementById('followupPanel');
+      panel.hidden = !followUps.length;
+      document.getElementById('followupList').innerHTML = followUps.map((f, i) => `
+        <li class="followup__item">
+          <input type="checkbox" id="fu-${i}" ${f.checked ? 'checked' : ''} onchange="followUps[${i}].checked = this.checked" />
+          <label class="followup__body" for="fu-${i}">
+            <span class="followup__name">${escapeHtmlText(f.title)}</span>
+            <span class="followup__meta">${escapeHtmlText(f.department)} · ${escapeHtmlText(f.taskId)} · ${escapeHtmlText(MinitAI.dueLabel(f).text)}</span>
+            ${f.evidence ? `<span class="followup__evidence" style="display:block">"${escapeHtmlText(f.evidence)}"</span>` : ''}
+          </label>
+        </li>`).join('');
     }
 
     function escapeHtmlText(s) {
@@ -284,6 +324,8 @@
         minutesKeywords = Array.isArray(data.keywords) ? data.keywords : [];
         renderMinutes(data.formalMinutes || '');
         reviewTasks = (data.tasks || []).map(normalizeTask);
+        followUps = (data.followUps || []).map(f => ({ ...f, checked: true }));
+        renderFollowUps();
         if (data.aiSource) {
           panelTitle.insertAdjacentHTML('beforeend',
             `<span class="capacity-pill" style="margin-left:8px;">${data.aiSource === 'ILMU_LIVE' ? t('review.live') : t('review.offline')}</span>`);
@@ -326,16 +368,12 @@
           <div>
             <span class="task-row__label">${t('review.label.type')}</span>
             <select class="select" onchange="reviewTasks[${i}].type = this.value">
-              ${TYPES.map(y => `<option ${y === task.type ? 'selected' : ''}>${y}</option>`).join('')}
+              ${TYPES.map(y => `<option value="${y}" ${y === task.type ? 'selected' : ''}>${escapeHtmlText(MinitAI.typeLabel({ taskType: TYPE_TO_API[y] }))}</option>`).join('')}
             </select>
           </div>
           <div>
-            <span class="task-row__label">${t('review.label.deadline')}</span>
-            <input class="input" type="number" min="1" max="60" value="${task.days}" onchange="reviewTasks[${i}].days = parseInt(this.value, 10) || 1" />
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 4px; justify-content: flex-end;">
-            ${task.priority != null ? `<span class="priority-badge ${task.priority >= 85 ? 'priority-badge--high' : task.priority >= 60 ? 'priority-badge--med' : ''}">${t('review.priority', { n: task.priority })}</span>` : ''}
-            ${task.warning ? `<span class="deadline-tag">${task.warning}</span>` : ''}
+            <label class="task-row__label" for="due-${i}">${t('review.label.due')}</label>
+            <input class="input due-input" id="due-${i}" type="date" min="${meetingDate}" value="${task.due}" onchange="setDue(${i}, this.value)" />
           </div>
         </div>`).join('') || `<div class="empty-state">${t('review.emptyRows')}</div>`;
       document.getElementById('taskCountPill').textContent = t('review.taskCount', { n: reviewTasks.length });
@@ -361,6 +399,7 @@
     meetingTitleInput.addEventListener('input', syncSubtitle);
     window.addEventListener('minitai:langchange', () => {
       renderRows();
+      renderFollowUps();
       syncSubtitle();
     });
     // Department names changed (rename modal on another tab or this one) —
@@ -376,7 +415,7 @@
       const payload = {
         username: MinitAI.username(),
         title: meetingTitleInput.value.trim() || 'Untitled Meeting',
-        date: pending?.date || new Date().toISOString().slice(0, 10),
+        date: meetingDate,
         transcript: pending?.transcript || '',
         formalMinutes: document.getElementById('minutesEditor').innerText,
         participants: reviewParticipants,
@@ -390,7 +429,10 @@
           department: task.dept,
           taskType: TYPE_TO_API[task.type] || 'ROUTINE',
           deadlineDays: task.days,
+          dueDate: task.due,
         })),
+        // earlier tasks the reviewer confirmed as finished in this meeting
+        completeTaskIds: followUps.filter(f => f.checked).map(f => f.taskId),
       };
       localStorage.setItem('minitai.lastCommit', JSON.stringify({ ...payload, at: new Date().toISOString() }));
       document.getElementById('commitBtn').disabled = true;
@@ -402,7 +444,14 @@
         body: JSON.stringify(payload),
       })
         .then(async (res) => {
-          if (res.ok) { window.location.href = 'dashboard.html'; return; }
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            sessionStorage.setItem('minitai.justCommitted', JSON.stringify({
+              meetingId: data.meetingId, tasks: data.committedTasks || 0, closed: payload.completeTaskIds.length,
+            }));
+            window.location.href = 'dashboard.html';
+            return;
+          }
           // Backend rejected it (capacity, duplicate title, role…) — show the
           // Java exception and stay on the page for edits.
           await MinitAI.showApiError(res, t('review.toast.rejected.title'));

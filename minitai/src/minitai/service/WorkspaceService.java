@@ -38,12 +38,30 @@ public class WorkspaceService {
     private final IlmuAiService aiService;
     private final ReportGenerator reportGenerator;
 
+    private final MeetingAssistant assistant;
+
     public WorkspaceService(FileManager fileManager, FileManager demoFileManager,
-                            IlmuAiService aiService, ReportGenerator reportGenerator) {
+                            IlmuAiService aiService, ReportGenerator reportGenerator,
+                            MeetingAssistant assistant) {
         this.fileManager = fileManager;
         this.demoFileManager = demoFileManager;
         this.aiService = aiService;
         this.reportGenerator = reportGenerator;
+        this.assistant = assistant;
+    }
+
+    /**
+     * "Ask MinitAI": answers a question from the user's own workspace (guests
+     * ask about the sample data). Every role may ask - it only reads data.
+     */
+    public synchronized AskResult ask(User user, String question)
+            throws minitai.exception.InvalidQuestionException {
+        return assistant.ask(dataFor(user), question);
+    }
+
+    /** Pending tasks most urgent first, from the data this user may see. */
+    public synchronized Task[] openTasksFor(User user) {
+        return dataFor(user).getOpenTasksByDueDate();
     }
 
     public FileManager getFileManager() { return fileManager; }
@@ -144,7 +162,15 @@ public class WorkspaceService {
                                  String minutesLanguage) throws UnauthorizedActionException, InvalidTranscriptException {
         requireManager(user, "create meetings");
         validateTranscript(transcript);
-        return aiService.analyzeTranscript(transcript, title, participants, minutesLanguage, departmentMapping());
+        // Earlier open tasks go along so the AI can spot ones reported as finished.
+        Task[] open = openTasks();
+        return aiService.analyzeTranscript(transcript, title, participants, minutesLanguage, departmentMapping(),
+                open, open.length);
+    }
+
+    /** Pending tasks of the real workspace, most urgent first. */
+    public synchronized Task[] openTasks() {
+        return fileManager.getOpenTasksByDueDate();
     }
 
     /** routingKey -> display name pairs, so AI output uses renamed department labels. */
@@ -180,7 +206,40 @@ public class WorkspaceService {
                                               Task[] drafts, int draftCount)
             throws UnauthorizedActionException, InvalidMeetingException,
                    DuplicateMeetingException, DepartmentCapacityExceededException {
+        return commitMeeting(user, title, date, transcript, formalMinutes, participantsLine,
+                drafts, draftCount, new String[0], 0);
+    }
+
+    /**
+     * Commit with follow-ups: completeIds are earlier PENDING tasks the host
+     * confirmed as finished in this meeting. They are closed in the same
+     * commit (which also frees department capacity for the new tasks) and
+     * listed in a "Follow-up on earlier tasks" section of the minutes.
+     * Each new task gets a real due date: its own dueDate if the reviewer set
+     * one, otherwise meeting date + deadlineDays.
+     */
+    public synchronized Meeting commitMeeting(User user, String title, String date, String transcript,
+                                              String formalMinutes, String participantsLine,
+                                              Task[] drafts, int draftCount,
+                                              String[] completeIds, int completeCount)
+            throws UnauthorizedActionException, InvalidMeetingException,
+                   DuplicateMeetingException, DepartmentCapacityExceededException {
         requireManager(user, "commit meetings");
+        if (Task.parseDate(date) == null) {
+            throw new InvalidMeetingException("Meeting date must be a real date (yyyy-MM-dd).");
+        }
+        // Only real, still-open tasks can be closed by a follow-up.
+        Task[] closing = new Task[completeCount];
+        int closingCount = 0;
+        for (int i = 0; i < completeCount; i++) {
+            Task t = fileManager.findTask(completeIds[i]);
+            if (t == null || t.isCompleted()) continue;
+            boolean duplicate = false;
+            for (int j = 0; j < closingCount; j++) {
+                if (closing[j] == t) duplicate = true;
+            }
+            if (!duplicate) closing[closingCount++] = t;
+        }
         if (title == null || title.trim().isEmpty() || date == null || date.trim().isEmpty()) {
             throw new InvalidMeetingException("Meeting title and date are required.");
         }
@@ -194,8 +253,8 @@ public class WorkspaceService {
         for (int i = 0; i < draftCount; i++) {
             if (drafts[i] != null && drafts[i].getTitle() != null && !drafts[i].getTitle().trim().isEmpty()) usable++;
         }
-        if (usable == 0) {
-            throw new InvalidMeetingException("At least one reviewed task is required before commit.");
+        if (usable == 0 && closingCount == 0) {
+            throw new InvalidMeetingException("At least one reviewed task (or one confirmed follow-up) is required before commit.");
         }
         if (fileManager.meetingTitleExists(title.trim())) {
             throw new DuplicateMeetingException(title.trim());
@@ -205,8 +264,14 @@ public class WorkspaceService {
         fileManager.rebuildDepartmentTasks();
         Department[] departments = fileManager.getDepartments();
         int[] incoming = new int[fileManager.getDepartmentCount()];
+        // Follow-ups closed in this commit free their department's slots first.
+        for (int i = 0; i < closingCount; i++) {
+            for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
+                if (departments[d].getName().equals(closing[i].getDepartmentName())) incoming[d]--;
+            }
+        }
         for (int i = 0; i < draftCount; i++) {
-            if (drafts[i] == null) continue;
+            if (drafts[i] == null || drafts[i].getTitle() == null || drafts[i].getTitle().trim().isEmpty()) continue;
             String live = resolveLiveDepartment(drafts[i].getDepartmentName());
             drafts[i].setDepartmentName(live);
             for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
@@ -219,19 +284,48 @@ public class WorkspaceService {
             }
         }
 
+        // The minutes record which earlier tasks were reported done.
+        String minutes = formalMinutes.trim();
+        if (closingCount > 0) {
+            StringBuilder follow = new StringBuilder(minutes);
+            follow.append("\n\nFollow-up on earlier tasks (reported done in this meeting):");
+            for (int i = 0; i < closingCount; i++) {
+                follow.append("\n- ").append(closing[i].getTaskId()).append(" ").append(closing[i].getTitle())
+                      .append(" (").append(closing[i].getDepartmentName()).append(")");
+            }
+            minutes = follow.toString();
+        }
+
         String meetingId = fileManager.nextMeetingId();
         Meeting meeting = new Meeting(meetingId, title.trim(), date.trim(),
-                transcript == null ? "" : transcript, formalMinutes.trim(),
+                transcript == null ? "" : transcript, minutes,
                 participantsLine == null ? "" : participantsLine);
         fileManager.addMeeting(meeting);
+
+        for (int i = 0; i < closingCount; i++) {
+            try {
+                fileManager.completeTask(closing[i].getTaskId());
+            } catch (TaskNotFoundException e) {
+                // checked above; cannot happen inside this synchronized method
+            }
+        }
 
         for (int i = 0; i < draftCount; i++) {
             Task d = drafts[i];
             if (d == null || d.getTitle() == null || d.getTitle().trim().isEmpty()) continue;
             int days = d.getDeadlineDays() < 1 ? 5 : d.getDeadlineDays();
+            // A due date picked on the review screen wins over "meeting date + days".
+            String due = d.getDueDate();
+            if (Task.parseDate(due) != null && !Task.parseDate(due).isBefore(Task.parseDate(date))) {
+                days = (int) java.time.temporal.ChronoUnit.DAYS.between(Task.parseDate(date), Task.parseDate(due));
+                if (days < 1) days = 1;
+            } else {
+                due = Task.addDays(date, days);
+            }
             Task saved = Task.fromType(d.getTaskType(), fileManager.nextTaskId(), d.getTitle().trim(),
                     d.getDescription() == null ? "" : d.getDescription(), d.getDepartmentName(),
                     meetingId, days, "PENDING", d.getNotes());
+            saved.setDueDate(due);
             fileManager.addTask(saved);
         }
         fileManager.rebuildDepartmentTasks();

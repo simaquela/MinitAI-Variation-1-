@@ -123,6 +123,11 @@ const ICONS = {
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
   pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
+  ask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.6-2.4 2-2.4 3.3"/><circle cx="12" cy="16.3" r="0.4" fill="currentColor"/></svg>',
+  help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.1-2.5 3.6"/><circle cx="12" cy="17" r="0.4" fill="currentColor"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18"/><path d="M8 2.5v4M16 2.5v4"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>',
+  arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
 };
 
 /* ---------- Session state (persisted across screens) ----------
@@ -156,6 +161,56 @@ const ICONS = {
   /** True for "Login as guest" (built-in sample data from demo/*.txt). */
   isGuest() {
     return !!this.user && this.user.role === 'Guest';
+  },
+
+  /** Locale for dates: Malay or English (Malaysia). */
+  locale() {
+    return (typeof MinitAILang !== 'undefined' && MinitAILang.lang === 'ms') ? 'ms-MY' : 'en-MY';
+  },
+
+  /** "2026-12-05" -> "Sat, 5 Dec" (with the year only when it is not this year). */
+  fmtDate(iso, withWeekday = true) {
+    if (!iso) return '';
+    const [y, m, d] = iso.split('-').map(Number);
+    if (!y || !m || !d) return iso;
+    const date = new Date(y, m - 1, d);
+    const opts = { day: 'numeric', month: 'short' };
+    if (withWeekday) opts.weekday = 'short';
+    if (y !== new Date().getFullYear()) opts.year = 'numeric';
+    return date.toLocaleDateString(this.locale(), opts);
+  },
+
+  /**
+   * Due-date label for a task from the Java fields dueBucket / daysLeft:
+   * {text, tone} where tone is overdue | today | soon | later | done.
+   */
+  dueLabel(task) {
+    const n = task.daysLeft;
+    switch (task.dueBucket) {
+      case 'DONE':
+        return { tone: 'done', text: task.completedDate ? t('due.doneOn', { date: this.fmtDate(task.completedDate, false) }) : t('due.done') };
+      case 'OVERDUE':
+        return { tone: 'overdue', text: t(Math.abs(n) === 1 ? 'due.overdue1' : 'due.overdue', { n: Math.abs(n) }) };
+      case 'TODAY':
+        return { tone: 'today', text: t('due.today') };
+      case 'THIS_WEEK':
+        return { tone: 'soon', text: n === 1 ? t('due.tomorrow') : t('due.on', { date: this.fmtDate(task.dueDate) }) };
+      default:
+        return { tone: 'later', text: t('due.on', { date: this.fmtDate(task.dueDate) }) };
+    }
+  },
+
+  /** Plain-language task type ("Client deliverable"), never the Java class name. */
+  typeLabel(task) {
+    const key = { URGENT: 'type.urgent', CLIENT: 'type.client', ROUTINE: 'type.routine' }[task.taskType];
+    return key ? t(key) : (task.taskType || '');
+  },
+
+  /** Small due-date chip markup shared by every page. */
+  dueChip(task) {
+    const d = this.dueLabel(task);
+    const icon = d.tone === 'overdue' ? ICONS.alert : d.tone === 'done' ? ICONS.check : ICONS.calendar;
+    return `<span class="due-chip due-chip--${d.tone}" title="${escapeAttr(task.dueDate || '')}">${icon}<span>${escapeHtmlApp(d.text)}</span></span>`;
   },
 
   /** Internal pages need a real backend login; otherwise go to the login page. */
@@ -224,11 +279,12 @@ function renderShell(activeId) {
   const user = MinitAI.user;
   const initials = user.name.split(' ').map(p => p[0]).slice(0, 2).join('').toUpperCase();
   const shellT = (key, fallback) => (typeof t === 'function' ? t(key) : fallback);
-  const railLink = (id, icon, labelKey, fallback, href, extra = '') => {
+  // Labelled sidebar links: an icon alone does not tell a first-time user where it goes.
+  const navLink = (id, icon, labelKey, fallback, href) => {
     const label = shellT(labelKey, fallback);
     return `
-    <a class="rail__link ${activeId === id ? 'is-active' : ''}" href="${href}" title="${label}" aria-label="${label}" ${extra}>
-      ${ICONS[icon]}
+    <a class="sidebar__link ${activeId === id ? 'is-active' : ''}" href="${href}" data-nav="${id}" ${activeId === id ? 'aria-current="page"' : ''}>
+      ${ICONS[icon]}<span data-i18n="${labelKey}">${label}</span>
     </a>`;
   };
 
@@ -258,22 +314,44 @@ function renderShell(activeId) {
         </div>
       </header>
       <div class="app__body">
-        <nav class="rail">
-          <div class="rail__logo">M</div>
-          <div class="rail__nav">
-            ${railLink('dashboard', 'dashboard', 'shell.nav.dashboard', 'Dashboard', 'dashboard.html')}
-            ${railLink('transcribe', 'mic', 'shell.nav.transcribe', 'New Meeting (AI Transcribe)', 'transcribe.html')}
-            ${railLink('departments', 'departments', 'shell.nav.departments', 'Departments', 'dashboard.html#board')}
-            ${railLink('history', 'history', 'shell.nav.history', 'Meeting History', 'history.html')}
+        <nav class="sidebar" aria-label="Main">
+          <a class="sidebar__brand" href="dashboard.html"><span class="sidebar__mark">M</span><span class="sidebar__name">MinitAI</span></a>
+          <div class="sidebar__nav">
+            ${navLink('dashboard', 'dashboard', 'shell.nav.dashboard', 'Dashboard', 'dashboard.html')}
+            ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
+            ${navLink('ask', 'ask', 'shell.nav.ask', 'Ask MinitAI', 'ask.html')}
+            ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}
           </div>
-          <a class="rail__link rail__link--danger" href="#" onclick="MinitAI.logout(); return false;" data-i18n-title="shell.nav.logout" title="Log Out" aria-label="Log Out">
-            ${ICONS.user}
-          </a>
+          <div class="sidebar__foot">
+            <button type="button" class="sidebar__link" id="tourBtn" onclick="MinitAITour.start(true)">
+              ${ICONS.help}<span data-i18n="shell.nav.tour">Take the tour</span>
+            </button>
+            <button type="button" class="sidebar__link" onclick="MinitAI.logout()">
+              ${ICONS.logout}<span data-i18n="shell.nav.logout">Log out</span>
+            </button>
+          </div>
         </nav>
         <main class="page" id="pageRoot"></main>
       </div>
     </div>
   `);
+
+  // The top search box searches the meeting archive (search itself runs in Java).
+  const searchBox = document.getElementById('globalSearch');
+  if (searchBox) {
+    searchBox.value = new URLSearchParams(location.search).get('q') || '';
+    searchBox.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const q = searchBox.value.trim();
+      const historyInput = document.getElementById('historySearch');
+      if (historyInput) { // already on the history page: search in place
+        historyInput.value = q;
+        historyInput.dispatchEvent(new Event('input'));
+      } else {
+        window.location.href = `history.html?q=${encodeURIComponent(q)}`;
+      }
+    });
+  }
 
   // Highlight the active EN/BM toggle for the current language.
   document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
@@ -313,6 +391,180 @@ function renderShell(activeId) {
   }
 }
 
+/* ---------- First-run tutorial ----------
+ * A short guided tour that points at the real controls. Starts by itself
+ * the first time each user opens the dashboard (remembered per username in
+ * localStorage) and can be replayed from "Take the tour" in the sidebar.
+ * Steps whose target is missing (e.g. "New meeting" for a Department Lead)
+ * are skipped. Esc closes, arrow keys move between steps. */
+const MinitAITour = {
+  index: 0,
+  steps: [],
+  els: null,
+  lastFocus: null,
+
+  storageKey() {
+    return `minitai.tourDone.${MinitAI.username() || 'anon'}`;
+  },
+
+  /** Steps for the current user; each {target?, title, body}. */
+  buildSteps() {
+    const s = [
+      { title: 'tour.1.title', body: MinitAI.isGuest() ? 'tour.1.bodyGuest' : 'tour.1.body' },
+      { target: '#newMeetingBtn', title: 'tour.2.title', body: 'tour.2.body' },
+      { target: '#focusPanel', title: 'tour.3.title', body: 'tour.3.body' },
+      { target: '#board', title: 'tour.4.title', body: MinitAI.canEdit() ? 'tour.4.body' : 'tour.4.bodyGuest' },
+      { target: '[data-nav="ask"]', title: 'tour.5.title', body: 'tour.5.body' },
+      { target: '[data-nav="history"]', title: 'tour.6.title', body: 'tour.6.body' },
+      { target: '#tourBtn', title: 'tour.7.title', body: 'tour.7.body' },
+    ];
+    return s.filter(step => !step.target || document.querySelector(step.target));
+  },
+
+  /** Auto-start once per user (dashboard only). */
+  maybeAutoStart() {
+    if (localStorage.getItem(this.storageKey())) return;
+    setTimeout(() => this.start(false), 500); // let the board render first
+  },
+
+  start() {
+    // the tour points at dashboard elements; elsewhere, go there first
+    if (!document.getElementById('board')) {
+      sessionStorage.setItem('minitai.tourPending', '1');
+      window.location.href = 'dashboard.html';
+      return;
+    }
+    this.close(false);
+    this.steps = this.buildSteps();
+    this.index = 0;
+    this.lastFocus = document.activeElement;
+    const layer = document.createElement('div');
+    layer.className = 'tour';
+    layer.innerHTML = `
+      <div class="tour__ring" aria-hidden="true"></div>
+      <div class="tour__card" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourBody" tabindex="-1">
+        <div class="tour__step" id="tourStep"></div>
+        <h2 class="tour__title" id="tourTitle"></h2>
+        <p class="tour__body" id="tourBody"></p>
+        <div class="tour__actions">
+          <button type="button" class="btn btn--ghost" id="tourSkip"></button>
+          <span class="tour__spacer"></span>
+          <button type="button" class="btn btn--subtle" id="tourBack"></button>
+          <button type="button" class="btn btn--primary" id="tourNext"></button>
+        </div>
+      </div>`;
+    document.body.appendChild(layer);
+    this.els = {
+      layer,
+      ring: layer.querySelector('.tour__ring'),
+      card: layer.querySelector('.tour__card'),
+      step: layer.querySelector('#tourStep'),
+      title: layer.querySelector('#tourTitle'),
+      body: layer.querySelector('#tourBody'),
+      skip: layer.querySelector('#tourSkip'),
+      back: layer.querySelector('#tourBack'),
+      next: layer.querySelector('#tourNext'),
+    };
+    this.els.skip.addEventListener('click', () => this.close(true));
+    this.els.back.addEventListener('click', () => this.go(this.index - 1));
+    this.els.next.addEventListener('click', () => {
+      if (this.index >= this.steps.length - 1) this.close(true);
+      else this.go(this.index + 1);
+    });
+    layer.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.close(true);
+      else if (e.key === 'ArrowRight') this.els.next.click();
+      else if (e.key === 'ArrowLeft' && this.index > 0) this.go(this.index - 1);
+      else if (e.key === 'Tab') this.trapFocus(e);
+    });
+    this.onResize = () => this.position();
+    window.addEventListener('resize', this.onResize);
+    this.go(0);
+  },
+
+  go(i) {
+    if (!this.els || i < 0 || i >= this.steps.length) return;
+    this.index = i;
+    const step = this.steps[i];
+    this.els.step.textContent = t('tour.stepOf', { n: i + 1, total: this.steps.length });
+    this.els.title.textContent = t(step.title);
+    this.els.body.textContent = t(step.body);
+    this.els.skip.textContent = t('tour.skip');
+    this.els.back.textContent = t('tour.back');
+    this.els.back.hidden = i === 0;
+    this.els.next.textContent = i === this.steps.length - 1 ? t('tour.done') : t('tour.next');
+    const target = step.target ? document.querySelector(step.target) : null;
+    if (target) target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    this.position();
+    this.els.next.focus();
+  },
+
+  /** Puts the highlight ring on the target and the card beside it (or centred). */
+  position() {
+    if (!this.els) return;
+    const step = this.steps[this.index];
+    const target = step.target ? document.querySelector(step.target) : null;
+    const card = this.els.card;
+    const ring = this.els.ring;
+    if (!target) {
+      ring.classList.add('is-hidden');
+      card.classList.add('is-centered');
+      card.style.left = '';
+      card.style.top = '';
+      return;
+    }
+    card.classList.remove('is-centered');
+    ring.classList.remove('is-hidden');
+    const r = target.getBoundingClientRect();
+    const pad = 6;
+    // very tall targets (the board) get a ring around their visible part only
+    const top = Math.max(r.top, 8);
+    const bottom = Math.min(r.bottom, window.innerHeight - 8);
+    ring.style.left = `${r.left - pad}px`;
+    ring.style.top = `${top - pad}px`;
+    ring.style.width = `${r.width + pad * 2}px`;
+    ring.style.height = `${Math.max(bottom - top, 24) + pad * 2}px`;
+
+    const cw = card.offsetWidth;
+    const ch = card.offsetHeight;
+    const gap = 14;
+    let left;
+    let topPos;
+    if (r.right + gap + cw < window.innerWidth) {            // right of target
+      left = r.right + gap;
+      topPos = top;
+    } else if (bottom + gap + ch < window.innerHeight) {      // below
+      left = r.left;
+      topPos = bottom + gap;
+    } else {                                                   // above
+      left = r.left;
+      topPos = top - gap - ch;
+    }
+    left = Math.min(Math.max(12, left), window.innerWidth - cw - 12);
+    topPos = Math.min(Math.max(12, topPos), window.innerHeight - ch - 12);
+    card.style.left = `${left}px`;
+    card.style.top = `${topPos}px`;
+  },
+
+  trapFocus(e) {
+    const focusable = Array.from(this.els.card.querySelectorAll('button:not([hidden])'));
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  },
+
+  close(remember) {
+    if (remember) localStorage.setItem(this.storageKey(), '1');
+    if (!this.els) return;
+    window.removeEventListener('resize', this.onResize);
+    this.els.layer.remove();
+    this.els = null;
+    if (this.lastFocus && this.lastFocus.focus) this.lastFocus.focus();
+  },
+};
+
 /** Keeps every .theme-toggle button's icon/title aligned with the theme. */
 function syncThemeToggle() {
   document.querySelectorAll('.theme-toggle').forEach((btn) => {
@@ -327,7 +579,7 @@ function syncThemeToggle() {
 window.addEventListener('minitai:themechange', () => syncThemeToggle());
 
 /* ---------- Toasts ---------- */
-function showToast({ title, message, stacktrace, type = 'error', timeout = 9000 }) {
+function showToast({ title, message, stacktrace, type = 'error', timeout = 9000, action }) {
   let region = document.querySelector('.toast-region');
   if (!region) {
     region = document.createElement('div');
@@ -342,10 +594,14 @@ function showToast({ title, message, stacktrace, type = 'error', timeout = 9000 
       <div class="toast__title">${title}</div>
       <div class="toast__message">${message}</div>
       ${stacktrace ? `<div class="toast__stack">${stacktrace}</div>` : ''}
+      ${action ? `<button type="button" class="link-btn toast__action">${action.label}</button>` : ''}
     </div>
     <button class="toast__close" aria-label="Dismiss">${ICONS.x}</button>
   `;
   toast.querySelector('.toast__close').addEventListener('click', () => toast.remove());
+  if (action) {
+    toast.querySelector('.toast__action').addEventListener('click', () => { toast.remove(); action.onClick(); });
+  }
   region.appendChild(toast);
   if (timeout) setTimeout(() => toast.remove(), timeout);
   return toast;

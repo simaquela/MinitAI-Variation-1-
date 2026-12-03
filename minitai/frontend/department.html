@@ -52,9 +52,9 @@
             <span data-i18n="dept.formula.title">How priority is calculated</span>
           </h2>
           <ul class="dept-explainer__list">
-            <li><span class="badge badge--urgent">UrgentTask</span> <code>90 + max(0, 10 − deadlineDays)</code></li>
-            <li><span class="badge badge--client">ClientDeliverable</span> <code>75 + max(0, 10 − deadlineDays)</code></li>
-            <li><span class="badge badge--routine">RoutineTask</span> <code>40 + max(0, 10 − deadlineDays)</code></li>
+            <li><span class="type-tag type-tag--urgent" data-i18n="type.urgent">Urgent</span> <code>90 + (10 − days left)</code></li>
+            <li><span class="type-tag type-tag--client" data-i18n="type.client">Client deliverable</span> <code>75 + (10 − days left)</code></li>
+            <li><span class="type-tag type-tag--routine" data-i18n="type.routine">Routine</span> <code>40 + (10 − days left)</code></li>
           </ul>
           <p class="dept-explainer__hint" data-i18n="dept.formula.hint">Overridden polymorphically in each Task subclass — the tighter the deadline, the higher the score.</p>
         </section>
@@ -65,12 +65,10 @@
   <script src="lang.js"></script>
   <script src="app.js"></script>
   <script>
-    renderShell('departments');
+    renderShell('dashboard');
 
     const API = 'http://localhost:8090';
     const CAP = 5;
-    const TYPE_BADGES = { URGENT: 'badge--urgent', CLIENT: 'badge--client', ROUTINE: 'badge--routine' };
-    const TYPE_LABELS = { URGENT: 'UrgentTask', CLIENT: 'ClientDeliverable', ROUTINE: 'RoutineTask' };
 
     // Department voice for the explainer — grounded in how the backend
     // actually routes transcripts (IlmuAiService keyword classification).
@@ -107,7 +105,7 @@
     function taskExplanation(task) {
       const parts = [];
       parts.push(t('dash.exp.origin', { id: task.meetingId || '—' }));
-      parts.push(t('dash.exp.deadline', { n: task.deadlineDays ?? '—' }));
+      if (task.dueDate) parts.push(t('dash.exp.due', { date: MinitAI.fmtDate(task.dueDate), rel: MinitAI.dueLabel(task).text }));
       if (task.taskType === 'URGENT') {
         parts.push(t('dash.exp.urgent', { n: task.priorityScore }));
       } else if (task.taskType === 'CLIENT') {
@@ -164,22 +162,18 @@
       const wrap = document.getElementById('deptTasks');
       wrap.innerHTML = dep.tasks.map(task => `
         <article class="task-card dept-task ${task.status === 'COMPLETED' ? 'is-done' : ''}">
-          <div class="task-card__badges">
-            <span class="badge ${TYPE_BADGES[task.taskType] || 'badge--routine'}">${TYPE_LABELS[task.taskType] || task.taskType}</span>
-            <span class="badge badge--completed" style="${task.status === 'COMPLETED' ? '' : 'display:none'}">${esc(t('dash.completed'))}</span>
+          <div class="task-card__top">
+            <span class="type-tag type-tag--${esc((task.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task))}</span>
+            ${MinitAI.dueChip(task)}
           </div>
-          <h4 class="task-card__title">${esc(task.title)}</h4>
-          <p class="task-card__desc">${esc(task.description)}</p>
-          <div class="task-card__meta">
-            <span class="priority-badge ${task.priorityScore >= 85 ? 'priority-badge--high' : task.priorityScore >= 60 ? 'priority-badge--med' : ''}">${esc(t('dash.priority', { n: task.priorityScore }))}</span>
-            ${deadlineTag(task)}
-          </div>
+          <h3 class="task-card__title">${esc(task.title)}</h3>
+          ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
           <ul class="task-card__detail-list task-card__detail-list--open">
             ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
           </ul>
           <div class="task-card__actions">
-            ${MinitAI.canEdit() ? `<button class="icon-btn icon-btn--complete" title="${esc(t('dash.toggle.title'))}" aria-label="${esc(t('dash.toggle.title'))}"
-              onclick="toggleTask('${esc(task.taskId)}')">${ICONS.check}</button>` : ''}
+            ${MinitAI.canEdit() ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
+              ${task.status === 'COMPLETED' ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
             ${MinitAI.canManage() ? `<button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
               onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
           </div>
@@ -220,6 +214,7 @@
     }
 
     async function deleteTask(taskId) {
+      if (!window.confirm(t('dash.delete.confirm', { title: taskId }))) return;
       try {
         const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}&username=${encodeURIComponent(MinitAI.username())}`, { method: 'DELETE' });
         if (!res.ok) {

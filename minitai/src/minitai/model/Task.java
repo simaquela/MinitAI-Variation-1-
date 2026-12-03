@@ -1,5 +1,8 @@
 package minitai.model;
 
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+
 /**
  * Abstract parent class for all MinitAI tasks.
  * Concrete subclasses (UrgentTask, ClientDeliverable, RoutineTask)
@@ -18,6 +21,11 @@ public abstract class Task {
     // from description: the description says WHAT the task is, the notes say
     // HOW to execute it. Stored as the final tasks.txt column.
     protected String notes;
+    // Real calendar dates (yyyy-MM-dd). dueDate = meeting date + deadlineDays,
+    // fixed when the task is committed, so "due in 3 days" stays correct after
+    // a restart. completedDate is "" while the task is pending.
+    protected String dueDate = "";
+    protected String completedDate = "";
 
     protected Task(String taskId, String title, String description, String departmentName,
                    String meetingId, int deadlineDays, String status) {
@@ -37,6 +45,88 @@ public abstract class Task {
     }
 
     public abstract int calculatePriorityScore();
+
+    // ---------------- real due dates ----------------
+
+    public String getDueDate() { return dueDate; }
+    public void setDueDate(String dueDate) { this.dueDate = dueDate == null ? "" : dueDate.trim(); }
+    public String getCompletedDate() { return completedDate; }
+    public void setCompletedDate(String completedDate) { this.completedDate = completedDate == null ? "" : completedDate.trim(); }
+
+    public boolean isCompleted() { return "COMPLETED".equals(status); }
+
+    /** Marks the task done today, or re-opens it (clears the completed date). */
+    public void markCompleted(boolean done) {
+        status = done ? "COMPLETED" : "PENDING";
+        completedDate = done ? today().toString() : "";
+    }
+
+    /**
+     * Days from today until the due date: 0 = due today, negative = overdue.
+     * Tasks without a stored date fall back to the relative deadlineDays.
+     */
+    public int getDaysLeft() {
+        LocalDate due = parseDate(dueDate);
+        if (due == null) return deadlineDays;
+        return (int) ChronoUnit.DAYS.between(today(), due);
+    }
+
+    public boolean isOverdue() { return !isCompleted() && getDaysLeft() < 0; }
+
+    /** DONE, OVERDUE, TODAY, THIS_WEEK (1-7 days) or LATER — used by the board and "Today's focus". */
+    public String getDueBucket() {
+        if (isCompleted()) return "DONE";
+        int d = getDaysLeft();
+        if (d < 0) return "OVERDUE";
+        if (d == 0) return "TODAY";
+        if (d <= 7) return "THIS_WEEK";
+        return "LATER";
+    }
+
+    /** Priority bonus 0-15: closer (or overdue) deadlines rank higher. Shared by every subclass. */
+    protected int urgencyBonus() {
+        int bonus = 10 - getDaysLeft();
+        if (bonus < 0) bonus = 0;
+        if (bonus > 15) bonus = 15;
+        return bonus;
+    }
+
+    /** Common wording for completed / overdue tasks; null when the subclass should word it. */
+    protected String commonDeadlineWarning() {
+        if (isCompleted()) {
+            return completedDate.isEmpty() ? "Completed" : "Completed on " + completedDate;
+        }
+        int d = getDaysLeft();
+        if (d < 0) return "OVERDUE: was due " + dueDate + " (" + (-d) + " day(s) late)";
+        if (d == 0) return "DUE TODAY" + (dueDate.isEmpty() ? "" : " (" + dueDate + ")");
+        return null;
+    }
+
+    /** Text such as "in 3 day(s) (2026-12-06)". */
+    protected String dueText() {
+        int d = getDaysLeft();
+        return "in " + d + " day(s)" + (dueDate.isEmpty() ? "" : " (" + dueDate + ")");
+    }
+
+    /** Today's date; one place so every class agrees on "now". */
+    public static LocalDate today() { return LocalDate.now(); }
+
+    /** Parses yyyy-MM-dd; null when blank or invalid (never throws). */
+    public static LocalDate parseDate(String s) {
+        if (s == null || s.trim().isEmpty()) return null;
+        try {
+            return LocalDate.parse(s.trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** date + days as yyyy-MM-dd; falls back to today + days when date is invalid. */
+    public static String addDays(String date, int days) {
+        LocalDate base = parseDate(date);
+        if (base == null) base = today();
+        return base.plusDays(days).toString();
+    }
 
     public abstract String getDeadlineWarning();
 
