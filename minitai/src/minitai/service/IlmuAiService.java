@@ -155,6 +155,9 @@ public class IlmuAiService {
                     displayDepartment(routingKey, departments),
                     normalizeType(taskType),
                     Math.max(1, deadlineDays));
+            // owner name hint; WorkspaceService maps it to a team member's username
+            String owner = t.getString("owner");
+            tasks[count].setAssignee(owner == null ? "" : owner);
             count++;
         }
         String[] followIds = new String[FollowUpDetector.MAX_FOLLOW_UPS];
@@ -217,10 +220,12 @@ public class IlmuAiService {
                 + "Respond with STRICT JSON only, no markdown, matching exactly: "
                 + "{\"formalMinutes\":\"...\", \"tasks\":[{\"title\":\"...\", \"description\":\"...\", "
                 + "\"department\":\"" + deptSpec + "\", "
-                + "\"taskType\":\"URGENT|CLIENT|ROUTINE\", \"deadlineDays\": 5}]} "
+                + "\"taskType\":\"URGENT|CLIENT|ROUTINE\", \"deadlineDays\": 5, \"owner\":\"...\"}]} "
                 + "Rules: formalMinutes must contain sections "
                 + (malayMinutes ? "Agenda, Perbincangan, Item Tindakan. " : "Agenda, Discussion, Action Items. ")
                 + "Each task needs a department, type and deadline in days. "
+                + "\"owner\" is the full name of the participant who agreed to do the task "
+                + "(spelled exactly as in the participant list), or an empty string when nobody was named. "
                 + "IMPORTANT: department and taskType values in the JSON tasks MUST be exactly the routing keys "
                 + "(" + deptSpec + ") and URGENT/CLIENT/ROUTINE for routing. "
                 + (deptNote.length() > 0

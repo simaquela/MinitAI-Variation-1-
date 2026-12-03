@@ -170,6 +170,7 @@
           </div>
           <h3 class="task-card__title">${esc(task.title)}</h3>
           ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
+          ${MinitAI.ownerChip(task) ? `<div class="task-card__owner">${MinitAI.ownerChip(task)}</div>` : ''}
           <ul class="task-card__detail-list task-card__detail-list--open">
             ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
           </ul>

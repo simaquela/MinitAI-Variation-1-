@@ -28,7 +28,13 @@
     <!-- Today's focus: overdue, due today and next 7 days, sorted by the Java backend -->
     <section class="focus" id="focusPanel" aria-labelledby="focusTitle">
       <div class="focus__head">
-        <h2 class="section-title" id="focusTitle" data-i18n="focus.title">Today's focus</h2>
+        <div class="focus__title-row">
+          <h2 class="section-title" id="focusTitle" data-i18n="focus.title">Today's focus</h2>
+          <div class="seg" id="focusMode" role="group" aria-label="Whose tasks" hidden>
+            <button type="button" class="seg__btn" data-mode="all" data-i18n="focus.mode.all">Everyone</button>
+            <button type="button" class="seg__btn" data-mode="mine" id="focusMineBtn">Mine</button>
+          </div>
+        </div>
         <p class="focus__counts" id="focusCounts"></p>
       </div>
       <div id="focusList" class="focus__list"><p class="muted" data-i18n="common.loading">Loading…</p></div>
@@ -114,10 +120,26 @@
         [MinitAI.workspaceName(), today, plural('sum.open', s.activeTasks), plural('sum.done', s.completedTasks), plural('sum.meetings', s.meetings)].join(' · ');
     }
 
+    /* "Everyone" or "Mine" (open tasks assigned to me, from Java); remembered per tab. */
+    let focusMode = sessionStorage.getItem('minitai.focusMode') || 'all';
+    function setFocusMode(mode) {
+      focusMode = mode;
+      sessionStorage.setItem('minitai.focusMode', mode);
+      renderFocus(lastDashboardData);
+    }
+    document.querySelectorAll('#focusMode [data-mode]').forEach(b => b.addEventListener('click', () => setFocusMode(b.dataset.mode)));
+
     /* Today's focus: overdue / due today / next 7 days (sorted in Java). */
     function renderFocus(data) {
       const s = data.stats || {};
-      const focus = data.focus || [];
+      const mine = data.mine || [];
+      const teamLike = MinitAI.ws && MinitAI.ws.kind !== 'PERSONAL';
+      const modeBox = document.getElementById('focusMode');
+      modeBox.hidden = !teamLike;
+      if (!teamLike) focusMode = 'all';
+      document.getElementById('focusMineBtn').textContent = t('focus.mode.mine', { n: mine.length });
+      modeBox.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === focusMode)));
+      const focus = focusMode === 'mine' ? mine : (data.focus || []);
       const counts = [];
       if (s.overdue) counts.push(`<span class="count count--overdue">${esc(t('focus.count.overdue', { n: s.overdue }))}</span>`);
       if (s.dueToday) counts.push(`<span class="count count--today">${esc(t('focus.count.today', { n: s.dueToday }))}</span>`);
@@ -142,13 +164,14 @@
         return;
       }
       if (!focus.length) {
-        list.innerHTML = `<p class="focus__empty">${ICONS.check}<span>${esc(t('focus.empty'))}</span></p>`;
+        list.innerHTML = `<p class="focus__empty">${ICONS.check}<span>${esc(t(focusMode === 'mine' ? 'focus.emptyMine' : 'focus.empty'))}</span></p>`;
         return;
       }
       const groups = [
         { key: 'OVERDUE', label: t('focus.group.overdue') },
         { key: 'TODAY', label: t('focus.group.today') },
         { key: 'THIS_WEEK', label: t('focus.group.week') },
+        { key: 'LATER', label: t('focus.group.later') },
       ];
       list.innerHTML = groups.map(g => {
         const items = focus.filter(task => task.dueBucket === g.key);
@@ -165,7 +188,7 @@
                     : '<span class="check-btn check-btn--static" aria-hidden="true"></span>'}
                   <div class="focus-row__main">
                     <span class="focus-row__title">${esc(task.title)}</span>
-                    <span class="focus-row__meta">${esc(task.department)} · ${esc(MinitAI.typeLabel(task))} · ${esc(task.taskId)}</span>
+                    <span class="focus-row__meta">${esc(task.department)} · ${esc(MinitAI.typeLabel(task))} · ${esc(task.taskId)}${task.assignee && focusMode !== 'mine' ? ' · ' + esc(task.assigneeName || task.assignee) : ''}</span>
                   </div>
                   ${MinitAI.dueChip(task)}
                 </li>`).join('')}
@@ -201,13 +224,14 @@
         const cards = tasks.map(task => {
           const done = task.status === 'COMPLETED';
           return `
-          <article class="task-card ${done ? 'is-done' : ''}" data-id="${esc(task.taskId)}">
+          <article class="task-card ${done ? 'is-done' : ''} ${MinitAI.isMine(task) && !done ? 'is-mine' : ''}" data-id="${esc(task.taskId)}">
             <div class="task-card__top">
               <span class="type-tag type-tag--${esc((task.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task))}</span>
               ${MinitAI.dueChip(task)}
             </div>
             <h3 class="task-card__title">${esc(task.title)}</h3>
             ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
+            ${MinitAI.ownerChip(task) ? `<div class="task-card__owner">${MinitAI.ownerChip(task)}</div>` : ''}
             <div class="task-card__actions">
               ${MinitAI.canEdit() ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
                   ${done ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
@@ -330,7 +354,9 @@
         title: t('commit.toast.title', { id: saved.meetingId || '' }),
         message: esc(t('commit.toast.msg', { n: saved.tasks || 0, closed: saved.closed || 0 })),
         type: 'success',
-        timeout: 7000,
+        timeout: 12000,
+        // the next step after a meeting: tell people what they agreed to
+        action: saved.meetingId ? { label: esc(t('share.cta')), onClick: () => MinitAIShare.open(saved.meetingId, saved.title) } : undefined,
       });
     })();
 

@@ -10,6 +10,7 @@ import minitai.model.Meeting;
 import minitai.model.Message;
 import minitai.model.Task;
 import minitai.model.TaskComment;
+import minitai.model.TaskEvent;
 import minitai.model.User;
 
 /**
@@ -26,9 +27,11 @@ public class FileManager {
     public static final String MEETINGS_FILE = "meetings.txt";
     public static final String TASKS_FILE = "tasks.txt";
     public static final String MESSAGES_FILE = "messages.txt";
+    public static final String HISTORY_FILE = "task_history.txt";
 
     // ---- capacity-bounded arrays ----
     private static final int MAX_MESSAGES = 5000;
+    private static final int MAX_EVENTS = 5000;
     private static final int MAX_USERS = 100;
     private static final int MAX_DEPARTMENTS = 20;
     private static final int MAX_MEETINGS = 500;
@@ -49,6 +52,10 @@ public class FileManager {
     // channel messages and task comments of this workspace (messages.txt)
     private Message[] messages = new Message[MAX_MESSAGES];
     private int messageCount = 0;
+
+    // task change history of this workspace (task_history.txt)
+    private TaskEvent[] events = new TaskEvent[MAX_EVENTS];
+    private int eventCount = 0;
 
     private int meetingSeq = 0;
     private int taskSeq = 0;
@@ -108,6 +115,7 @@ public class FileManager {
             if (!tasks[i].getCompletedDate().isEmpty()) tasks[i].setCompletedDate(Task.addDays(tasks[i].getCompletedDate(), shift));
         }
         for (int i = 0; i < messageCount; i++) messages[i].shiftDays(shift);
+        for (int i = 0; i < eventCount; i++) events[i].shiftDays(shift);
     }
 
     /** True for the read-only guest demo workspace. */
@@ -140,6 +148,18 @@ public class FileManager {
         loadMeetings();
         loadTasks();
         loadMessages();
+        loadHistory();
+    }
+
+    /** task_history.txt: timestamp|taskId|username|action|detail */
+    private void loadHistory() {
+        String[] lines = readLines(HISTORY_FILE);
+        for (int i = 0; i < lines.length && eventCount < MAX_EVENTS; i++) {
+            String[] p = lines[i].split("\\|", -1);
+            if (p.length < 4) continue;
+            events[eventCount++] = new TaskEvent(p[0].trim(), p[1].trim(), p[2].trim(), p[3].trim(),
+                    p.length >= 5 ? unescape(p[4]) : "");
+        }
     }
 
     /**
@@ -265,6 +285,8 @@ public class FileManager {
                 }
                 tasks[taskCount].setDueDate(due);
                 tasks[taskCount].setCompletedDate(parts.length >= 11 ? parts[10].trim() : "");
+                // Column 12 (optional): assignee username ("" = unassigned).
+                tasks[taskCount].setAssignee(parts.length >= 12 ? parts[11].trim() : "");
                 taskCount++;
                 int seq = parseSeq(parts[0], 'T');
                 if (seq > taskSeq) taskSeq = seq;
@@ -381,7 +403,8 @@ public class FileManager {
             lines[i] = escape(t.getTaskId()) + "|" + escape(t.getTitle()) + "|" + escape(t.getDescription())
                     + "|" + escape(t.getDepartmentName()) + "|" + escape(t.getMeetingId())
                     + "|" + escape(t.getStatus()) + "|" + t.getDeadlineDays() + "|" + t.getTaskType()
-                    + "|" + escape(t.getNotes()) + "|" + t.getDueDate() + "|" + t.getCompletedDate();
+                    + "|" + escape(t.getNotes()) + "|" + t.getDueDate() + "|" + t.getCompletedDate()
+                    + "|" + escape(t.getAssignee());
         }
         writeLines(TASKS_FILE, lines, taskCount);
     }
@@ -397,12 +420,60 @@ public class FileManager {
         writeLines(MESSAGES_FILE, lines, messageCount);
     }
 
+    public void saveHistory() {
+        String[] lines = new String[eventCount];
+        for (int i = 0; i < eventCount; i++) {
+            TaskEvent e = events[i];
+            lines[i] = escape(e.getTimestamp()) + "|" + escape(e.getTaskId()) + "|" + escape(e.getUsername())
+                    + "|" + e.getAction() + "|" + escape(e.getDetail());
+        }
+        writeLines(HISTORY_FILE, lines, eventCount);
+    }
+
+    /** Appends one history line; when full, the oldest line is dropped (left shift). */
+    public void addEvent(TaskEvent event) {
+        if (eventCount >= MAX_EVENTS) {
+            for (int i = 0; i < eventCount - 1; i++) events[i] = events[i + 1];
+            eventCount--;
+        }
+        events[eventCount++] = event;
+        saveHistory();
+    }
+
+    /** History of one task, oldest first. */
+    public TaskEvent[] getHistoryFor(String taskId) {
+        int count = 0;
+        for (int i = 0; i < eventCount; i++) {
+            if (events[i].getTaskId().equalsIgnoreCase(taskId)) count++;
+        }
+        TaskEvent[] result = new TaskEvent[count];
+        int k = 0;
+        for (int i = 0; i < eventCount; i++) {
+            if (events[i].getTaskId().equalsIgnoreCase(taskId)) result[k++] = events[i];
+        }
+        return result;
+    }
+
+    public TaskEvent[] getEvents() { return events; }
+    public int getEventCount() { return eventCount; }
+
+    /** Moves a task to another department (display name); the caller checks capacity. */
+    public Task moveTask(String taskId, String departmentName) throws minitai.exception.TaskNotFoundException {
+        Task t = findTask(taskId);
+        if (t == null) throw new minitai.exception.TaskNotFoundException(taskId);
+        t.setDepartmentName(departmentName);
+        saveTasks();
+        rebuildDepartmentTasks();
+        return t;
+    }
+
     public void persistAll() {
         if (holdsAccounts) saveUsers();
         saveDepartments();
         saveMeetings();
         saveTasks();
         saveMessages();
+        saveHistory();
     }
 
     // ---- messages (team channel + task comments) ----

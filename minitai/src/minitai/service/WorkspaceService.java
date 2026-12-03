@@ -26,6 +26,7 @@ import minitai.model.Report;
 import minitai.model.SampleWorkspace;
 import minitai.model.Task;
 import minitai.model.TaskComment;
+import minitai.model.TaskEvent;
 import minitai.model.Team;
 import minitai.model.TeamMember;
 import minitai.model.TeamWorkspace;
@@ -64,16 +65,18 @@ public class WorkspaceService {
     private final ReportGenerator reportGenerator;
 
     private final MeetingAssistant assistant;
+    private final CapacityAdvisor capacityAdvisor;
 
     public WorkspaceService(FileManager fileManager, FileManager demoFileManager,
                             IlmuAiService aiService, ReportGenerator reportGenerator,
-                            MeetingAssistant assistant, TeamStore teams) {
+                            MeetingAssistant assistant, TeamStore teams, CapacityAdvisor capacityAdvisor) {
         this.fileManager = fileManager;
         this.demoFileManager = demoFileManager;
         this.aiService = aiService;
         this.reportGenerator = reportGenerator;
         this.assistant = assistant;
         this.teams = teams;
+        this.capacityAdvisor = capacityAdvisor;
         this.sample = new SampleWorkspace(demoFileManager);
         // first start after the upgrade: the shared data becomes "Default team"
         teams.ensureDefaultTeam(fileManager.getUsers(), fileManager.getUserCount());
@@ -465,8 +468,30 @@ public class WorkspaceService {
         validateTranscript(transcript);
         // Earlier open tasks go along so the AI can spot ones reported as finished.
         Task[] openTasks = openTasksFor(ws);
-        return aiService.analyzeTranscript(transcript, title, participants, minutesLanguage, departmentMapping(ws),
-                openTasks, openTasks.length);
+        AnalyzeResult result = aiService.analyzeTranscript(transcript, title, participants, minutesLanguage,
+                departmentMapping(ws), openTasks, openTasks.length);
+        suggestOwners(ws, result.getTasks(), result.getTaskCount());
+        return result;
+    }
+
+    /**
+     * Turns each draft task's owner hint (a participant name from ILMU AI) into
+     * the username of a person in this team; without a hint, a person named in
+     * the task title or description is suggested. Personal workspaces stay
+     * unassigned (there is only one person).
+     */
+    private void suggestOwners(Workspace ws, Task[] drafts, int count) {
+        String[][] people = peopleOf(ws);
+        for (int i = 0; i < count; i++) {
+            Task d = drafts[i];
+            if (d == null) continue;
+            String hint = d.getAssignee();
+            d.setAssignee("");
+            if (!(ws instanceof TeamWorkspace) && !(ws instanceof SampleWorkspace)) continue;
+            String who = matchPerson(people, hint);
+            if (who == null) who = matchPerson(people, d.getTitle() + " " + d.getDescription());
+            if (who != null) d.setAssignee(who);
+        }
     }
 
     /** routingKey -> display name pairs, so AI output uses renamed department labels. */
@@ -558,6 +583,15 @@ public class WorkspaceService {
         if (fileManager.meetingTitleExists(title.trim())) {
             throw new DuplicateMeetingException(title.trim());
         }
+        // every owner must be a person of this workspace
+        String[][] people = peopleOf(ws);
+        for (int i = 0; i < draftCount; i++) {
+            if (drafts[i] == null || drafts[i].getAssignee().isEmpty()) continue;
+            if (personIndex(people, drafts[i].getAssignee()) < 0) {
+                throw new InvalidMeetingException("'" + drafts[i].getAssignee() + "' is not a member of "
+                        + ws.getName() + ", so the task \"" + drafts[i].getTitle() + "\" cannot be assigned to them.");
+            }
+        }
 
         // capacity pre-check: existing pending tasks + incoming tasks per department
         fileManager.rebuildDepartmentTasks();
@@ -604,6 +638,7 @@ public class WorkspaceService {
         for (int i = 0; i < closingCount; i++) {
             try {
                 fileManager.completeTask(closing[i].getTaskId());
+                record(ws, closing[i].getTaskId(), user, TaskEvent.CLOSED, "follow-up in " + meetingId);
             } catch (TaskNotFoundException e) {
                 // checked above; cannot happen inside this synchronized method
             }
@@ -625,7 +660,10 @@ public class WorkspaceService {
                     d.getDescription() == null ? "" : d.getDescription(), d.getDepartmentName(),
                     meetingId, days, "PENDING", d.getNotes());
             saved.setDueDate(due);
+            saved.setAssignee(d.getAssignee());
             fileManager.addTask(saved);
+            record(ws, saved.getTaskId(), user, TaskEvent.CREATED, "from " + meetingId
+                    + (saved.getAssignee().isEmpty() ? "" : ", owner " + displayNameIn(ws, saved.getAssignee())));
         }
         fileManager.rebuildDepartmentTasks();
         // the team channel announces the new meeting
@@ -656,6 +694,7 @@ public class WorkspaceService {
         }
         Task toggled = fileManager.toggleTask(task.getTaskId());
         fileManager.rebuildDepartmentTasks();
+        record(ws, toggled.getTaskId(), user, toggled.isCompleted() ? TaskEvent.COMPLETED : TaskEvent.REOPENED, "");
         return toggled;
     }
 
@@ -664,9 +703,11 @@ public class WorkspaceService {
             throws UnauthorizedActionException, TaskNotFoundException {
         requireManager(user, ws, "delete tasks");
         FileManager fileManager = ws.getData();
+        Task gone = fileManager.findTask(taskId);
         fileManager.deleteTask(taskId == null ? "" : taskId.trim());
         fileManager.deleteCommentsFor(taskId == null ? "" : taskId.trim());
         fileManager.rebuildDepartmentTasks();
+        record(ws, taskId.trim(), user, TaskEvent.DELETED, gone == null ? "" : "\"" + gone.getTitle() + "\"");
     }
 
     /** Renames a department's display name (Meeting Host only). */
@@ -675,6 +716,190 @@ public class WorkspaceService {
                    minitai.exception.InvalidDepartmentNameException {
         requireManager(user, ws, "rename departments");
         return ws.getData().renameDepartment(routingKey, newName);
+    }
+
+    // ---------------- people, owners and task history ----------------
+
+    /**
+     * The people a task can be assigned to, as {username, fullName} pairs:
+     * team members, the owner of a Personal workspace, or the sample team's
+     * people (everyone named on a sample task or in the sample channel).
+     */
+    public synchronized String[][] peopleOf(Workspace ws) {
+        if (ws instanceof TeamWorkspace) {
+            Team team = ((TeamWorkspace) ws).getTeam();
+            String[][] people = new String[team.getMemberCount()][];
+            for (int i = 0; i < team.getMemberCount(); i++) {
+                String u = team.getMembers()[i].getUsername();
+                people[i] = new String[] { u, fullNameOf(u) };
+            }
+            return people;
+        }
+        if (ws instanceof PersonalWorkspace) {
+            String u = ((PersonalWorkspace) ws).getOwnerUsername();
+            return new String[][] { { u, fullNameOf(u) } };
+        }
+        // sample team: collect usernames from tasks and channel authors (no duplicates)
+        FileManager data = ws.getData();
+        String[][] found = new String[50][];
+        int n = 0;
+        for (int i = 0; i < data.getTaskCount() && n < found.length; i++) {
+            String u = data.getTasks()[i].getAssignee();
+            if (!u.isEmpty() && personIndex(found, n, u) < 0) found[n++] = new String[] { u, displayNameIn(ws, u) };
+        }
+        Message[] posts = data.getChannelMessages(0, 5000);
+        for (int i = 0; i < posts.length && n < found.length; i++) {
+            String u = posts[i].getAuthorUsername();
+            if (!"minitai".equals(u) && personIndex(found, n, u) < 0) found[n++] = new String[] { u, posts[i].getAuthorName() };
+        }
+        String[][] result = new String[n][];
+        for (int i = 0; i < n; i++) result[i] = found[i];
+        return result;
+    }
+
+    /** Full name of a username in a workspace: the account's name, else a channel author's name. */
+    public synchronized String displayNameIn(Workspace ws, String username) {
+        if (username == null || username.isEmpty()) return "";
+        User u = fileManager.findUser(username);
+        if (u != null) return u.getFullName();
+        Message[] posts = ws.getData().getChannelMessages(0, 5000);
+        for (int i = 0; i < posts.length; i++) {
+            if (posts[i].getAuthorUsername().equalsIgnoreCase(username)) return posts[i].getAuthorName();
+        }
+        return username;
+    }
+
+    private static int personIndex(String[][] people, String username) {
+        return personIndex(people, people.length, username);
+    }
+
+    private static int personIndex(String[][] people, int count, String username) {
+        if (username == null) return -1;
+        for (int i = 0; i < count; i++) {
+            if (people[i][0].equalsIgnoreCase(username.trim())) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * Finds the person a piece of text refers to: "@username", the full name,
+     * or the first name as a whole word (at least 3 letters). Null when nobody
+     * matches or two people match the same first name.
+     */
+    public static String matchPerson(String[][] people, String text) {
+        if (text == null || text.trim().isEmpty()) return null;
+        String lower = " " + text.toLowerCase() + " ";
+        for (int i = 0; i < people.length; i++) {
+            if (lower.contains("@" + people[i][0].toLowerCase())) return people[i][0];
+            if (people[i][0].equalsIgnoreCase(text.trim())) return people[i][0];
+        }
+        for (int i = 0; i < people.length; i++) {
+            if (lower.contains(people[i][1].toLowerCase())) return people[i][0];
+        }
+        String match = null;
+        for (int i = 0; i < people.length; i++) {
+            String first = people[i][1].trim().split(" ")[0].toLowerCase();
+            if (first.length() < 3) continue;
+            if (containsWord(lower, first)) {
+                if (match != null) return null; // two people share the name: let the human choose
+                match = people[i][0];
+            }
+        }
+        return match;
+    }
+
+    private static boolean containsWord(String text, String word) {
+        int from = 0;
+        while (true) {
+            int at = text.indexOf(word, from);
+            if (at < 0) return false;
+            boolean start = at == 0 || !Character.isLetterOrDigit(text.charAt(at - 1));
+            int end = at + word.length();
+            boolean stop = end >= text.length() || !Character.isLetterOrDigit(text.charAt(end));
+            if (start && stop) return true;
+            from = at + 1;
+        }
+    }
+
+    /** Writes one line to the workspace's task_history.txt. */
+    private void record(Workspace ws, String taskId, User user, String action, String detail) {
+        if (ws.getData().isReadOnly()) return;
+        ws.getData().addEvent(new TaskEvent(now(), taskId, user.getUsername(), action, detail));
+    }
+
+    /** The change history of one task, oldest first. */
+    public synchronized TaskEvent[] taskHistory(Workspace ws, String taskId) {
+        return ws.getData().getHistoryFor(taskId == null ? "" : taskId.trim());
+    }
+
+    /** Open tasks assigned to this user, most urgent first. */
+    public synchronized Task[] myOpenTasks(User user, Workspace ws) {
+        Task[] open = ws.getData().getOpenTasksByDueDate();
+        int n = 0;
+        for (int i = 0; i < open.length; i++) {
+            if (open[i].isAssignedTo(user.getUsername())) n++;
+        }
+        Task[] mine = new Task[n];
+        int k = 0;
+        for (int i = 0; i < open.length; i++) {
+            if (open[i].isAssignedTo(user.getUsername())) mine[k++] = open[i];
+        }
+        return mine;
+    }
+
+    /**
+     * Sets or clears a task's owner. Managers may assign anyone in the
+     * workspace; a member may take an unassigned task for themselves or hand
+     * back their own task.
+     *
+     * @param assignee a username of this workspace, or "" to unassign
+     */
+    public synchronized Task assignTask(User user, Workspace ws, String taskId, String assignee)
+            throws UnauthorizedActionException, TaskNotFoundException, InvalidMeetingException {
+        requireEditor(user, ws);
+        Task task = ws.getData().findTask(taskId);
+        if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        String target = assignee == null ? "" : assignee.trim();
+        if (!target.isEmpty() && personIndex(peopleOf(ws), target) < 0) {
+            throw new InvalidMeetingException("'" + target + "' is not a member of " + ws.getName() + ".");
+        }
+        if (!ws.canManage(user)) {
+            boolean takeFree = task.getAssignee().isEmpty() && target.equalsIgnoreCase(user.getUsername());
+            boolean giveBack = task.isAssignedTo(user.getUsername()) && target.isEmpty();
+            if (!takeFree && !giveBack) {
+                throw new UnauthorizedActionException("Members can only take an unassigned task for themselves "
+                        + "or give back their own task. Ask a team manager to reassign it.");
+            }
+        }
+        if (task.getAssignee().equalsIgnoreCase(target)) return task; // nothing changes
+        task.setAssignee(target);
+        ws.getData().saveTasks();
+        record(ws, task.getTaskId(), user, TaskEvent.ASSIGNED, target.isEmpty() ? "unassigned" : "to " + displayNameIn(ws, target));
+        return task;
+    }
+
+    /**
+     * Moves an existing task to another department (managers only). Refused
+     * when the target department is already full of pending tasks.
+     */
+    public synchronized Task moveTask(User user, Workspace ws, String taskId, String department)
+            throws UnauthorizedActionException, TaskNotFoundException, DepartmentCapacityExceededException,
+                   minitai.exception.DepartmentNotFoundException {
+        requireManager(user, ws, "move tasks");
+        FileManager data = ws.getData();
+        Task task = data.findTask(taskId);
+        if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        Department target = data.resolveDepartment(department);
+        if (target == null) throw new minitai.exception.DepartmentNotFoundException(department == null ? "" : department);
+        if (target.getName().equals(task.getDepartmentName())) return task;
+        data.rebuildDepartmentTasks();
+        if (!task.isCompleted() && target.isFull()) {
+            throw new DepartmentCapacityExceededException(target.getName(), Department.CAPACITY);
+        }
+        String from = task.getDepartmentName();
+        Task moved = data.moveTask(task.getTaskId(), target.getName());
+        record(ws, moved.getTaskId(), user, TaskEvent.MOVED, "from " + from + " to " + target.getName());
+        return moved;
     }
 
     // ---------------- reports ----------------
@@ -696,6 +921,70 @@ public class WorkspaceService {
         data.rebuildDepartmentTasks();
         return reportGenerator.writeSummaryReport(data.getDepartments(), data.getDepartmentCount(),
                 data.getTasks(), data.getTaskCount(), data.getMeetingCount(),
-                user.getFullName(), ws.getName(), ws.getReportPrefix(), user.isGuest());
+                user.getFullName(), ws.getName(), ws.getReportPrefix(), user.isGuest(), insights(ws).toText());
+    }
+
+    // ---------------- share, insights, capacity ----------------
+
+    /** WhatsApp / e-mail ready follow-up text for one meeting (optionally one department). */
+    public synchronized String shareText(Workspace ws, String meetingId, String department, String lang)
+            throws MeetingNotFoundException {
+        FileManager data = ws.getData();
+        Meeting meeting = data.findMeeting(meetingId);
+        if (meeting == null) throw new MeetingNotFoundException(meetingId == null ? "(blank)" : meetingId);
+        String dept = null;
+        if (department != null && !department.trim().isEmpty()) {
+            Department d = data.resolveDepartment(department);
+            dept = d == null ? department.trim() : d.getName();
+        }
+        return FollowUpMessageBuilder.build(meeting, data.getTasksForMeeting(meeting.getMeetingId()),
+                data.getDepartments(), data.getDepartmentCount(), dept, lang, peopleOf(ws));
+    }
+
+    /** Posts the follow-up text to the team channel. */
+    public synchronized Message shareToChannel(User user, Workspace ws, String meetingId, String department,
+                                               String lang)
+            throws MeetingNotFoundException, UnauthorizedActionException, InvalidMessageException {
+        String text = shareText(ws, meetingId, department, lang);
+        if (text.length() > Message.MAX_LENGTH) text = text.substring(0, Message.MAX_LENGTH - 1) + "…";
+        return postChannelMessage(user, ws, text);
+    }
+
+    /** Productivity numbers for the Insights page, the console and the summary report. */
+    public synchronized InsightsReport insights(Workspace ws) {
+        String[][] people = (ws instanceof PersonalWorkspace) ? new String[0][] : peopleOf(ws);
+        return ProductivityAnalyzer.analyze(ws.getData(), people);
+    }
+
+    /** Projected department load for a meeting on the review screen (managers only). */
+    public synchronized CapacityCheck capacityCheck(User user, Workspace ws, String[] incomingDepts, int incomingCount,
+                                                    String[] closingIds, int closingCount)
+            throws UnauthorizedActionException {
+        requireManager(user, ws, "check department capacity");
+        return CapacityAdvisor.check(ws.getData(), incomingDepts, incomingCount, closingIds, closingCount);
+    }
+
+    /** Tasks that could make room in a full department, lowest priority first. */
+    public synchronized Task[] makeRoomCandidates(Workspace ws, String department) {
+        Department d = ws.getData().resolveDepartment(department);
+        return CapacityAdvisor.makeRoomCandidates(ws.getData(), d == null ? department : d.getName());
+    }
+
+    /**
+     * AI-worded advice for one department that would go over capacity
+     * (returns {advice, aiSource, fallbackMessage-or-null}).
+     */
+    public String[] capacityAdvice(User user, Workspace ws, String department, String[] incomingDepts,
+                                   String[] incomingTitles, int incomingCount, String[] closingIds, int closingCount)
+            throws UnauthorizedActionException {
+        CapacityCheck check;
+        String dept;
+        synchronized (this) {
+            check = capacityCheck(user, ws, incomingDepts, incomingDepts.length, closingIds, closingCount);
+            Department d = ws.getData().resolveDepartment(department);
+            dept = d == null ? department : d.getName();
+        }
+        // the AI call runs outside the lock so other requests are not blocked
+        return capacityAdvisor.advise(ws.getData(), check, dept, incomingTitles, incomingCount);
     }
 }

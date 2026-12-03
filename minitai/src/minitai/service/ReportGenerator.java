@@ -94,6 +94,15 @@ public class ReportGenerator {
                                      Task[] tasks, int taskCount, int meetingCount,
                                      String generatedBy, String workspaceName, String filePrefix,
                                      boolean sample) throws IOException {
+        return writeSummaryReport(departments, departmentCount, tasks, taskCount, meetingCount, generatedBy,
+                workspaceName, filePrefix, sample, null);
+    }
+
+    /** Summary report with an optional PRODUCTIVITY section (InsightsReport.toText()). */
+    public Report writeSummaryReport(Department[] departments, int departmentCount,
+                                     Task[] tasks, int taskCount, int meetingCount,
+                                     String generatedBy, String workspaceName, String filePrefix,
+                                     boolean sample, String productivity) throws IOException {
         // stats[d] = {pending, completed, urgent, client, routine, overdue}
         int[][] stats = new int[departmentCount][6];
         for (int i = 0; i < taskCount; i++) {
@@ -158,6 +167,9 @@ public class ReportGenerator {
                     t.getTitle(), t.isOverdue() ? "  [OVERDUE]" : ""));
         }
         if (pendingCount == 0) sb.append("(no pending tasks)\n");
+        if (productivity != null && !productivity.isEmpty()) {
+            sb.append("\nPRODUCTIVITY\n------------\n").append(productivity);
+        }
 
         String path = REPORT_DIR + File.separator + filePrefix + "summary_" + LocalDateTime.now().format(FILE_STAMP) + ".txt";
         save(path, sb.toString());

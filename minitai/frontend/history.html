@@ -154,7 +154,10 @@
             </div>
             <h2 style="font-size: 18px; font-weight: 600;">${esc(m.title)}</h2>
           </div>
-          <button type="button" class="btn btn--subtle" onclick="exportReport('meeting', '${esc(m.id)}')">${t('report.btn.meeting')}</button>
+          <div class="history-detail__actions">
+            ${historySource !== 'demo' ? `<button type="button" class="btn btn--primary" onclick="shareMeeting('${esc(m.id)}')">${ICONS.share}<span>${t('share.cta')}</span></button>` : ''}
+            <button type="button" class="btn btn--subtle" onclick="exportReport('meeting', '${esc(m.id)}')">${t('report.btn.meeting')}</button>
+          </div>
         </div>
 
         <div class="section-label">${t('hist.participants')}</div>
@@ -194,10 +197,17 @@
               <span class="type-tag type-tag--${esc((task.raw.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task.raw))}</span>
               <span class="history-task-row__title">${esc(task.title)}</span>
               <span class="history-task-row__dept">${esc(liveDeptName(task.dept))}</span>
+              ${MinitAI.ownerChip(task.raw)}
               ${MinitAI.dueChip(task.raw)}
             </div>
             ${task.notes ? `<div class="history-task-notes"><strong>${t('hist.notes')}:</strong> ${esc(task.notes)}</div>` : ''}`).join('')}
         </div>`;
+    }
+
+    /* WhatsApp / e-mail follow-up for the selected meeting (text written by Java). */
+    function shareMeeting(id) {
+      const m = MEETINGS.find(x => x.id === id);
+      MinitAIShare.open(id, m ? m.title : id);
     }
 
     function selectMeeting(id) {

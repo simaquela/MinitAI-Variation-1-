@@ -127,6 +127,8 @@ const ICONS = {
   help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.1-2.5 3.6"/><circle cx="12" cy="17" r="0.4" fill="currentColor"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18"/><path d="M8 2.5v4M16 2.5v4"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/></svg>',
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 20.5l1.6-4.3A8 8 0 0 1 3.6 11.5 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/></svg>',
   arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
 };
@@ -403,6 +405,7 @@ function renderShell(activeId) {
             ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
             ${navLink('ask', 'ask', 'shell.nav.ask', 'Ask MinitAI', 'ask.html')}
             ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}
+            ${navLink('insights', 'chart', 'shell.nav.insights', 'Insights', 'insights.html')}
             ${navLink('team', 'chat', 'shell.nav.team', 'Team', 'team.html').replace('</a>', '<span class="nav-badge" id="teamBadge" hidden></span></a>')}
           </div>
           <div class="sidebar__foot">
@@ -590,7 +593,7 @@ const MinitAIWorkspaces = {
         if (!w || w.id === cur.id) { this.toggleMenu(false); return; }
         // stay on the same kind of page; the team page needs a team
         const page = location.pathname.split('/').pop() || 'dashboard.html';
-        const keep = ['dashboard.html', 'history.html', 'ask.html', 'team.html', 'transcribe.html'];
+        const keep = ['dashboard.html', 'history.html', 'ask.html', 'team.html', 'transcribe.html', 'insights.html'];
         let target = keep.includes(page) ? page : 'dashboard.html';
         if (target === 'transcribe.html' && !w.canManage) target = 'dashboard.html';
         MinitAI.switchWorkspace(w, target);
@@ -641,12 +644,54 @@ const MinitAIText = {
   },
 };
 
-/* ---------- Task comments dialog ----------
- * Opened from a task card. Lists GET /api/tasks/comments and posts new ones
- * (POST); anyone who can edit the workspace may comment. */
+/* ---------- People of the current workspace (task owners) ----------
+ * From GET /api/people (Java decides who is in the workspace). Cached per
+ * page; `assignable` is false in a Personal workspace (only one person). */
+const MinitAIPeople = {
+  data: null,
+  async load(force = false) {
+    if (this.data && !force) return this.data;
+    try {
+      const res = await fetch(`${MinitAIDepts.API}/api/people?username=${encodeURIComponent(MinitAI.username() || '')}`);
+      this.data = res.ok ? await res.json() : { people: [], assignable: false };
+    } catch {
+      this.data = { people: [], assignable: false };
+    }
+    return this.data;
+  },
+  name(username) {
+    const p = (this.data?.people || []).find(x => x.username.toLowerCase() === String(username || '').toLowerCase());
+    return p ? p.fullName : username;
+  },
+};
+
+/** Small owner chip for task cards: initials + first name, or "No owner". Hidden in Personal. */
+MinitAI.ownerChip = function (task) {
+  if (!this.ws || this.ws.kind === 'PERSONAL') return '';
+  if (!task.assignee) {
+    return `<span class="owner-chip owner-chip--none" title="${escapeAttr(t('owner.none.title'))}">${escapeHtmlApp(t('owner.none'))}</span>`;
+  }
+  const name = task.assigneeName || task.assignee;
+  const mine = task.assignee.toLowerCase() === String(this.username() || '').toLowerCase();
+  return `<span class="owner-chip ${mine ? 'is-you' : ''}" title="${escapeAttr(t('owner.title', { name }))}">
+      <span class="owner-chip__avatar" aria-hidden="true">${escapeHtmlApp(MinitAIText.initials(name))}</span>
+      <span>${escapeHtmlApp(mine ? t('owner.you') : name.split(' ')[0])}</span></span>`;
+};
+
+/** True when the signed-in user owns this task. */
+MinitAI.isMine = function (task) {
+  return !!task.assignee && task.assignee.toLowerCase() === String(this.username() || '').toLowerCase();
+};
+
+/* ---------- Task panel (owner, activity, comments) ----------
+ * Opened from a task card. GET /api/tasks/comments returns the comments,
+ * the task's change history (task_history.txt) and the task itself; the
+ * owner is changed with POST /api/tasks/assign (Java checks who may). */
 const MinitAIComments = {
   async open(task, onChange) {
     this.close();
+    this.changed = false;
+    this.onChange = onChange;
     const lastFocus = document.activeElement;
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
@@ -659,6 +704,11 @@ const MinitAIComments = {
           </div>
           <button type="button" class="icon-btn" data-close aria-label="${escapeAttr(t('chat.close'))}">${ICONS.x}</button>
         </div>
+        <div class="task-panel__owner" id="ownerRow" hidden></div>
+        <details class="task-panel__history" id="historyBox" hidden>
+          <summary>${escapeHtmlApp(t('history.title'))} <span class="muted" id="historyCount"></span></summary>
+          <ol class="activity" id="historyList"></ol>
+        </details>
         <ul class="msg-list comments__list" id="commentsList" aria-live="polite"><li class="msg-list__empty">${escapeHtmlApp(t('chat.loading'))}</li></ul>
         ${MinitAI.canEdit() ? `
         <form class="composer" id="commentsForm" autocomplete="off">
@@ -683,12 +733,15 @@ const MinitAIComments = {
         list.innerHTML = items.length ? items.map(m => MinitAIText.row(m)).join('')
           : `<li class="msg-list__empty">${escapeHtmlApp(t('comments.empty'))}</li>`;
         list.scrollTop = list.scrollHeight;
+        this.renderHistory(data.history || []);
+        if (data.task) await this.renderOwner(data.task, !!data.canManage);
         return items.length;
       } catch {
         list.innerHTML = `<li class="msg-list__empty">${escapeHtmlApp(t('login.err.server'))}</li>`;
         return 0;
       }
     };
+    this.reload = load;
     await load();
 
     const form = overlay.querySelector('#commentsForm');
@@ -712,8 +765,8 @@ const MinitAIComments = {
         });
         if (!res.ok) { await MinitAI.showApiError(res, t('comments.err')); return; }
         input.value = '';
-        const n = await load();
-        if (onChange) onChange(n);
+        this.changed = true;
+        await load();
       } catch {
         showToast({ title: t('comments.err'), message: t('login.err.server') });
       } finally {
@@ -723,11 +776,63 @@ const MinitAIComments = {
     });
   },
 
+  /** Who did what to the task (task_history.txt), newest last. */
+  renderHistory(history) {
+    const box = this.overlay.querySelector('#historyBox');
+    box.hidden = history.length === 0;
+    this.overlay.querySelector('#historyCount').textContent = history.length ? `(${history.length})` : '';
+    this.overlay.querySelector('#historyList').innerHTML = history.map(h => {
+      const key = `history.${String(h.action || '').toLowerCase()}`;
+      const what = t(key, { detail: h.detail || '' });
+      return `<li><time>${escapeHtmlApp(MinitAIText.when(h.timestamp))}</time>
+        <span><strong>${escapeHtmlApp(h.name || h.username)}</strong> ${escapeHtmlApp(what === key ? h.action : what)}</span></li>`;
+    }).join('');
+  },
+
+  /** Owner row: a select for managers, "Take it" / "Give back" for members, read-only otherwise. */
+  async renderOwner(task, canManage) {
+    const row = this.overlay.querySelector('#ownerRow');
+    const people = await MinitAIPeople.load();
+    if (!people.assignable) { row.hidden = true; return; }
+    row.hidden = false;
+    const me = MinitAI.username();
+    const ownerName = task.assignee ? (task.assigneeName || task.assignee) : t('owner.none');
+    let control = `<span class="task-panel__owner-name">${escapeHtmlApp(ownerName)}</span>`;
+    if (MinitAI.canEdit() && canManage) {
+      control = `<select class="select" id="ownerSelect" aria-label="${escapeAttr(t('owner.label'))}">
+          <option value="">${escapeHtmlApp(t('owner.none'))}</option>
+          ${people.people.map(p => `<option value="${escapeAttr(p.username)}" ${p.username === task.assignee ? 'selected' : ''}>${escapeHtmlApp(p.fullName)}${p.isYou ? ' ' + escapeHtmlApp(t('team.you')) : ''}</option>`).join('')}
+        </select>`;
+    } else if (MinitAI.canEdit() && !task.assignee) {
+      control += ` <button type="button" class="link-btn" data-owner="${escapeAttr(me)}">${escapeHtmlApp(t('owner.take'))}</button>`;
+    } else if (MinitAI.canEdit() && MinitAI.isMine(task)) {
+      control += ` <button type="button" class="link-btn link-btn--muted" data-owner="">${escapeHtmlApp(t('owner.giveBack'))}</button>`;
+    }
+    row.innerHTML = `<span class="task-panel__label">${escapeHtmlApp(t('owner.label'))}</span>${control}`;
+    const assign = async (username) => {
+      const res = await fetch(`${MinitAIDepts.API}/api/tasks/assign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: me, taskId: task.taskId, assignee: username }),
+      });
+      if (!res.ok) { await MinitAI.showApiError(res, t('owner.err')); return; }
+      this.changed = true;
+      showToast({ title: t('owner.saved'), message: '', type: 'success', timeout: 3000 });
+      await this.reload();
+    };
+    const select = row.querySelector('#ownerSelect');
+    if (select) select.addEventListener('change', () => assign(select.value));
+    row.querySelectorAll('[data-owner]').forEach(b => b.addEventListener('click', () => assign(b.getAttribute('data-owner'))));
+  },
+
   close(returnFocus) {
     if (this.overlay) this.overlay.remove();
     this.overlay = null;
     if (this.onKey) document.removeEventListener('keydown', this.onKey);
     this.onKey = null;
+    // the board refreshes once, after the panel closes, if anything changed
+    if (this.changed && typeof this.onChange === 'function') this.onChange();
+    this.changed = false;
     if (returnFocus && returnFocus.focus) returnFocus.focus();
   },
 
@@ -736,6 +841,102 @@ const MinitAIComments = {
     const n = task.commentCount || 0;
     return `<button type="button" class="link-btn link-btn--muted task-card__comments" data-comments="${escapeAttr(task.taskId)}"
       aria-label="${escapeAttr(t('comments.open', { title: task.title }))}">${ICONS.chat}<span>${n ? n : escapeHtmlApp(t('comments.add'))}</span></button>`;
+  },
+};
+
+/* ---------- Share a meeting follow-up ----------
+ * The text is written by Java (GET /api/share, FollowUpMessageBuilder); this
+ * dialog only shows it and hands it to the clipboard, WhatsApp, e-mail or
+ * the team channel (POST /api/share/channel). */
+const MinitAIShare = {
+  async open(meetingId, meetingTitle) {
+    this.close();
+    const lastFocus = document.activeElement;
+    const depts = MinitAIDepts.names();
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+      <div class="modal share" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+        <div class="comments__head">
+          <div>
+            <h2 class="modal__title" id="shareTitle">${escapeHtmlApp(t('share.title'))}</h2>
+            <p class="modal__sub">${escapeHtmlApp(meetingTitle || meetingId)}</p>
+          </div>
+          <button type="button" class="icon-btn" data-close aria-label="${escapeAttr(t('chat.close'))}">${ICONS.x}</button>
+        </div>
+        <div class="share__body">
+          <div class="share__options">
+            <label class="field"><span class="field__label">${escapeHtmlApp(t('share.dept'))}</span>
+              <select class="select" id="shareDept"><option value="">${escapeHtmlApp(t('share.allDepts'))}</option>
+                ${depts.map(d => `<option>${escapeHtmlApp(d)}</option>`).join('')}</select></label>
+            <label class="field"><span class="field__label">${escapeHtmlApp(t('share.lang'))}</span>
+              <select class="select" id="shareLang"><option value="en">English</option><option value="ms" ${MinitAILang.lang === 'ms' ? 'selected' : ''}>Bahasa Melayu</option></select></label>
+          </div>
+          <label class="sr-only" for="shareText">${escapeHtmlApp(t('share.preview'))}</label>
+          <textarea class="share__text" id="shareText" rows="12" readonly></textarea>
+          <p class="share__hint">${escapeHtmlApp(t('share.hint'))}</p>
+        </div>
+        <div class="modal__actions share__actions">
+          <button type="button" class="btn btn--subtle" id="shareChannel" hidden>${ICONS.chat}<span>${escapeHtmlApp(t('share.channel'))}</span></button>
+          <a class="btn btn--subtle" id="shareMail" target="_blank" rel="noopener">${escapeHtmlApp(t('share.email'))}</a>
+          <a class="btn btn--subtle" id="shareWa" target="_blank" rel="noopener">WhatsApp</a>
+          <button type="button" class="btn btn--primary" id="shareCopy">${escapeHtmlApp(t('share.copy'))}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    this.overlay = overlay;
+    this.onKey = (e) => { if (e.key === 'Escape') this.close(lastFocus); };
+    document.addEventListener('keydown', this.onKey);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay || e.target.closest('[data-close]')) this.close(lastFocus); });
+
+    const textEl = overlay.querySelector('#shareText');
+    const deptEl = overlay.querySelector('#shareDept');
+    const langEl = overlay.querySelector('#shareLang');
+    const load = async () => {
+      textEl.value = t('chat.loading');
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/share?username=${encodeURIComponent(MinitAI.username())}&meetingId=${encodeURIComponent(meetingId)}&dept=${encodeURIComponent(deptEl.value)}&lang=${langEl.value}`);
+        const data = await res.json();
+        textEl.value = res.ok ? data.text : (data.message || '');
+        overlay.querySelector('#shareChannel').hidden = !data.canPostToChannel;
+        const subject = `${t('share.subject')}: ${meetingTitle || meetingId}`;
+        overlay.querySelector('#shareWa').href = `https://wa.me/?text=${encodeURIComponent(textEl.value)}`;
+        overlay.querySelector('#shareMail').href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(textEl.value.replace(/\*/g, ''))}`;
+      } catch {
+        textEl.value = t('login.err.server');
+      }
+    };
+    deptEl.addEventListener('change', load);
+    langEl.addEventListener('change', load);
+    overlay.querySelector('#shareCopy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(textEl.value);
+      } catch {
+        textEl.select(); // clipboard blocked: select it so Ctrl+C works
+        document.execCommand && document.execCommand('copy');
+      }
+      showToast({ title: t('share.copied'), message: escapeHtmlApp(t('share.copiedMsg')), type: 'success', timeout: 4000 });
+    });
+    overlay.querySelector('#shareChannel').addEventListener('click', async () => {
+      const res = await fetch(`${MinitAIDepts.API}/api/share/channel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: MinitAI.username(), meetingId, dept: deptEl.value, lang: langEl.value }),
+      });
+      if (!res.ok) { await MinitAI.showApiError(res, t('team.err.post')); return; }
+      showToast({ title: t('share.posted'), message: '', type: 'success', timeout: 4000,
+        action: { label: escapeHtmlApp(t('share.openChannel')), onClick: () => { window.location.href = 'team.html'; } } });
+    });
+    await load();
+    overlay.querySelector('#shareCopy').focus();
+  },
+
+  close(returnFocus) {
+    if (this.overlay) this.overlay.remove();
+    this.overlay = null;
+    if (this.onKey) document.removeEventListener('keydown', this.onKey);
+    this.onKey = null;
+    if (returnFocus && returnFocus.focus) returnFocus.focus();
   },
 };
 

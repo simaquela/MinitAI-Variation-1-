@@ -74,6 +74,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
           <span data-i18n="review.tasks.title">AI-Recommended Tasks</span> <span class="capacity-pill" id="taskCountPill">0 tasks</span>
         </h2>
+        <div class="capacity-panel" id="capacityPanel" hidden aria-live="polite"></div>
         <div id="taskRows"></div>
       </section>
     </div>
@@ -162,6 +163,7 @@
         type: mapped,
         days,
         due: addDays(meetingDate, days),
+        assignee: src.assignee || '',
       };
     }
 
@@ -189,7 +191,7 @@
       panel.hidden = !followUps.length;
       document.getElementById('followupList').innerHTML = followUps.map((f, i) => `
         <li class="followup__item">
-          <input type="checkbox" id="fu-${i}" ${f.checked ? 'checked' : ''} onchange="followUps[${i}].checked = this.checked" />
+          <input type="checkbox" id="fu-${i}" ${f.checked ? 'checked' : ''} onchange="followUps[${i}].checked = this.checked; scheduleCapacityCheck()" />
           <label class="followup__body" for="fu-${i}">
             <span class="followup__name">${escapeHtmlText(f.title)}</span>
             <span class="followup__meta">${escapeHtmlText(f.department)} · ${escapeHtmlText(f.taskId)} · ${escapeHtmlText(MinitAI.dueLabel(f).text)}</span>
@@ -198,6 +200,10 @@
         </li>`).join('');
     }
 
+    /* a value inside onclick="f('...')": HTML-escaped and with ' escaped for the JS string */
+    function jsq(s) {
+      return escapeHtmlText(s).replace(/'/g, "\\'");
+    }
     function escapeHtmlText(s) {
       return String(s)
         .replace(/&/g, '&amp;')
@@ -326,6 +332,7 @@
         reviewTasks = (data.tasks || []).map(normalizeTask);
         followUps = (data.followUps || []).map(f => ({ ...f, checked: true }));
         renderFollowUps();
+        scheduleCapacityCheck();
         if (data.aiSource) {
           panelTitle.insertAdjacentHTML('beforeend',
             `<span class="capacity-pill" style="margin-left:8px;">${data.aiSource === 'ILMU_LIVE' ? t('review.live') : t('review.offline')}</span>`);
@@ -345,7 +352,7 @@
       // NOTE: the row objects are named `task` — a `t` parameter here would
       // shadow the global translation helper t() and crash the render.
       rowsEl.innerHTML = reviewTasks.map((task, i) => `
-        <div class="task-row" data-index="${i}">
+        <div class="task-row ${peopleInfo.assignable ? 'task-row--owner' : ''} ${overDepts.has(task.dept) ? 'is-over' : ''}" data-index="${i}">
           <button class="task-row__remove" title="${t('review.remove')}" aria-label="${t('review.remove')}" onclick="removeTask(${i})">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="M6 6l12 12"/></svg>
           </button>
@@ -361,7 +368,7 @@
           </div>
           <div>
             <span class="task-row__label">${t('review.label.dept')}</span>
-            <select class="select" onchange="reviewTasks[${i}].dept = this.value">
+            <select class="select" onchange="reviewTasks[${i}].dept = this.value; scheduleCapacityCheck()">
               ${MinitAIDepts.names().map(d => `<option ${d === task.dept ? 'selected' : ''}>${d}</option>`).join('')}
             </select>
           </div>
@@ -375,6 +382,13 @@
             <label class="task-row__label" for="due-${i}">${t('review.label.due')}</label>
             <input class="input due-input" id="due-${i}" type="date" min="${meetingDate}" value="${task.due}" onchange="setDue(${i}, this.value)" />
           </div>
+          ${peopleInfo.assignable ? `<div>
+            <label class="task-row__label" for="owner-${i}">${t('owner.label')}</label>
+            <select class="select" id="owner-${i}" onchange="reviewTasks[${i}].assignee = this.value">
+              <option value="">${escapeHtmlText(t('owner.none'))}</option>
+              ${peopleInfo.people.map(p => `<option value="${escapeHtmlText(p.username)}" ${p.username === task.assignee ? 'selected' : ''}>${escapeHtmlText(p.fullName)}</option>`).join('')}
+            </select>
+          </div>` : ''}
         </div>`).join('') || `<div class="empty-state">${t('review.emptyRows')}</div>`;
       document.getElementById('taskCountPill').textContent = t('review.taskCount', { n: reviewTasks.length });
     }
@@ -382,6 +396,133 @@
     function removeTask(i) {
       reviewTasks.splice(i, 1);
       renderRows();
+      scheduleCapacityCheck();
+    }
+
+    /* ---------- owners ---------- */
+    let peopleInfo = { people: [], assignable: false };
+    MinitAIPeople.load().then(info => { peopleInfo = info; renderRows(); });
+
+    /* ---------- department capacity (counted in Java: POST /api/capacity/check) ----------
+     * Warns before commit when a department would hold more than 5 open tasks,
+     * and offers ways to make room instead of only refusing the save. */
+    let overDepts = new Set();
+    let lastCapacity = [];
+    const capAdvice = {}; // department -> {advice, aiSource}; kept while the panel re-renders
+    let capacityTimer = null;
+    function scheduleCapacityCheck() {
+      clearTimeout(capacityTimer);
+      capacityTimer = setTimeout(checkCapacity, 250);
+    }
+    function capacityBody() {
+      return {
+        username: MinitAI.username(),
+        tasks: reviewTasks.map(task => ({ department: task.dept, title: task.title })),
+        completeTaskIds: followUps.filter(f => f.checked).map(f => f.taskId),
+      };
+    }
+    async function checkCapacity() {
+      const panel = document.getElementById('capacityPanel');
+      let data;
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/capacity/check`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(capacityBody()),
+        });
+        if (!res.ok) { panel.hidden = true; return; }
+        data = await res.json();
+      } catch { panel.hidden = true; return; }
+      lastCapacity = data.departments || [];
+      const over = (data.departments || []).filter(d => d.over);
+      const before = [...overDepts].join('|');
+      overDepts = new Set(over.map(d => d.name));
+      if ([...overDepts].join('|') !== before) renderRows();
+      if (!over.length) { panel.hidden = true; panel.innerHTML = ''; return; }
+      const free = (data.departments || []).filter(d => !d.over && d.free > 0);
+      // advice was worded for the load at the time it was asked: drop it when the load changes
+      over.forEach(d => { if (capAdvice[d.name] && capAdvice[d.name].projected !== d.projected) delete capAdvice[d.name]; });
+      panel.hidden = false;
+      panel.innerHTML = over.map(d => `
+        <div class="capacity-panel__dept">
+          <p class="capacity-panel__title">${ICONS.alert}<span>${escapeHtmlText(t('cap.over', { dept: d.name, pending: d.pending, incoming: d.incoming, projected: d.projected, cap: data.capacity }))}</span></p>
+          <p class="capacity-panel__sub">${escapeHtmlText(t('cap.sub'))}</p>
+          <ul class="capacity-panel__list">
+            ${free.length ? `<li>${escapeHtmlText(t('cap.moveNew'))}
+              ${free.map(f => `<button type="button" class="link-btn" onclick="moveNewTask('${jsq(d.name)}', '${jsq(f.name)}')">${escapeHtmlText(t('cap.moveTo', { dept: f.name, n: f.free }))}</button>`).join('')}</li>` : ''}
+            ${(d.makeRoom || []).map(task => `<li>
+              <span class="capacity-panel__task"><strong>${escapeHtmlText(task.taskId)}</strong> ${escapeHtmlText(task.title)} <span class="muted">· ${escapeHtmlText(t('cap.priority', { n: task.priorityScore }))} · ${escapeHtmlText(MinitAI.dueLabel(task).text)}</span></span>
+              <button type="button" class="link-btn" onclick="closeExisting('${jsq(task.taskId)}')">${escapeHtmlText(t('cap.markDone'))}</button>
+              ${free.length ? `<button type="button" class="link-btn link-btn--muted" onclick="moveExisting('${jsq(task.taskId)}', '${jsq(free[0].name)}')">${escapeHtmlText(t('cap.moveExisting', { dept: free[0].name }))}</button>` : ''}
+            </li>`).join('')}
+          </ul>
+          <div class="capacity-panel__ai">${capAdvice[d.name] ? adviceHtml(capAdvice[d.name]) : `
+            <button type="button" class="btn btn--subtle btn--sm" onclick="askCapacityAdvice('${jsq(d.name)}', this)">${ICONS.sparkles}<span>${escapeHtmlText(t('cap.ask'))}</span></button>`}
+          </div>
+        </div>`).join('');
+    }
+    /* Move the least urgent new task of a full department (routine first, urgent last) to a department with room. */
+    function moveNewTask(fromDept, toDept) {
+      const order = { RoutineTask: 0, ClientDeliverable: 1, UrgentTask: 2 };
+      const picks = reviewTasks.map((task, i) => i).filter(i => reviewTasks[i].dept === fromDept)
+        .sort((a, b) => (order[reviewTasks[a].type] ?? 0) - (order[reviewTasks[b].type] ?? 0) || b - a);
+      for (const i of picks.slice(0, 1)) {
+        {
+          reviewTasks[i].dept = toDept;
+          renderRows();
+          showToast({ title: t('cap.moved.title'), message: escapeHtmlText(t('cap.moved.msg', { title: reviewTasks[i].title, dept: toDept })), type: 'success', timeout: 4000 });
+          break;
+        }
+      }
+      checkCapacity();
+    }
+    async function closeExisting(taskId) {
+      const res = await fetch(`${MinitAIDepts.API}/api/tasks/toggle`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: MinitAI.username(), taskId }),
+      });
+      if (!res.ok) { await MinitAI.showApiError(res, t('cap.err')); return; }
+      showToast({ title: t('task.toast.done'), message: escapeHtmlText(taskId), type: 'success', timeout: 6000,
+        action: { label: escapeHtmlText(t('task.undo')), onClick: () => undoClose(taskId) } });
+      checkCapacity();
+    }
+    async function undoClose(taskId) {
+      const res = await fetch(`${MinitAIDepts.API}/api/tasks/toggle`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: MinitAI.username(), taskId }),
+      });
+      if (!res.ok) { await MinitAI.showApiError(res, t('cap.err')); return; }
+      checkCapacity();
+    }
+    async function moveExisting(taskId, dept) {
+      const res = await fetch(`${MinitAIDepts.API}/api/tasks/move`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: MinitAI.username(), taskId, department: dept }),
+      });
+      if (!res.ok) { await MinitAI.showApiError(res, t('cap.err')); return; }
+      showToast({ title: t('cap.moved.title'), message: escapeHtmlText(t('cap.moved.msg', { title: taskId, dept })), type: 'success', timeout: 4000 });
+      checkCapacity();
+    }
+    function adviceHtml(data) {
+      return `<p class="capacity-panel__advice">${ICONS.sparkles}<span>${escapeHtmlText(data.advice)}</span></p>
+          <p class="muted capacity-panel__source">${escapeHtmlText(data.aiSource === 'ILMU_LIVE' ? t('cap.source.live') : t('cap.source.offline'))}</p>`;
+    }
+    async function askCapacityAdvice(dept, btn) {
+      btn.disabled = true;
+      btn.querySelector('span').textContent = t('cap.asking');
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/capacity/advice`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...capacityBody(), department: dept }),
+        });
+        const data = await res.json();
+        if (!res.ok) { showToast({ title: data.exception || t('cap.err'), message: escapeHtmlText(data.message || '') }); return; }
+        const row = (lastCapacity || []).find(x => x.name === dept);
+        capAdvice[dept] = { ...data, projected: row ? row.projected : null };
+        btn.closest('.capacity-panel__ai').innerHTML = adviceHtml(data);
+      } catch {
+        showToast({ title: t('cap.err'), message: t('login.err.server') });
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     renderRows();
@@ -430,6 +571,7 @@
           taskType: TYPE_TO_API[task.type] || 'ROUTINE',
           deadlineDays: task.days,
           dueDate: task.due,
+          assignee: task.assignee || '',
         })),
         // earlier tasks the reviewer confirmed as finished in this meeting
         completeTaskIds: followUps.filter(f => f.checked).map(f => f.taskId),
@@ -448,14 +590,19 @@
             const data = await res.json().catch(() => ({}));
             sessionStorage.setItem('minitai.justCommitted', JSON.stringify({
               meetingId: data.meetingId, tasks: data.committedTasks || 0, closed: payload.completeTaskIds.length,
+              title: payload.title,
             }));
             window.location.href = 'dashboard.html';
             return;
           }
           // Backend rejected it (capacity, duplicate title, role…) — show the
           // Java exception and stay on the page for edits.
-          await MinitAI.showApiError(res, t('review.toast.rejected.title'));
+          const err = await MinitAI.showApiError(res, t('review.toast.rejected.title'));
           document.getElementById('commitBtn').disabled = false;
+          if (err.exception === 'DepartmentCapacityExceededException') {
+            await checkCapacity();
+            document.getElementById('capacityPanel').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
         })
         .catch(() => {
           showToast({ title: t('review.toast.rejected.title'), message: t('login.err.server') });
