@@ -2061,21 +2061,30 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
   position: absolute; left: 50%; bottom: 30px; width: 58px; height: 46px; margin-left: -29px;
   overflow: hidden; pointer-events: none;
 }
+/* At rest only the closed case shows; Lambtae pops out (and the lid lifts) on hover,
+   keyboard focus or while the chat is open. */
 .case-lamb {
   position: absolute; left: -13px; top: -14px; width: 84px; height: 84px;
+  transform: translateY(58px);
   transition: transform .35s var(--ease-out);
 }
-.helper__case:hover .case-lamb, .helper.is-open .case-lamb { transform: translateY(-10px); }
+.helper__case:hover .case-lamb, .helper__case:focus-visible .case-lamb, .helper.is-open .case-lamb { transform: translateY(-6px); }
+.helper__case:hover .case-lid, .helper__case:focus-visible .case-lid { transform: rotate(-8deg); }
 .helper.is-open .case-lid { transform: rotate(-12deg); }
+/* "Ask Lambtae" slides in from the left of the case on hover / keyboard focus only */
 .helper__label {
   margin-bottom: 18px; padding: 5px 10px; border-radius: 3px;
   background: var(--ink); color: var(--surface); font-size: 12.5px; font-weight: 600; white-space: nowrap;
   box-shadow: var(--shadow-card); pointer-events: none;
+  opacity: 0; transform: translateX(8px); transition: opacity .2s var(--ease-out), transform .25s var(--ease-out);
 }
+.helper:has(.helper__case:hover) .helper__label,
+.helper:has(.helper__case:focus-visible) .helper__label { opacity: 1; transform: none; }
 .helper.is-open .helper__label { display: none; }
-.helper.is-new .helper__label::after {
-  content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%;
-  background: var(--brand-500); vertical-align: 1px;
+/* until the first open, a small dot on the case says there is something new */
+.helper.is-new .helper__case::after {
+  content: ''; position: absolute; top: 20px; right: 4px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--brand-500); box-shadow: 0 0 0 2px var(--surface);
 }
 
 .helper-chat {
@@ -2179,7 +2188,7 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
   .helper-chat { right: 8px; left: 8px; bottom: 92px; width: auto; height: calc(100vh - 120px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .case-lid, .case-lamb { transition: none; }
+  .case-lid, .case-lamb, .helper__label { transition: none; }
   .helper-chat { animation: none; }
   .hmsg--typing span { animation: none; }
 }
