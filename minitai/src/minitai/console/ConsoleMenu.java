@@ -165,8 +165,9 @@ public class ConsoleMenu {
             if (current.canManage(user)) {
                 System.out.println("19. Edit a saved task (title, due date, notes)");
             }
+            System.out.println("20. Ask Lambtae, the assistant (answers + one-click actions)");
             System.out.println(" 0. Logout");
-            Integer choice = readInt("Choose an option: ", 0, 19);
+            Integer choice = readInt("Choose an option: ", 0, 20);
             if (choice == null) return;
             try {
                 switch (choice) {
@@ -189,6 +190,7 @@ public class ConsoleMenu {
                     case 17: showInsights(); break;
                     case 18: shareFollowUp(user); break;
                     case 19: editSavedTask(user); break;
+                    case 20: chatWithAssistant(user); break;
                     default:
                         System.out.println("Logged out.");
                         return;
@@ -709,6 +711,80 @@ public class ConsoleMenu {
             }
             System.out.println("Use E to move a new task to another department, R to remove one, "
                     + "or option 5 / 9 later to close an old task. Your review is kept.");
+        } catch (Exception e) {
+            printError(e);
+        }
+    }
+
+    /**
+     * Chat with Lambtae, the in-app assistant. Each answer may come with
+     * actions; the user picks one by number to run it (checked again in Java),
+     * or types the next question. A blank line goes back to the menu.
+     */
+    private void chatWithAssistant(User user) {
+        System.out.println(LINE);
+        System.out.println("Lambtae, your MinitAI helper (" + current.getName() + ").");
+        System.out.println("Ask about your tasks, deadlines, owners, the team or how MinitAI works.");
+        System.out.println("Examples: \"What should I do today?\", \"What is overdue?\", \"Who has too much work?\"");
+        System.out.println("Press Enter on an empty line to go back.");
+        System.out.println(LINE);
+        minitai.service.AssistantReply last = null;
+        while (true) {
+            String text = readLine(last != null && last.getActionCount() > 0
+                    ? "You (question, or an action number): " : "You: ");
+            if (text == null || text.trim().isEmpty()) return;
+            String t = text.trim();
+            if (last != null && t.matches("[1-9]") && Integer.parseInt(t) <= last.getActionCount()) {
+                runAssistantAction(user, last, Integer.parseInt(t) - 1);
+                last = null;
+                continue;
+            }
+            try {
+                System.out.println("Lambtae is thinking...");
+                last = workspace.askAssistant(user, current, t, "console", "", "", "en");
+                if (!last.getFallbackMessage().isEmpty()) System.out.println("*** " + last.getFallbackMessage());
+                System.out.println("Lambtae: " + last.getText());
+                for (int i = 0; i < last.getLinkCount(); i++) {
+                    System.out.println("  (see the " + last.getLink(i) + " page in the web app)");
+                }
+                for (int i = 0; i < last.getActionCount(); i++) {
+                    System.out.println("  [" + (i + 1) + "] " + describeAction(last, i));
+                }
+                System.out.println("  " + ("ai".equals(last.getMethod())
+                        ? "AI answer from your workspace (" + last.getModel() + "). Check before you act."
+                        : "Quick answer from your workspace data."));
+            } catch (Exception e) {
+                printError(e);
+            }
+        }
+    }
+
+    private static String describeAction(minitai.service.AssistantReply r, int i) {
+        String type = r.getActionType(i);
+        String task = r.getActionTask(i) + " \"" + r.getActionTaskTitle(i) + "\"";
+        if ("complete".equals(type)) return "Mark " + task + " done";
+        if ("assign".equals(type)) return "Give " + task + " to " + r.getActionPersonName(i);
+        if ("remind".equals(type)) return "Remind " + r.getActionPersonName(i) + " about " + task + " in the team channel";
+        return "Show the follow-up message of " + r.getActionMeeting(i) + " \"" + r.getActionMeetingTitle(i) + "\"";
+    }
+
+    private void runAssistantAction(User user, minitai.service.AssistantReply r, int i) {
+        String type = r.getActionType(i);
+        String sure = readLine(describeAction(r, i) + "? (Y/N): ");
+        if (sure == null || !"Y".equalsIgnoreCase(sure.trim())) {
+            System.out.println("Nothing was changed.");
+            return;
+        }
+        try {
+            if ("share".equals(type)) {
+                System.out.println(LINE);
+                System.out.println(plainText(workspace.shareText(current, r.getActionMeeting(i), "", "en")));
+                System.out.println(LINE);
+                return;
+            }
+            Task t = workspace.runAssistantAction(user, current, type, r.getActionTask(i), r.getActionPerson(i), "en");
+            System.out.println("Done: " + describeAction(r, i) + " (" + t.getTaskId() + " is now "
+                    + t.getStatus() + (t.getAssignee().isEmpty() ? "" : ", owner " + t.getAssignee()) + ").");
         } catch (Exception e) {
             printError(e);
         }

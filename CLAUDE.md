@@ -93,6 +93,11 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   AI via `AIHelper.ask()` with an offline fallback) and share text (`FollowUpMessageBuilder`)
   are computed in Java; the GUI only shows them.
 - Usability audit and its open items: `docs/UX_AUDIT.md`.
+- **Lambtae** (`AssistantAgent`, reused from our Workforce Futures helper; art in `frontend/art/`):
+  answers from an `AssistantContext` snapshot via `AIHelper.ask()`, drops answers with unknown
+  numbers or ids, falls back to a keyword router, and only PROPOSES actions (complete / assign /
+  remind / share). `WorkspaceService.runAssistantAction` re-checks every action on live data.
+  Chat history: `assistant_chat.txt` per workspace, private per user, never for guests.
 - Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
 
 ## Conventions

@@ -224,6 +224,7 @@
     });
 
     loadMeetings();
+    window.addEventListener('minitai:datachanged', () => loadMeetings());
 
     // Re-render the data-driven views when the interface language flips.
     window.addEventListener('minitai:langchange', () => {

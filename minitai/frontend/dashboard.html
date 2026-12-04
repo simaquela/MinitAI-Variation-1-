@@ -332,6 +332,7 @@
     // task cards' comment buttons (handled in app.js)
     window.findTaskForComments = findTask;
     window.onCommentsChanged = () => loadDashboard();
+    window.addEventListener('minitai:datachanged', () => loadDashboard());
 
     /* ---------- Boot ---------- */
     renderShell('dashboard');

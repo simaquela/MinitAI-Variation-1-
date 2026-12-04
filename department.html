@@ -241,6 +241,7 @@
     // key so the same department keeps showing with its new display name).
     window.addEventListener('minitai:deptschange', () => loadDepartment());
     document.addEventListener('visibilitychange', () => { if (!document.hidden) loadDepartment(); });
+    window.addEventListener('minitai:datachanged', () => loadDepartment());
   </script>
 </body>
 </html>

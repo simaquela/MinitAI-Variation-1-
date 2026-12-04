@@ -56,6 +56,7 @@ Severity follows Nielsen's 0–4 scale: 0 not a problem · 1 cosmetic · 2 minor
 | 16 | The Chrome side-panel extension does not know about workspaces, owners or Insights yet. | 1 | H4 | 2 | **Deferred.** It still saves to the user's default workspace. |
 | 17 | The channel and badges poll (every 4 s on the Team page, on focus elsewhere) instead of being pushed. | 3 | H1 | 1 | **Deferred.** Acceptable for a local single-machine deployment. |
 | 18 | Error toasts show the Java exception name (e.g. `DepartmentCapacityExceededException`) next to the plain message. | all | H2, H9 | 1 | **Kept on purpose.** The assignment rubric asks that custom exceptions be visible; the plain-language message comes first. |
+| 19 | On a phone, the Insights page is wider than the screen (the top bar and the tables push it out), so fixed panels such as Lambtae's chat get wider than the screen there. Found while testing Lambtae on 2026-12-04. | 8 | H8 | 2 | **Deferred.** Every other page fits at 375 px. |
 
 ## Verification
 

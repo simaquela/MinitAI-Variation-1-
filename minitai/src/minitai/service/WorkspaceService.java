@@ -4,8 +4,10 @@ import java.io.IOException;
 
 import minitai.exception.DepartmentCapacityExceededException;
 import minitai.exception.DuplicateMeetingException;
+import minitai.exception.InvalidActionException;
 import minitai.exception.InvalidCredentialsException;
 import minitai.exception.InvalidMessageException;
+import minitai.exception.InvalidQuestionException;
 import minitai.exception.InvalidTeamException;
 import minitai.exception.InvalidMeetingException;
 import minitai.exception.InvalidRegistrationException;
@@ -15,6 +17,7 @@ import minitai.exception.TaskNotFoundException;
 import minitai.exception.TeamNotFoundException;
 import minitai.exception.UnauthorizedActionException;
 import minitai.model.ChannelMessage;
+import minitai.model.ChatTurn;
 import minitai.model.Department;
 import minitai.model.DepartmentLead;
 import minitai.model.GuestUser;
@@ -66,10 +69,12 @@ public class WorkspaceService {
 
     private final MeetingAssistant assistant;
     private final CapacityAdvisor capacityAdvisor;
+    private final AssistantAgent assistantAgent;   // Lambtae, the in-app assistant
 
     public WorkspaceService(FileManager fileManager, FileManager demoFileManager,
                             IlmuAiService aiService, ReportGenerator reportGenerator,
-                            MeetingAssistant assistant, TeamStore teams, CapacityAdvisor capacityAdvisor) {
+                            MeetingAssistant assistant, TeamStore teams, CapacityAdvisor capacityAdvisor,
+                            AssistantAgent assistantAgent) {
         this.fileManager = fileManager;
         this.demoFileManager = demoFileManager;
         this.aiService = aiService;
@@ -77,6 +82,7 @@ public class WorkspaceService {
         this.assistant = assistant;
         this.teams = teams;
         this.capacityAdvisor = capacityAdvisor;
+        this.assistantAgent = assistantAgent;
         this.sample = new SampleWorkspace(demoFileManager);
         // first start after the upgrade: the shared data becomes "Default team"
         teams.ensureDefaultTeam(fileManager.getUsers(), fileManager.getUserCount());
@@ -1050,5 +1056,97 @@ public class WorkspaceService {
         }
         // the AI call runs outside the lock so other requests are not blocked
         return capacityAdvisor.advise(ws.getData(), check, dept, incomingTitles, incomingCount);
+    }
+
+    // =====================================================================
+    //  Lambtae, the in-app assistant
+    // =====================================================================
+
+    /**
+     * Answers one question with Lambtae. The workspace snapshot is taken inside
+     * the lock; the AI call runs outside it. The person's question and the
+     * answer are saved to their private chat (not for guests, whose sample data
+     * is shared).
+     */
+    public AssistantReply askAssistant(User user, Workspace ws, String question, String page, String quote,
+                                       String section, String lang) throws InvalidQuestionException {
+        String q = AssistantAgent.validate(question);
+        String hl = quote == null ? "" : quote.trim();
+        AssistantContext ctx;
+        synchronized (this) {
+            FileManager data = ws.getData();
+            ChatTurn[] past = user.isGuest() ? new ChatTurn[0]
+                    : data.getChatFor(user.getUsername(), AssistantAgent.MAX_CONTEXT);
+            ctx = new AssistantContext(user, ws, data, peopleOf(ws), insights(ws),
+                    MeetingAssistant.relatedRecords(data, hl + " " + q, 2, 6), past, page, lang);
+        }
+        AssistantReply reply = assistantAgent.answer(ctx, q, hl, section);
+        if (!user.isGuest() && !ws.getData().isReadOnly()) {
+            synchronized (this) {
+                String stamp = now();
+                String asked = hl.isEmpty() ? q : "\"" + (hl.length() > 200 ? hl.substring(0, 200) + "..." : hl) + "\" " + q;
+                ws.getData().addChatTurn(new ChatTurn(user.getUsername(), ChatTurn.USER, stamp, asked, "", ""));
+                ws.getData().addChatTurn(new ChatTurn(user.getUsername(), ChatTurn.ASSISTANT, stamp, reply.getText(),
+                        reply.linksText(), reply.getMethod()));
+            }
+        }
+        return reply;
+    }
+
+    /** The person's own chat with Lambtae in this workspace, oldest first (empty for guests). */
+    public synchronized ChatTurn[] assistantHistory(User user, Workspace ws) {
+        if (user.isGuest()) return new ChatTurn[0];
+        return ws.getData().getChatFor(user.getUsername(), FileManager.CHAT_KEEP_PER_USER);
+    }
+
+    /** Deletes the person's chat with Lambtae in this workspace; returns how many lines went. */
+    public synchronized int clearAssistant(User user, Workspace ws) {
+        if (user.isGuest()) return 0;
+        return ws.getData().clearChatFor(user.getUsername());
+    }
+
+    /**
+     * Runs an action Lambtae proposed, after the person confirmed it. Everything
+     * is checked again on the live data with the normal permission rules, so an
+     * old or edited proposal can never do more than the person may do.
+     *
+     * @param type complete, assign or remind (share only opens a dialog in the GUI)
+     * @return the task the action was about
+     */
+    public synchronized Task runAssistantAction(User user, Workspace ws, String type, String taskId, String person,
+                                                String lang)
+            throws InvalidActionException, UnauthorizedActionException, TaskNotFoundException,
+                   DepartmentCapacityExceededException, InvalidMeetingException, InvalidMessageException {
+        requireEditor(user, ws);
+        String kind = type == null ? "" : type.trim().toLowerCase();
+        Task task = ws.getData().findTask(taskId);
+        if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        if (task.isCompleted()) {
+            throw new InvalidActionException(task.getTaskId() + " is already done, so there is nothing to do.");
+        }
+        if (AssistantReply.COMPLETE.equals(kind)) {
+            return toggleTask(user, ws, task.getTaskId());
+        }
+        if (AssistantReply.ASSIGN.equals(kind)) {
+            String[][] people = peopleOf(ws);
+            String target = AssistantAgent.NAME.equalsIgnoreCase(person) ? "" : person;
+            int p = personIndex(people, target);
+            if (p < 0) throw new InvalidActionException("'" + person + "' is not a member of " + ws.getName() + ".");
+            return assignTask(user, ws, task.getTaskId(), people[p][0]);
+        }
+        if (AssistantReply.REMIND.equals(kind)) {
+            if (!ws.hasChannel()) {
+                throw new InvalidActionException("Reminders are posted in a team channel, and " + ws.getName() + " has none.");
+            }
+            String owner = task.getAssignee();
+            if (owner.isEmpty()) throw new InvalidActionException(task.getTaskId() + " has no owner to remind yet.");
+            if (owner.equalsIgnoreCase(user.getUsername())) {
+                throw new InvalidActionException(task.getTaskId() + " is your own task.");
+            }
+            postChannelMessage(user, ws, AssistantAgent.reminderText(owner, user.getFullName(), task.getTaskId(),
+                    task.getTitle(), task.getDueDate(), task.getDaysLeft(), lang));
+            return task;
+        }
+        throw new InvalidActionException("Unknown action '" + type + "'. Lambtae can complete, assign or remind.");
     }
 }

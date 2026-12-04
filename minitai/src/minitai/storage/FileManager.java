@@ -5,6 +5,7 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.PrintWriter;
 
+import minitai.model.ChatTurn;
 import minitai.model.Department;
 import minitai.model.Meeting;
 import minitai.model.Message;
@@ -28,10 +29,14 @@ public class FileManager {
     public static final String TASKS_FILE = "tasks.txt";
     public static final String MESSAGES_FILE = "messages.txt";
     public static final String HISTORY_FILE = "task_history.txt";
+    public static final String CHAT_FILE = "assistant_chat.txt";
 
     // ---- capacity-bounded arrays ----
     private static final int MAX_MESSAGES = 5000;
     private static final int MAX_EVENTS = 5000;
+    private static final int MAX_CHAT = 4000;
+    /** Lines of the assistant chat kept per person (older ones are dropped). */
+    public static final int CHAT_KEEP_PER_USER = 40;
     private static final int MAX_USERS = 100;
     private static final int MAX_DEPARTMENTS = 20;
     private static final int MAX_MEETINGS = 500;
@@ -56,6 +61,10 @@ public class FileManager {
     // task change history of this workspace (task_history.txt)
     private TaskEvent[] events = new TaskEvent[MAX_EVENTS];
     private int eventCount = 0;
+
+    // private conversations with Lambtae, the in-app assistant (assistant_chat.txt)
+    private ChatTurn[] chat = new ChatTurn[MAX_CHAT];
+    private int chatCount = 0;
 
     private int meetingSeq = 0;
     private int taskSeq = 0;
@@ -149,6 +158,18 @@ public class FileManager {
         loadTasks();
         loadMessages();
         loadHistory();
+        loadChat();
+    }
+
+    /** assistant_chat.txt: username|role|timestamp|text|links|method */
+    private void loadChat() {
+        String[] lines = readLines(CHAT_FILE);
+        for (int i = 0; i < lines.length && chatCount < MAX_CHAT; i++) {
+            String[] p = lines[i].split("\\|", -1);
+            if (p.length < 4) continue;
+            chat[chatCount++] = new ChatTurn(p[0].trim(), p[1].trim(), p[2].trim(), unescape(p[3]),
+                    p.length >= 5 ? p[4].trim() : "", p.length >= 6 ? p[5].trim() : "");
+        }
     }
 
     /** task_history.txt: timestamp|taskId|username|action|detail */
@@ -428,6 +449,77 @@ public class FileManager {
                     + "|" + e.getAction() + "|" + escape(e.getDetail());
         }
         writeLines(HISTORY_FILE, lines, eventCount);
+    }
+
+    public void saveChat() {
+        String[] lines = new String[chatCount];
+        for (int i = 0; i < chatCount; i++) {
+            ChatTurn c = chat[i];
+            lines[i] = escape(c.getUsername()) + "|" + c.getRole() + "|" + escape(c.getTimestamp()) + "|"
+                    + escape(c.getText()) + "|" + escape(c.getLinks()) + "|" + escape(c.getMethod());
+        }
+        writeLines(CHAT_FILE, lines, chatCount);
+    }
+
+    /**
+     * Adds one chat line. A person keeps at most CHAT_KEEP_PER_USER lines: their
+     * oldest line is removed first (left shift), and so is the oldest line of
+     * the file when it is full.
+     */
+    public void addChatTurn(ChatTurn turn) {
+        int mine = 0;
+        for (int i = 0; i < chatCount; i++) {
+            if (chat[i].belongsTo(turn.getUsername())) mine++;
+        }
+        if (mine >= CHAT_KEEP_PER_USER) {
+            for (int i = 0; i < chatCount; i++) {
+                if (chat[i].belongsTo(turn.getUsername())) {
+                    removeChatAt(i);
+                    break;
+                }
+            }
+        }
+        if (chatCount >= MAX_CHAT) removeChatAt(0);
+        chat[chatCount++] = turn;
+        saveChat();
+    }
+
+    private void removeChatAt(int index) {
+        for (int i = index; i < chatCount - 1; i++) chat[i] = chat[i + 1];
+        chat[--chatCount] = null;
+    }
+
+    /** The newest {@code limit} chat lines of one person, oldest first. */
+    public ChatTurn[] getChatFor(String username, int limit) {
+        int total = 0;
+        for (int i = 0; i < chatCount; i++) {
+            if (chat[i].belongsTo(username)) total++;
+        }
+        int skip = Math.max(0, total - limit);
+        ChatTurn[] out = new ChatTurn[total - skip];
+        int k = 0;
+        int seen = 0;
+        for (int i = 0; i < chatCount; i++) {
+            if (!chat[i].belongsTo(username)) continue;
+            if (seen++ >= skip) out[k++] = chat[i];
+        }
+        return out;
+    }
+
+    /** Deletes one person's whole conversation; returns how many lines went. */
+    public int clearChatFor(String username) {
+        int removed = 0;
+        int i = 0;
+        while (i < chatCount) {
+            if (chat[i].belongsTo(username)) {
+                removeChatAt(i);
+                removed++;
+            } else {
+                i++;
+            }
+        }
+        if (removed > 0) saveChat();
+        return removed;
     }
 
     /** Appends one history line; when full, the oldest line is dropped (left shift). */

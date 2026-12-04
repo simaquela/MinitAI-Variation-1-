@@ -16,11 +16,13 @@ import com.sun.net.httpserver.HttpServer;
 import minitai.console.ConsoleMenu;
 import minitai.exception.AIServiceException;
 import minitai.exception.DepartmentCapacityExceededException;
+import minitai.exception.InvalidActionException;
 import minitai.exception.InvalidAudioException;
 import minitai.exception.MeetingNotFoundException;
 import minitai.exception.TaskNotFoundException;
 import minitai.exception.TeamNotFoundException;
 import minitai.exception.UnauthorizedActionException;
+import minitai.model.ChatTurn;
 import minitai.model.Department;
 import minitai.model.Meeting;
 import minitai.model.Message;
@@ -35,6 +37,8 @@ import minitai.model.Workspace;
 import minitai.service.AIHelper;
 import minitai.service.AnalyzeResult;
 import minitai.service.AskResult;
+import minitai.service.AssistantAgent;
+import minitai.service.AssistantReply;
 import minitai.service.CapacityAdvisor;
 import minitai.service.CapacityCheck;
 import minitai.service.InsightsReport;
@@ -67,7 +71,8 @@ public class AppServer {
     private final TeamStore teamStore = new TeamStore();
     private final WorkspaceService workspace =
             new WorkspaceService(fileManager, demoFileManager, aiService, new ReportGenerator(),
-                    new MeetingAssistant(aiHelper), teamStore, new CapacityAdvisor(aiHelper));
+                    new MeetingAssistant(aiHelper), teamStore, new CapacityAdvisor(aiHelper),
+                    new AssistantAgent(aiHelper));
 
     /** Starts the web server, then the console menu on the same data. */
     public static void main(String[] args) {
@@ -203,9 +208,131 @@ public class AppServer {
             handleCapacityCheck(exchange);
         } else if ("/api/capacity/advice".equals(path) && "POST".equals(method)) {
             handleCapacityAdvice(exchange);
+        } else if ("/api/assistant".equals(path) && "GET".equals(method)) {
+            handleAssistantHistory(exchange);
+        } else if ("/api/assistant".equals(path) && "POST".equals(method)) {
+            handleAssistantAsk(exchange);
+        } else if ("/api/assistant".equals(path) && "DELETE".equals(method)) {
+            handleAssistantClear(exchange);
+        } else if ("/api/assistant/act".equals(path) && "POST".equals(method)) {
+            handleAssistantAct(exchange);
         } else {
             trySendError(exchange, 404, "RouteNotFoundException", "No route for " + method + " " + path);
         }
+    }
+
+    // ---------------- Lambtae, the in-app assistant ----------------
+
+    /** GET: the person's own chat with Lambtae here, plus who they are to it. */
+    private void handleAssistantHistory(HttpExchange exchange) throws IOException {
+        try {
+            User user = workspace.requireUser(queryParam(exchange, "username"));
+            Workspace ws = requestWorkspace(exchange, user, null);
+            ChatTurn[] turns = workspace.assistantHistory(user, ws);
+            Json arr = Json.newArray();
+            for (int i = 0; i < turns.length; i++) {
+                Json o = Json.newObject();
+                o.put("role", turns[i].isFromUser() ? "user" : "assistant");
+                o.put("text", turns[i].getText());
+                o.put("at", turns[i].getTimestamp());
+                o.put("method", turns[i].getMethod());
+                Json links = Json.newArray();
+                String[] parts = turns[i].getLinks().isEmpty() ? new String[0] : turns[i].getLinks().split(",");
+                for (int k = 0; k < parts.length; k++) links.add(Json.ofString(parts[k]));
+                o.put("links", links);
+                arr.add(o);
+            }
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("name", AssistantAgent.NAME);
+            res.put("messages", arr);
+            res.put("saved", Json.ofBool(!user.isGuest()));
+            res.put("canEdit", Json.ofBool(ws.canEdit(user)));
+            res.put("canManage", Json.ofBool(ws.canManage(user)));
+            res.put("hasChannel", Json.ofBool(ws.hasChannel()));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST body: {username, message, page, quote, section, lang} -> Lambtae's reply. */
+    private void handleAssistantAsk(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            AssistantReply r = workspace.askAssistant(user, ws, body.getString("message"), body.getString("page"),
+                    body.getString("quote"), body.getString("section"), body.getString("lang"));
+            sendJson(exchange, 200, assistantReplyToJson(r));
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** DELETE: clears the person's chat with Lambtae in this workspace. */
+    private void handleAssistantClear(HttpExchange exchange) throws IOException {
+        try {
+            User user = workspace.requireUser(queryParam(exchange, "username"));
+            Workspace ws = requestWorkspace(exchange, user, null);
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("removed", workspace.clearAssistant(user, ws));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST body: {username, type, taskId, person, lang}: runs a confirmed action (checked again in Java). */
+    private void handleAssistantAct(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            Task t = workspace.runAssistantAction(user, ws, body.getString("type"), body.getString("taskId"),
+                    body.getString("person"), body.getString("lang"));
+            Json res = taskToJson(t, ws);
+            res.put("action", body.getString("type"));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    private static Json assistantReplyToJson(AssistantReply r) {
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
+        res.put("role", "assistant");
+        res.put("text", r.getText());
+        res.put("method", r.getMethod());
+        res.put("model", r.getModel());
+        if (!r.getFallbackMessage().isEmpty()) res.put("fallbackMessage", r.getFallbackMessage());
+        Json links = Json.newArray();
+        for (int i = 0; i < r.getLinkCount(); i++) links.add(Json.ofString(r.getLink(i)));
+        res.put("links", links);
+        Json actions = Json.newArray();
+        for (int i = 0; i < r.getActionCount(); i++) {
+            Json a = Json.newObject();
+            a.put("type", r.getActionType(i));
+            a.put("taskId", r.getActionTask(i));
+            a.put("taskTitle", r.getActionTaskTitle(i));
+            a.put("person", r.getActionPerson(i));
+            a.put("personName", r.getActionPersonName(i));
+            a.put("meetingId", r.getActionMeeting(i));
+            a.put("meetingTitle", r.getActionMeetingTitle(i));
+            actions.add(a);
+        }
+        res.put("actions", actions);
+        Json cites = Json.newArray();
+        for (int i = 0; i < r.getCiteCount(); i++) {
+            Json c = Json.newObject();
+            c.put("id", r.getCite(i));
+            c.put("title", r.getCiteTitle(i));
+            cites.add(c);
+        }
+        res.put("cites", cites);
+        return res;
     }
 
     // ---------------- POST /api/login ----------------
@@ -1594,7 +1721,7 @@ public class AppServer {
         if (e instanceof UnauthorizedActionException) status = 403;
         else if (e instanceof TaskNotFoundException || e instanceof MeetingNotFoundException
                 || e instanceof TeamNotFoundException) status = 404;
-        else if (e instanceof DepartmentCapacityExceededException) status = 409;
+        else if (e instanceof DepartmentCapacityExceededException || e instanceof InvalidActionException) status = 409;
         else if (e instanceof AIServiceException) status = 503;
         else if (e instanceof IOException) status = 500;
         trySendError(exchange, status, e);
