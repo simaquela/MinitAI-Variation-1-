@@ -1,0 +1,8 @@
+CHANNEL|1|general|minitai|MinitAI|2026-11-27 10:42|Ahmad Fariz saved the meeting "Weekly Sync - Q4 Client Pitch Preparation" (M-1) with 4 new task(s).
+CHANNEL|2|general|admin|Ahmad Fariz|2026-11-27 10:50|Thanks all. Pitch is next Tuesday, so the deck (T-1) comes first. @lead can Marketing share a draft by Monday?
+CHANNEL|3|general|lead|Nurul Aina|2026-11-27 11:05|Noted. Draft by Monday 5pm, I will tag you when it is up.
+TASK|4|T-3|admin|Ahmad Fariz|2026-11-28 09:15|@daniel is the login bug blocking the client demo? Please update here.
+TASK|5|T-3|daniel|Daniel Wong|2026-11-28 09:40|Found it: expired session tokens. Fix is in review, should merge today.
+TASK|6|T-1|lead|Nurul Aina|2026-11-29 16:20|First draft uploaded to the shared folder. Still need the pricing slide from Finance.
+CHANNEL|7|general|siti|Siti Rahman|2026-11-29 16:45|Budget for the pitch is verified (T-2 done). Sending the pricing numbers to @lead now.
+CHANNEL|8|general|admin|Ahmad Fariz|2026-11-30 08:30|Reminder: rehearsal is Tuesday 10am in the boardroom. Please bring your section.

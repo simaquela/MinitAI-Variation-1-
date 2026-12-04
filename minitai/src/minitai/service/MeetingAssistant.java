@@ -153,6 +153,38 @@ public class MeetingAssistant {
         return result;
     }
 
+    /**
+     * The meetings and tasks whose words match the question best, as record
+     * lines ("[M-2] Meeting ..."), or "" when nothing matches. Lambtae, the
+     * in-app assistant, adds these to its facts so it can answer questions about
+     * what was said in a meeting with the same search as Ask MinitAI.
+     */
+    public static String relatedRecords(FileManager data, String question, int maxMeetings, int maxTasks) {
+        String lower = question == null ? "" : question.toLowerCase();
+        String[] keywords = keywordsOf(lower);
+        if (keywords.length == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        Meeting[] meetings = data.getMeetings();
+        int[] ms = new int[data.getMeetingCount()];
+        for (int i = 0; i < ms.length; i++) ms[i] = scoreMeeting(meetings[i], keywords, lower);
+        for (int k = 0; k < maxMeetings; k++) {
+            int best = bestIndex(ms, ms.length);
+            if (best < 0) break;
+            sb.append(describeMeeting(meetings[best])).append("\n");
+            ms[best] = 0;
+        }
+        Task[] tasks = data.getTasks();
+        int[] ts = new int[data.getTaskCount()];
+        for (int i = 0; i < ts.length; i++) ts[i] = scoreTask(tasks[i], keywords, lower);
+        for (int k = 0; k < maxTasks; k++) {
+            int best = bestIndex(ts, ts.length);
+            if (best < 0) break;
+            sb.append(describeTask(tasks[best])).append("\n");
+            ts[best] = 0;
+        }
+        return sb.toString();
+    }
+
     // ---------------- scoring ----------------
 
     private static int scoreMeeting(Meeting m, String[] keywords, String lowerQuestion) {

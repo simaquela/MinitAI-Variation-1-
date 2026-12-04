@@ -156,6 +156,8 @@
         return;
       }
 
+      window.findTaskForComments = (id) => dep.tasks.find(task => task.taskId === id);
+      window.onCommentsChanged = () => loadDepartment();
       const active = dep.pendingCount; // counted by the Java backend
       renderExplainer(active, dep.capacity);
 
@@ -168,12 +170,14 @@
           </div>
           <h3 class="task-card__title">${esc(task.title)}</h3>
           ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
+          ${MinitAI.ownerChip(task) ? `<div class="task-card__owner">${MinitAI.ownerChip(task)}</div>` : ''}
           <ul class="task-card__detail-list task-card__detail-list--open">
             ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
           </ul>
           <div class="task-card__actions">
             ${MinitAI.canEdit() ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
               ${task.status === 'COMPLETED' ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
+            ${MinitAIComments.button(task)}
             ${MinitAI.canManage() ? `<button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
               onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
           </div>
@@ -237,6 +241,7 @@
     // key so the same department keeps showing with its new display name).
     window.addEventListener('minitai:deptschange', () => loadDepartment());
     document.addEventListener('visibilitychange', () => { if (!document.hidden) loadDepartment(); });
+    window.addEventListener('minitai:datachanged', () => loadDepartment());
   </script>
 </body>
 </html>

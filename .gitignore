@@ -20,3 +20,12 @@ Thumbs.db
 # Local AI config (holds the real API key)
 config.txt
 minitai/config.txt
+
+# Runtime workspace data (created when the server runs)
+minitai/teams.txt
+minitai/team_members.txt
+minitai/messages.txt
+minitai/assistant_chat.txt
+minitai/teams/
+minitai/personal/
+minitai/tasks.txt

@@ -28,7 +28,8 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
 - At least **10 Java classes**; demonstrate Java topics Week 1–10.
 - **Text menu reading input with `Scanner`** (console menu) in addition to the GUI.
 - **Inheritance & polymorphism**: abstract parent + ≥2 subclasses overriding methods
-  (`Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`).
+  (`Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`;
+  `Workspace` → `PersonalWorkspace`/`TeamWorkspace`/`SampleWorkspace`; `Message` → `ChannelMessage`/`TaskComment`).
 - **Custom exceptions** for invalid situations, thrown and caught; invalid input must never crash the program.
 - **Text files**: all data saved to `.txt` and reloaded on restart; document every file
   format (README); **generated reports are saved to files** (`reports/`).
@@ -55,6 +56,20 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
 - Report/video must name at least one **UN SDG** and explain how MinitAI addresses it.
 
 ## Roles and business rules
+- **Workspaces** (like Microsoft Teams): every user has a private Personal workspace
+  (`personal/<username>/`) and may belong to teams (`teams/T-n/`; the original files in
+  `minitai/` are "Default team", T-1). Each workspace has its own FileManager (meetings,
+  tasks, departments, messages). Every API call carries `?ws=`; `WorkspaceService.workspaceFor`
+  checks membership. Permissions come from the Workspace subclass (`canView/canEdit/canManage`),
+  not from the account role: Personal owner = everything; team MANAGER = meetings, delete,
+  rename, members; team MEMBER = toggle, comment, chat; guest = sample, read-only.
+  `teams.txt` + `team_members.txt` are handled by `TeamStore`.
+- Only a Meeting Host can create a team (`canCreateTeams()`); anyone with an account joins
+  with the 6-character invite code. The owner stays a manager and cannot leave.
+- Teams have a `#general` channel and every task has comments (`messages.txt` per workspace,
+  `Message` subclasses). @mentions, unread counts (`lastReadSeq`) are computed in Java.
+- Account roles below still decide who may create teams and what a guest sees; inside a
+  team the team role above applies.
 - **Meeting Host / Manager**: create meetings (AI analysis + commit), delete tasks,
   toggle task status, export reports.
 - **Department Lead**: view board/history, toggle task status, export reports. Cannot
@@ -71,6 +86,18 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   the user's own data via `AIHelper.ask()`.
 - A department holds at most **5 PENDING** tasks (`DepartmentCapacityExceededException`);
   completed tasks do not count. Meeting titles are unique (`DuplicateMeetingException`).
+- Tasks have an owner (`tasks.txt` column 12 `assignee`, a username). Team managers assign
+  anyone; members may take a free task or give back their own; leavers' open tasks are
+  unassigned. Every task change is a `TaskEvent` in `task_history.txt` (per workspace).
+  Insights (`ProductivityAnalyzer` → `InsightsReport`), capacity advice (`CapacityAdvisor`,
+  AI via `AIHelper.ask()` with an offline fallback) and share text (`FollowUpMessageBuilder`)
+  are computed in Java; the GUI only shows them.
+- Usability audit and its open items: `docs/UX_AUDIT.md`.
+- **Lambtae** (`AssistantAgent`, reused from our Workforce Futures helper; art in `frontend/art/`):
+  answers from an `AssistantContext` snapshot via `AIHelper.ask()`, drops answers with unknown
+  numbers or ids, falls back to a keyword router, and only PROPOSES actions (complete / assign /
+  remind / share). `WorkspaceService.runAssistantAction` re-checks every action on live data.
+  Chat history: `assistant_chat.txt` per workspace, private per user, never for guests.
 - Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
 
 ## Conventions

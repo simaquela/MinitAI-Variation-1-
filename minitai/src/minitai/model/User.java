@@ -32,6 +32,11 @@ public abstract class User {
         return false;
     }
 
+    /** Whether this user may create new teams (only a Meeting Host can). */
+    public boolean canCreateTeams() {
+        return false;
+    }
+
     /** Greeting printed when the user logs in to the console menu. */
     public abstract String getWelcomeMessage();
 

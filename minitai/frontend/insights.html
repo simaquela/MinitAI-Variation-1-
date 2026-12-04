@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Insights · MinitAI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="page insights" id="page">
+    <header class="page-head">
+      <div>
+        <h1 class="page__title" data-i18n="ins.title">Insights</h1>
+        <p class="page__subtitle" id="insSummary">&nbsp;</p>
+      </div>
+      <div class="page-head__actions">
+        <button type="button" class="btn btn--subtle" onclick="exportReport('summary')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+          <span data-i18n="ins.export">Export as report</span>
+        </button>
+      </div>
+    </header>
+
+    <dl class="kpi-line" id="kpiLine" aria-label="Totals"></dl>
+
+    <section class="ins-section" aria-labelledby="deptTitle">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="deptTitle" data-i18n="ins.dept.title">By department</h2>
+          <p class="section-sub" data-i18n="ins.dept.sub">How much of each department's work is finished, and how much of it was finished on time.</p>
+        </div>
+      </div>
+      <div class="ins-table-wrap"><table class="ins-table" id="deptTable"></table></div>
+    </section>
+
+    <section class="ins-section" id="peopleSection" aria-labelledby="peopleTitle" hidden>
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="peopleTitle" data-i18n="ins.people.title">By person</h2>
+          <p class="section-sub" data-i18n="ins.people.sub">Open and finished work per team member. Use it to balance the load, not to rank people.</p>
+        </div>
+      </div>
+      <div class="ins-table-wrap"><table class="ins-table" id="peopleTable"></table></div>
+    </section>
+
+    <section class="ins-section" aria-labelledby="meetTitle">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="meetTitle" data-i18n="ins.meet.title">Recent meetings</h2>
+          <p class="section-sub" data-i18n="ins.meet.sub">Did the actions agreed in each meeting get done?</p>
+        </div>
+      </div>
+      <ul class="meet-progress" id="meetList"></ul>
+    </section>
+  </div>
+
+  <script src="lang.js"></script>
+  <script src="app.js"></script>
+  <script>
+    const API = 'http://localhost:8090';
+    let data = null;
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    /* "4.2 days" from the Java avgDaysX10 (-1 = nothing finished yet). */
+    function avgDays(x10) {
+      return x10 < 0 ? '—' : t('ins.days', { n: (x10 / 10).toFixed(1) });
+    }
+
+    /* A one-hue bar with its value printed beside it (no legend needed). */
+    function meter(pct, label) {
+      return `<span class="meter" title="${esc(label)}"><span class="meter__track"><span class="meter__fill" style="width:${Math.max(0, Math.min(100, pct))}%"></span></span><span class="meter__value tabular">${pct}%</span></span>`;
+    }
+
+    function overdueCell(n) {
+      return n > 0
+        ? `<span class="overdue-count">${ICONS.alert}<span class="tabular">${n}</span><span class="sr-only">${esc(t('ins.col.overdue'))}</span></span>`
+        : '<span class="muted tabular">0</span>';
+    }
+
+    function render() {
+      if (!data) return;
+      const tot = data.totals;
+      const all = tot.open + tot.done;
+      document.getElementById('insSummary').textContent =
+        `${MinitAI.workspaceName()} · ${t('ins.summary', { n: all })}`;
+      document.getElementById('kpiLine').innerHTML = [
+        [t('ins.kpi.complete'), `${tot.completionRate}%`],
+        [t('ins.kpi.ontime'), tot.done ? `${tot.onTimeRate}%` : '—'],
+        [t('ins.kpi.overdue'), String(tot.overdue)],
+        [t('ins.kpi.avg'), avgDays(tot.avgDaysX10)],
+      ].map(([k, v]) => `<div><dt>${esc(k)}</dt><dd class="tabular">${esc(v)}</dd></div>`).join('');
+
+      const head = `<thead><tr>
+          <th scope="col">${esc(t('ins.col.dept'))}</th>
+          <th scope="col">${esc(t('ins.col.complete'))}</th>
+          <th scope="col" class="num">${esc(t('ins.col.open'))}</th>
+          <th scope="col" class="num">${esc(t('ins.col.overdue'))}</th>
+          <th scope="col" class="num">${esc(t('ins.col.ontime'))}</th>
+          <th scope="col" class="num">${esc(t('ins.col.avg'))}</th></tr></thead>`;
+      document.getElementById('deptTable').innerHTML = head + '<tbody>' + data.departments.map(d => `
+        <tr>
+          <th scope="row"><a href="department.html?dept=${encodeURIComponent(d.name)}">${esc(d.name)}</a></th>
+          <td>${d.open + d.done ? meter(d.completionRate, t('ins.tip.complete', { done: d.done, all: d.open + d.done })) : `<span class="muted">${esc(t('ins.noTasks'))}</span>`}</td>
+          <td class="num tabular">${d.open}</td>
+          <td class="num">${overdueCell(d.overdue)}</td>
+          <td class="num tabular">${d.done ? d.onTimeRate + '%' : '—'}</td>
+          <td class="num tabular">${esc(avgDays(d.avgDaysX10))}</td>
+        </tr>`).join('') + '</tbody>';
+
+      const people = data.people || [];
+      document.getElementById('peopleSection').hidden = people.length === 0;
+      document.getElementById('peopleTable').innerHTML = `<thead><tr>
+          <th scope="col">${esc(t('ins.col.person'))}</th>
+          <th scope="col">${esc(t('ins.col.complete'))}</th>
+          <th scope="col" class="num">${esc(t('ins.col.open'))}</th>
+          <th scope="col" class="num">${esc(t('ins.col.overdue'))}</th>
+          <th scope="col" class="num">${esc(t('ins.col.done'))}</th></tr></thead><tbody>` + people.map(p => `
+        <tr>
+          <th scope="row">${esc(p.name)}${p.username === MinitAI.username() ? ` <span class="muted">${esc(t('team.you'))}</span>` : ''}</th>
+          <td>${p.open + p.done ? meter(p.completionRate, t('ins.tip.complete', { done: p.done, all: p.open + p.done })) : '<span class="muted">—</span>'}</td>
+          <td class="num tabular">${p.open}</td>
+          <td class="num">${overdueCell(p.overdue)}</td>
+          <td class="num tabular">${p.done}</td>
+        </tr>`).join('') + '</tbody>';
+
+      const meetings = data.meetings || [];
+      document.getElementById('meetList').innerHTML = meetings.length ? meetings.map(m => {
+        const pct = m.tasks ? Math.round(m.done * 100 / m.tasks) : 0;
+        return `<li class="meet-progress__row">
+          <a class="meet-progress__title" href="history.html?meeting=${encodeURIComponent(m.meetingId)}">${esc(m.title)}</a>
+          <span class="meet-progress__meta">${esc(m.meetingId)} · ${esc(MinitAI.fmtDate(m.date))}</span>
+          ${m.tasks ? meter(pct, t('ins.tip.meeting', { done: m.done, all: m.tasks })) : `<span class="muted">${esc(t('ins.meet.noTasks'))}</span>`}
+          <span class="meet-progress__count tabular">${esc(t('ins.meet.count', { done: m.done, all: m.tasks }))}</span>
+        </li>`;
+      }).join('') : `<li class="muted">${esc(t('ins.meet.empty'))}</li>`;
+    }
+
+    async function load() {
+      try {
+        const res = await fetch(`${API}/api/insights?username=${encodeURIComponent(MinitAI.username())}`);
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.message || `HTTP ${res.status}`);
+        data = body;
+        render();
+      } catch (err) {
+        document.getElementById('deptTable').innerHTML = `<tbody><tr><td>${esc(t('dash.unreachable', { err: err.message }))}</td></tr></tbody>`;
+      }
+    }
+
+    renderShell('insights');
+    load();
+    window.addEventListener('minitai:langchange', render);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+    window.addEventListener('minitai:datachanged', () => load());
+  </script>
+</body>
+</html>

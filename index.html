@@ -194,6 +194,8 @@
         username: user.username,
         name: user.fullName || user.username,
         role: user.role,
+        canCreateTeams: !!user.canCreateTeams,
+        workspace: user.workspace,
       });
       window.location.href = 'dashboard.html';
     }

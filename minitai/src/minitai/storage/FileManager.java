@@ -5,9 +5,13 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.PrintWriter;
 
+import minitai.model.ChatTurn;
 import minitai.model.Department;
 import minitai.model.Meeting;
+import minitai.model.Message;
 import minitai.model.Task;
+import minitai.model.TaskComment;
+import minitai.model.TaskEvent;
 import minitai.model.User;
 
 /**
@@ -23,8 +27,16 @@ public class FileManager {
     public static final String DEPARTMENTS_FILE = "departments.txt";
     public static final String MEETINGS_FILE = "meetings.txt";
     public static final String TASKS_FILE = "tasks.txt";
+    public static final String MESSAGES_FILE = "messages.txt";
+    public static final String HISTORY_FILE = "task_history.txt";
+    public static final String CHAT_FILE = "assistant_chat.txt";
 
     // ---- capacity-bounded arrays ----
+    private static final int MAX_MESSAGES = 5000;
+    private static final int MAX_EVENTS = 5000;
+    private static final int MAX_CHAT = 4000;
+    /** Lines of the assistant chat kept per person (older ones are dropped). */
+    public static final int CHAT_KEEP_PER_USER = 40;
     private static final int MAX_USERS = 100;
     private static final int MAX_DEPARTMENTS = 20;
     private static final int MAX_MEETINGS = 500;
@@ -42,14 +54,29 @@ public class FileManager {
     private Task[] tasks = new Task[MAX_TASKS];
     private int taskCount = 0;
 
+    // channel messages and task comments of this workspace (messages.txt)
+    private Message[] messages = new Message[MAX_MESSAGES];
+    private int messageCount = 0;
+
+    // task change history of this workspace (task_history.txt)
+    private TaskEvent[] events = new TaskEvent[MAX_EVENTS];
+    private int eventCount = 0;
+
+    // private conversations with Lambtae, the in-app assistant (assistant_chat.txt)
+    private ChatTurn[] chat = new ChatTurn[MAX_CHAT];
+    private int chatCount = 0;
+
     private int meetingSeq = 0;
     private int taskSeq = 0;
+    private int messageSeq = 0;
 
     // folder that holds the .txt files ("" = working directory) and the read-only flag
     private final String dataDir;
     private final boolean readOnly;
+    // only the main folder keeps users.txt; team and personal folders hold workspace data only
+    private final boolean holdsAccounts;
 
-    /** Main workspace: the .txt files in the working directory. */
+    /** Main workspace: the .txt files in the working directory (also holds users.txt). */
     public FileManager() {
         this("", false);
     }
@@ -60,8 +87,16 @@ public class FileManager {
      * @param readOnly true = never write files (used for the guest demo data)
      */
     public FileManager(String dataDir, boolean readOnly) {
+        this(dataDir, readOnly, dataDir == null || dataDir.isEmpty());
+    }
+
+    /**
+     * @param holdsAccounts true only for the main folder: loads and seeds users.txt
+     */
+    public FileManager(String dataDir, boolean readOnly, boolean holdsAccounts) {
         this.dataDir = dataDir == null ? "" : dataDir;
         this.readOnly = readOnly;
+        this.holdsAccounts = holdsAccounts;
         loadAll();
         seedDefaults();
         if (readOnly) shiftDemoDatesToToday();
@@ -88,6 +123,8 @@ public class FileManager {
             if (!tasks[i].getDueDate().isEmpty()) tasks[i].setDueDate(Task.addDays(tasks[i].getDueDate(), shift));
             if (!tasks[i].getCompletedDate().isEmpty()) tasks[i].setCompletedDate(Task.addDays(tasks[i].getCompletedDate(), shift));
         }
+        for (int i = 0; i < messageCount; i++) messages[i].shiftDays(shift);
+        for (int i = 0; i < eventCount; i++) events[i].shiftDays(shift);
     }
 
     /** True for the read-only guest demo workspace. */
@@ -115,10 +152,66 @@ public class FileManager {
     // ---- loading ----
 
     private void loadAll() {
-        loadUsers();
+        if (holdsAccounts) loadUsers();
         loadDepartments();
         loadMeetings();
         loadTasks();
+        loadMessages();
+        loadHistory();
+        loadChat();
+    }
+
+    /** assistant_chat.txt: username|role|timestamp|text|links|method */
+    private void loadChat() {
+        String[] lines = readLines(CHAT_FILE);
+        for (int i = 0; i < lines.length && chatCount < MAX_CHAT; i++) {
+            String[] p = lines[i].split("\\|", -1);
+            if (p.length < 4) continue;
+            chat[chatCount++] = new ChatTurn(p[0].trim(), p[1].trim(), p[2].trim(), unescape(p[3]),
+                    p.length >= 5 ? p[4].trim() : "", p.length >= 6 ? p[5].trim() : "");
+        }
+    }
+
+    /** task_history.txt: timestamp|taskId|username|action|detail */
+    private void loadHistory() {
+        String[] lines = readLines(HISTORY_FILE);
+        for (int i = 0; i < lines.length && eventCount < MAX_EVENTS; i++) {
+            String[] p = lines[i].split("\\|", -1);
+            if (p.length < 4) continue;
+            events[eventCount++] = new TaskEvent(p[0].trim(), p[1].trim(), p[2].trim(), p[3].trim(),
+                    p.length >= 5 ? unescape(p[4]) : "");
+        }
+    }
+
+    /**
+     * messages.txt: kind|seq|threadId|authorUsername|authorName|timestamp|text
+     * kind is CHANNEL (team channel, threadId "general") or TASK (threadId = task id).
+     */
+    private void loadMessages() {
+        String[] lines = readLines(MESSAGES_FILE);
+        for (int i = 0; i < lines.length && messageCount < MAX_MESSAGES; i++) {
+            String[] p = lines[i].split("\\|", -1);
+            if (p.length < 7) continue;
+            int seq;
+            try {
+                seq = Integer.parseInt(p[1].trim());
+            } catch (NumberFormatException e) {
+                continue; // skip a corrupt line instead of crashing
+            }
+            messages[messageCount++] = Message.create(p[0].trim(), seq, unescape(p[2]), unescape(p[3]),
+                    unescape(p[4]), unescape(p[5]), unescape(p[6]));
+            if (seq > messageSeq) messageSeq = seq;
+        }
+    }
+
+    /** Turns any text into a safe folder name (letters, digits, '_' and '-' only). */
+    public static String safeFolderName(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; s != null && i < s.length(); i++) {
+            char c = s.charAt(i);
+            sb.append(Character.isLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
+        }
+        return sb.length() == 0 ? "_" : sb.toString();
     }
 
     private void loadUsers() {
@@ -213,6 +306,8 @@ public class FileManager {
                 }
                 tasks[taskCount].setDueDate(due);
                 tasks[taskCount].setCompletedDate(parts.length >= 11 ? parts[10].trim() : "");
+                // Column 12 (optional): assignee username ("" = unassigned).
+                tasks[taskCount].setAssignee(parts.length >= 12 ? parts[11].trim() : "");
                 taskCount++;
                 int seq = parseSeq(parts[0], 'T');
                 if (seq > taskSeq) taskSeq = seq;
@@ -259,7 +354,7 @@ public class FileManager {
     // ---- seeding ----
 
     private void seedDefaults() {
-        if (userCount == 0) {
+        if (holdsAccounts && userCount == 0) {
             users[userCount++] = User.create("admin", "admin123", "Ahmad Fariz", "Meeting Host / Manager");
             users[userCount++] = User.create("lead", "lead123", "Nurul Aina", "Department Lead");
             saveUsers();
@@ -277,6 +372,7 @@ public class FileManager {
 
     private void writeLines(String filename, String[] lines, int count) {
         if (readOnly) return; // the guest demo workspace is never changed on disk
+        if (!dataDir.isEmpty()) new java.io.File(dataDir).mkdirs(); // first write into a new team / personal folder
         try {
             PrintWriter pw = new PrintWriter(new FileWriter(path(filename)));
             try {
@@ -328,16 +424,253 @@ public class FileManager {
             lines[i] = escape(t.getTaskId()) + "|" + escape(t.getTitle()) + "|" + escape(t.getDescription())
                     + "|" + escape(t.getDepartmentName()) + "|" + escape(t.getMeetingId())
                     + "|" + escape(t.getStatus()) + "|" + t.getDeadlineDays() + "|" + t.getTaskType()
-                    + "|" + escape(t.getNotes()) + "|" + t.getDueDate() + "|" + t.getCompletedDate();
+                    + "|" + escape(t.getNotes()) + "|" + t.getDueDate() + "|" + t.getCompletedDate()
+                    + "|" + escape(t.getAssignee());
         }
         writeLines(TASKS_FILE, lines, taskCount);
     }
 
+    public void saveMessages() {
+        String[] lines = new String[messageCount];
+        for (int i = 0; i < messageCount; i++) {
+            Message m = messages[i];
+            lines[i] = m.getKind() + "|" + m.getSeq() + "|" + escape(m.getThreadId()) + "|"
+                    + escape(m.getAuthorUsername()) + "|" + escape(m.getAuthorName()) + "|"
+                    + escape(m.getTimestamp()) + "|" + escape(m.getText());
+        }
+        writeLines(MESSAGES_FILE, lines, messageCount);
+    }
+
+    public void saveHistory() {
+        String[] lines = new String[eventCount];
+        for (int i = 0; i < eventCount; i++) {
+            TaskEvent e = events[i];
+            lines[i] = escape(e.getTimestamp()) + "|" + escape(e.getTaskId()) + "|" + escape(e.getUsername())
+                    + "|" + e.getAction() + "|" + escape(e.getDetail());
+        }
+        writeLines(HISTORY_FILE, lines, eventCount);
+    }
+
+    public void saveChat() {
+        String[] lines = new String[chatCount];
+        for (int i = 0; i < chatCount; i++) {
+            ChatTurn c = chat[i];
+            lines[i] = escape(c.getUsername()) + "|" + c.getRole() + "|" + escape(c.getTimestamp()) + "|"
+                    + escape(c.getText()) + "|" + escape(c.getLinks()) + "|" + escape(c.getMethod());
+        }
+        writeLines(CHAT_FILE, lines, chatCount);
+    }
+
+    /**
+     * Adds one chat line. A person keeps at most CHAT_KEEP_PER_USER lines: their
+     * oldest line is removed first (left shift), and so is the oldest line of
+     * the file when it is full.
+     */
+    public void addChatTurn(ChatTurn turn) {
+        int mine = 0;
+        for (int i = 0; i < chatCount; i++) {
+            if (chat[i].belongsTo(turn.getUsername())) mine++;
+        }
+        if (mine >= CHAT_KEEP_PER_USER) {
+            for (int i = 0; i < chatCount; i++) {
+                if (chat[i].belongsTo(turn.getUsername())) {
+                    removeChatAt(i);
+                    break;
+                }
+            }
+        }
+        if (chatCount >= MAX_CHAT) removeChatAt(0);
+        chat[chatCount++] = turn;
+        saveChat();
+    }
+
+    private void removeChatAt(int index) {
+        for (int i = index; i < chatCount - 1; i++) chat[i] = chat[i + 1];
+        chat[--chatCount] = null;
+    }
+
+    /** The newest {@code limit} chat lines of one person, oldest first. */
+    public ChatTurn[] getChatFor(String username, int limit) {
+        int total = 0;
+        for (int i = 0; i < chatCount; i++) {
+            if (chat[i].belongsTo(username)) total++;
+        }
+        int skip = Math.max(0, total - limit);
+        ChatTurn[] out = new ChatTurn[total - skip];
+        int k = 0;
+        int seen = 0;
+        for (int i = 0; i < chatCount; i++) {
+            if (!chat[i].belongsTo(username)) continue;
+            if (seen++ >= skip) out[k++] = chat[i];
+        }
+        return out;
+    }
+
+    /** Deletes one person's whole conversation; returns how many lines went. */
+    public int clearChatFor(String username) {
+        int removed = 0;
+        int i = 0;
+        while (i < chatCount) {
+            if (chat[i].belongsTo(username)) {
+                removeChatAt(i);
+                removed++;
+            } else {
+                i++;
+            }
+        }
+        if (removed > 0) saveChat();
+        return removed;
+    }
+
+    /** Appends one history line; when full, the oldest line is dropped (left shift). */
+    public void addEvent(TaskEvent event) {
+        if (eventCount >= MAX_EVENTS) {
+            for (int i = 0; i < eventCount - 1; i++) events[i] = events[i + 1];
+            eventCount--;
+        }
+        events[eventCount++] = event;
+        saveHistory();
+    }
+
+    /** History of one task, oldest first. */
+    public TaskEvent[] getHistoryFor(String taskId) {
+        int count = 0;
+        for (int i = 0; i < eventCount; i++) {
+            if (events[i].getTaskId().equalsIgnoreCase(taskId)) count++;
+        }
+        TaskEvent[] result = new TaskEvent[count];
+        int k = 0;
+        for (int i = 0; i < eventCount; i++) {
+            if (events[i].getTaskId().equalsIgnoreCase(taskId)) result[k++] = events[i];
+        }
+        return result;
+    }
+
+    public TaskEvent[] getEvents() { return events; }
+    public int getEventCount() { return eventCount; }
+
+    /** Moves a task to another department (display name); the caller checks capacity. */
+    public Task moveTask(String taskId, String departmentName) throws minitai.exception.TaskNotFoundException {
+        Task t = findTask(taskId);
+        if (t == null) throw new minitai.exception.TaskNotFoundException(taskId);
+        t.setDepartmentName(departmentName);
+        saveTasks();
+        rebuildDepartmentTasks();
+        return t;
+    }
+
     public void persistAll() {
-        saveUsers();
+        if (holdsAccounts) saveUsers();
         saveDepartments();
         saveMeetings();
         saveTasks();
+        saveMessages();
+        saveHistory();
+    }
+
+    // ---- messages (team channel + task comments) ----
+
+    /** Next message number in this workspace. */
+    public int nextMessageSeq() {
+        return ++messageSeq;
+    }
+
+    /** Newest message number (0 when there are none). */
+    public int getLatestMessageSeq() {
+        return messageSeq;
+    }
+
+    /** Appends a message and saves messages.txt; false when the array is full. */
+    public boolean addMessage(Message message) {
+        if (messageCount >= MAX_MESSAGES) return false;
+        messages[messageCount++] = message;
+        saveMessages();
+        return true;
+    }
+
+    /**
+     * Channel posts newer than afterSeq, oldest first, at most limit of the
+     * newest ones (a right-sized array).
+     */
+    public Message[] getChannelMessages(int afterSeq, int limit) {
+        int count = 0;
+        for (int i = 0; i < messageCount; i++) {
+            if (!(messages[i] instanceof TaskComment) && messages[i].getSeq() > afterSeq) count++;
+        }
+        int skip = count > limit ? count - limit : 0;
+        Message[] result = new Message[count - skip];
+        int k = 0;
+        int seen = 0;
+        for (int i = 0; i < messageCount; i++) {
+            if (messages[i] instanceof TaskComment || messages[i].getSeq() <= afterSeq) continue;
+            if (seen++ < skip) continue;
+            result[k++] = messages[i];
+        }
+        return result;
+    }
+
+    /** Comments under one task, oldest first. */
+    public Message[] getCommentsForTask(String taskId) {
+        int count = countCommentsFor(taskId);
+        Message[] result = new Message[count];
+        int k = 0;
+        for (int i = 0; i < messageCount; i++) {
+            if (messages[i] instanceof TaskComment && messages[i].getThreadId().equalsIgnoreCase(taskId)) {
+                result[k++] = messages[i];
+            }
+        }
+        return result;
+    }
+
+    /** How many comments a task has (shown on the task card). */
+    public int countCommentsFor(String taskId) {
+        if (taskId == null) return 0;
+        int count = 0;
+        for (int i = 0; i < messageCount; i++) {
+            if (messages[i] instanceof TaskComment && messages[i].getThreadId().equalsIgnoreCase(taskId)) count++;
+        }
+        return count;
+    }
+
+    /** Channel posts after afterSeq written by someone else (unread for this user). */
+    public int countUnreadChannel(int afterSeq, String username) {
+        int count = 0;
+        for (int i = 0; i < messageCount; i++) {
+            Message m = messages[i];
+            if (!(m instanceof TaskComment) && m.getSeq() > afterSeq
+                    && !m.getAuthorUsername().equalsIgnoreCase(username)) count++;
+        }
+        return count;
+    }
+
+    /** Messages (channel or comments) after afterSeq that @mention this user. */
+    public Message[] getMentions(int afterSeq, String username) {
+        int count = 0;
+        for (int i = 0; i < messageCount; i++) {
+            if (messages[i].getSeq() > afterSeq && messages[i].mentions(username)
+                    && !messages[i].getAuthorUsername().equalsIgnoreCase(username)) count++;
+        }
+        Message[] result = new Message[count];
+        int k = 0;
+        for (int i = 0; i < messageCount; i++) {
+            if (messages[i].getSeq() > afterSeq && messages[i].mentions(username)
+                    && !messages[i].getAuthorUsername().equalsIgnoreCase(username)) result[k++] = messages[i];
+        }
+        return result;
+    }
+
+    /** Removes the comments of a deleted task (left-shift), then saves. */
+    public void deleteCommentsFor(String taskId) {
+        int k = 0;
+        for (int i = 0; i < messageCount; i++) {
+            boolean drop = messages[i] instanceof TaskComment && messages[i].getThreadId().equalsIgnoreCase(taskId);
+            if (!drop) messages[k++] = messages[i];
+        }
+        for (int i = k; i < messageCount; i++) messages[i] = null;
+        if (k != messageCount) {
+            messageCount = k;
+            saveMessages();
+        }
     }
 
     // ---- accessors (expose internal arrays directly for the server layer) ----

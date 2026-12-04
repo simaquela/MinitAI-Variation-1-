@@ -42,10 +42,10 @@ Demo accounts (seeded automatically on first start):
 |---|---|
 | Java backend, GUI frontend | All logic in `src/minitai/` (standard library only); the web GUI in `frontend/` only calls the REST API |
 | Text menu with `Scanner` | `console/ConsoleMenu.java` (runs next to the web server) |
-| **Zero Java Collections** | Plain arrays (`User[]`, `Meeting[]`, `Department[]`, `Task[]`) with `int` counters; custom JSON parser (`service/Json.java`) |
-| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask`; `User` → `MeetingHost` / `DepartmentLead` / `GuestUser` |
-| Custom exceptions | 14 in `exception/`, thrown in Java and shown by name in the GUI and console |
-| Text-file persistence | `users.txt`, `departments.txt`, `meetings.txt`, `tasks.txt`; reports in `reports/` |
+| **Zero Java Collections** | Plain arrays (`User[]`, `Meeting[]`, `Department[]`, `Task[]`, `Message[]`, `Team[]`, `TeamMember[]`, `Workspace[]`, `TaskEvent[]`, `ChatTurn[]`) with `int` counters, 2D `int` arrays in `InsightsReport` / `CapacityCheck`; custom JSON parser (`service/Json.java`) |
+| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask`; `User` → `MeetingHost` / `DepartmentLead` / `GuestUser`; `Workspace` → `PersonalWorkspace` / `TeamWorkspace` / `SampleWorkspace` (who may view / edit / manage); `Message` → `ChannelMessage` / `TaskComment` |
+| Custom exceptions | 18 in `exception/`, thrown in Java and shown by name in the GUI and console |
+| Text-file persistence | `users.txt`, `teams.txt`, `team_members.txt`; each workspace (Default team = this folder, `teams/T-n/`, `personal/<user>/`) has `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt`, `task_history.txt`; reports in `reports/` |
 | AI through one class | `service/AIHelper.java` — `String ask(String prompt)` + `transcribe(...)`, `HttpURLConnection`, JSON with `indexOf`/`substring` |
 | API key | `config.txt` (git-ignored), template `config.example.txt` |
 | Fallback | `AIServiceException` → clear fallback message + offline parser; the rest keeps working |
@@ -66,6 +66,14 @@ Demo accounts (seeded automatically on first start):
 | `AIServiceException` | Blank `ILMU_API_KEY` in `config.txt` (or disconnect the internet) and analyze a transcript |
 | `InvalidDepartmentNameException` | Rename a department to a blank name |
 | `InvalidQuestionException` | Ask MinitAI with a blank question (console option 11, press Enter) |
+| `TeamNotFoundException` | Join a team with a wrong invite code (Team page, or console option 12 → `J`) |
+| `InvalidTeamException` | Join a team you are already in, or try to leave a team you own |
+| `InvalidMessageException` | Send a blank channel message or comment through the API, or post to the channel of your Personal workspace |
+| `InvalidActionException` | Ask Lambtae "What is overdue?", mark that task done on the dashboard, then click the old "Mark … done" button in the chat |
+| `UnauthorizedActionException` (owners) | As a team member, try to assign a task that someone else owns (task panel or console option 16) |
+| `DepartmentCapacityExceededException` (advice) | On the review screen add tasks to a full department: the capacity panel offers moves and **Ask ILMU AI**; in the console option 8 prints the advice |
+| `InvalidRegistrationException` (username) | Register the username `a b` or `<x>` |
+| `UnauthorizedActionException` (teams) | Sign in as `lead` and try to create a team (console option 12 → `C`), or open another team's data with `?ws=T-2` |
 
 ## Priority Score Reference (polymorphism)
 

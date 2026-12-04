@@ -26,6 +26,8 @@ public abstract class Task {
     // a restart. completedDate is "" while the task is pending.
     protected String dueDate = "";
     protected String completedDate = "";
+    // Username of the person responsible ("" = unassigned). tasks.txt column 12.
+    protected String assignee = "";
 
     protected Task(String taskId, String title, String description, String departmentName,
                    String meetingId, int deadlineDays, String status) {
@@ -52,6 +54,12 @@ public abstract class Task {
     public void setDueDate(String dueDate) { this.dueDate = dueDate == null ? "" : dueDate.trim(); }
     public String getCompletedDate() { return completedDate; }
     public void setCompletedDate(String completedDate) { this.completedDate = completedDate == null ? "" : completedDate.trim(); }
+
+    public String getAssignee() { return assignee; }
+    public void setAssignee(String assignee) { this.assignee = assignee == null ? "" : assignee.trim(); }
+    public boolean isAssignedTo(String username) {
+        return username != null && !assignee.isEmpty() && assignee.equalsIgnoreCase(username.trim());
+    }
 
     public boolean isCompleted() { return "COMPLETED".equals(status); }
 
