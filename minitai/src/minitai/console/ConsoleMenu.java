@@ -166,8 +166,12 @@ public class ConsoleMenu {
                 System.out.println("19. Edit a saved task (title, due date, notes)");
             }
             System.out.println("20. Ask Lambtae, the assistant (answers + one-click actions)");
+            if (current.canManage(user)) {
+                System.out.println("21. Load demo meetings (sample history to try the AI features)");
+            }
+            System.out.println("22. Upcoming meetings" + (current.canManage(user) ? ": list, plan or remove" : ""));
             System.out.println(" 0. Logout");
-            Integer choice = readInt("Choose an option: ", 0, 20);
+            Integer choice = readInt("Choose an option: ", 0, 22);
             if (choice == null) return;
             try {
                 switch (choice) {
@@ -191,6 +195,8 @@ public class ConsoleMenu {
                     case 18: shareFollowUp(user); break;
                     case 19: editSavedTask(user); break;
                     case 20: chatWithAssistant(user); break;
+                    case 21: loadDemoMeetings(user); break; // members get UnauthorizedActionException
+                    case 22: upcomingMeetings(user); break;
                     default:
                         System.out.println("Logged out.");
                         return;
@@ -714,6 +720,49 @@ public class ConsoleMenu {
         } catch (Exception e) {
             printError(e);
         }
+    }
+
+    /**
+     * Option 22: lists planned meetings, soonest first. Managers may plan a new
+     * one ("p") or remove one by id; Java validates the date, time and link.
+     */
+    private void upcomingMeetings(User user) throws Exception {
+        minitai.model.UpcomingMeeting[] list = workspace.upcomingMeetings(current);
+        System.out.println(LINE);
+        System.out.println("Upcoming meetings in " + current.getName() + ":");
+        if (list.length == 0) System.out.println("  (none planned)");
+        for (int i = 0; i < list.length; i++) {
+            minitai.model.UpcomingMeeting u = list[i];
+            int d = u.getDaysUntil();
+            System.out.println("  " + u.getId() + "  " + u.getDate() + (u.getTime().isEmpty() ? "" : " " + u.getTime())
+                    + "  " + u.getTitle() + "  (" + (d == 0 ? "today" : d == 1 ? "tomorrow" : "in " + d + " days") + ")"
+                    + (u.getPlatform().isEmpty() ? "" : "  [" + u.getPlatform() + "]"));
+            if (!u.getAgenda().isEmpty()) System.out.println("        Agenda: " + u.getAgenda().replace("\n", "; "));
+        }
+        if (!current.canManage(user)) return;
+        String cmd = readLine("Type p to plan a meeting, an id (U-n) to remove it, or Enter to go back: ");
+        if (cmd == null || cmd.trim().isEmpty()) return;
+        if (cmd.trim().equalsIgnoreCase("p")) {
+            String title = readLine("Title: ");
+            String date = readLine("Date (yyyy-MM-dd): ");
+            String time = readLine("Time (HH:mm, optional): ");
+            String link = readLine("Meeting link (https://..., optional): ");
+            String people = readLine("Participants (optional): ");
+            String agenda = readLine("Agenda (optional): ");
+            minitai.model.UpcomingMeeting u = workspace.planMeeting(user, current, title, date, time, link, people, agenda);
+            System.out.println("Planned " + u.getId() + ": " + u.getTitle() + " on " + u.getDate() + ".");
+        } else {
+            workspace.cancelPlannedMeeting(user, current, cmd.trim());
+            System.out.println("Removed " + cmd.trim().toUpperCase() + ".");
+        }
+    }
+
+    /** Option 21: adds the preset demo meeting history (managers only). */
+    private void loadDemoMeetings(User user) throws Exception {
+        int[] r = workspace.loadDemoHistory(user, current);
+        System.out.println("Added " + r[0] + " demo meeting(s) and " + r[1] + " task(s) to " + current.getName() + ".");
+        if (r[2] > 0) System.out.println(r[2] + " demo meeting(s) were already here and were skipped.");
+        if (r[3] > 0) System.out.println(r[3] + " open task(s) were skipped because their department is full.");
     }
 
     /**

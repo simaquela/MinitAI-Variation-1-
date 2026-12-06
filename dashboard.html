@@ -25,6 +25,9 @@
       </div>
     </header>
 
+    <!-- Next planned meeting (Java: upcoming_meetings.txt); hidden when none -->
+    <p class="next-meeting" id="nextMeeting" hidden></p>
+
     <!-- Today's focus: overdue, due today and next 7 days, sorted by the Java backend -->
     <section class="focus" id="focusPanel" aria-labelledby="focusTitle">
       <div class="focus__head">
@@ -336,6 +339,34 @@
 
     /* ---------- Boot ---------- */
     renderShell('dashboard');
+
+    /* The next planned meeting, with a link to the New meeting page where it starts. */
+    let nextMeeting = null;
+    function renderNextMeeting() {
+      const box = document.getElementById('nextMeeting');
+      box.hidden = !nextMeeting;
+      if (!nextMeeting) return;
+      const m = nextMeeting;
+      const esc = escapeHtmlApp;
+      const day = m.daysUntil === 0 ? t('up.today') : m.daysUntil === 1 ? t('up.tomorrow') : MinitAI.fmtDate(m.date);
+      box.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M3 11h18"/></svg>
+        <span class="next-meeting__label">${esc(t('next.label'))}</span>
+        <span class="next-meeting__title">${esc(m.title)}</span>
+        <span class="next-meeting__when">${esc(day)}${m.time ? ' · ' + esc(m.time) : ''}${m.platform ? ' · ' + esc(m.platform) : ''}</span>
+        <a class="link-btn next-meeting__more" href="transcribe.html">${esc(t('next.all'))}</a>`;
+    }
+    async function loadNextMeeting() {
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/upcoming?username=${encodeURIComponent(MinitAI.username() || '')}`);
+        const data = await res.json();
+        nextMeeting = res.ok && data.upcoming && data.upcoming.length ? data.upcoming[0] : null;
+      } catch {
+        nextMeeting = null;
+      }
+      renderNextMeeting();
+    }
+    loadNextMeeting();
+    window.addEventListener('minitai:langchange', renderNextMeeting);
     // Department Leads cannot create meetings (enforced again by the Java backend).
     if (!MinitAI.canManage()) document.getElementById('newMeetingBtn').remove();
     if (MinitAI.canManage()) document.getElementById('renameDeptBtn').hidden = false;
