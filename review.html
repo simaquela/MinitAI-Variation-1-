@@ -362,7 +362,7 @@
             transcript,
             title: pending?.title || 'Untitled Meeting',
             participants,
-            minutesLanguage: MinitAILang.lang === 'ms' ? 'ms' : 'en',
+            minutesLanguage: MinitAILang.lang === 'ms' || MinitAILang.lang === 'zh' ? MinitAILang.lang : 'en',
           }),
         });
         if (!res.ok) {

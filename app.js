@@ -219,7 +219,8 @@ const ICONS = {
 
   /** Locale for dates: Malay or English (Malaysia). */
   locale() {
-    return (typeof MinitAILang !== 'undefined' && MinitAILang.lang === 'ms') ? 'ms-MY' : 'en-MY';
+    const lang = typeof MinitAILang !== 'undefined' ? MinitAILang.lang : 'en';
+    return lang === 'ms' ? 'ms-MY' : lang === 'zh' ? 'zh-Hans-MY' : 'en-MY';
   },
 
   /** "2026-12-05" -> "Sat, 5 Dec" (with the year only when it is not this year). */
@@ -375,6 +376,7 @@ function renderShell(activeId) {
           <div class="lang-switch" role="group" data-i18n-title="shell.lang.aria" title="Interface language">
             <button type="button" class="lang-switch__btn" data-lang-btn="en" onclick="MinitAILang.setLang('en')">EN</button>
             <button type="button" class="lang-switch__btn" data-lang-btn="ms" onclick="MinitAILang.setLang('ms')">BM</button>
+            <button type="button" class="lang-switch__btn" data-lang-btn="zh" lang="zh-Hans" onclick="MinitAILang.setLang('zh')">中文</button>
           </div>
           <div class="user-chip">
             <div class="user-chip__avatar">${initials}</div>
@@ -922,7 +924,7 @@ const MinitAIShare = {
               <select class="select" id="shareDept"><option value="">${escapeHtmlApp(t('share.allDepts'))}</option>
                 ${depts.map(d => `<option>${escapeHtmlApp(d)}</option>`).join('')}</select></label>
             <label class="field"><span class="field__label">${escapeHtmlApp(t('share.lang'))}</span>
-              <select class="select" id="shareLang"><option value="en">English</option><option value="ms" ${MinitAILang.lang === 'ms' ? 'selected' : ''}>Bahasa Melayu</option></select></label>
+              <select class="select" id="shareLang"><option value="en">English</option><option value="ms" ${MinitAILang.lang === 'ms' ? 'selected' : ''}>Bahasa Melayu</option><option value="zh" ${MinitAILang.lang === 'zh' ? 'selected' : ''}>中文</option></select></label>
           </div>
           <label class="sr-only" for="shareText">${escapeHtmlApp(t('share.preview'))}</label>
           <textarea class="share__text" id="shareText" rows="12" readonly></textarea>

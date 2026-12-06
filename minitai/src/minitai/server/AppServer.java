@@ -741,9 +741,9 @@ public class AppServer {
         String transcript = body == null ? null : body.getString("transcript");
         String title = body == null ? null : body.getString("title");
 
-        // Optional minutes language ("en" | "ms"): "ms" asks for formal BM minutes.
+        // Optional minutes language ("en" | "ms" | "zh"): formal BM or Simplified Chinese minutes.
         String minutesLanguage = body == null ? null : body.getString("minutesLanguage");
-        if (!"ms".equals(minutesLanguage)) minutesLanguage = "en";
+        if (!"ms".equals(minutesLanguage) && !"zh".equals(minutesLanguage)) minutesLanguage = "en";
 
         // Optional participant list: lets the AI attribute "Name: ..." lines to speakers.
         String[] participants = parseParticipants(body == null ? null : body.get("participants"));
@@ -1021,6 +1021,7 @@ public class AppServer {
         langs.add(Json.ofString("en"));
         langs.add(Json.ofString("ms"));
         langs.add(Json.ofString("manglish"));
+        langs.add(Json.ofString("zh"));
         res.put("languages", langs);
         sendJson(exchange, 200, res);
     }

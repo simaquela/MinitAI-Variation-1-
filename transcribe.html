@@ -13,7 +13,7 @@
         <h1 class="page__title" data-i18n="trans.title">New meeting</h1>
         <p class="page__subtitle" data-i18n="hub.subtitle">Bring a meeting into MinitAI from the Chrome extension, a transcript file or this computer's microphone. ILMU AI then drafts the minutes and tasks for you to review.</p>
       </div>
-      <span class="lang-pill" id="langPill">ILMU ASR v4.2 · EN / BM / Manglish</span>
+      <span class="lang-pill" id="langPill">ILMU ASR v4.2 · EN / BM / Manglish / 中文</span>
     </div>
 
     <div class="nm-grid">
@@ -923,7 +923,7 @@
       }
       const recognition = new SR();
       // Manglish has no Web Speech locale — ms-MY handles the Malay half.
-      recognition.lang = asrLangEl.value === 'en' ? 'en-MY' : 'ms-MY';
+      recognition.lang = asrLangEl.value === 'en' ? 'en-MY' : asrLangEl.value === 'zh' ? 'zh-CN' : 'ms-MY';
       recognition.continuous = true;
       recognition.interimResults = false;
       recognition.onresult = (event) => {
@@ -1159,7 +1159,7 @@
           timeout: 12000,
         });
       }
-      const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish (BM + EN)' };
+      const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish (BM + EN)', zh: '中文 Chinese' };
       showAsrStatus(
         t('trans.status.rec', { src: sourceLabel(), n: 0 }) + ` · ILMU ASR v4.2 (${langNames[asrLangEl.value] || 'BM'})`,
         displayStream ? 'live' : 'transcribing'

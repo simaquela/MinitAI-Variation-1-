@@ -79,7 +79,8 @@ public class AssistantContext {
         this.guest = user.isGuest();
         this.today = Task.today().toString();
         this.page = page == null ? "" : page.trim();
-        this.lang = "ms".equalsIgnoreCase(lang) ? "ms" : "en";
+        // "zh" only changes the language of the AI answer; the offline router answers in English
+        this.lang = "ms".equalsIgnoreCase(lang) ? "ms" : "zh".equalsIgnoreCase(lang) ? "zh" : "en";
         this.people = people;
         this.insights = insights;
         this.relatedRecords = relatedRecords == null ? "" : relatedRecords;

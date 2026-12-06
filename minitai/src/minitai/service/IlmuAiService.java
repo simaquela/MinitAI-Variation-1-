@@ -184,6 +184,7 @@ public class IlmuAiService {
 
     private String buildSystemPrompt(String[] participants, String minutesLanguage, String[][] departments) {
         boolean malayMinutes = "ms".equals(minutesLanguage);
+        boolean chineseMinutes = "zh".equals(minutesLanguage);
         // The AI must return routing keys, but the minutes prose should use the
         // user's department display names. When departments are renamed we tell
         // the model the mapping so minutes read naturally.
@@ -210,11 +211,15 @@ public class IlmuAiService {
             }
         }
         String prompt = "You are MinitAI, a Malaysian corporate meeting intelligence engine for YTL AI Labs. "
-                + "Translate and formalize Bahasa Melayu, English and Manglish (Bahasa Rojak) meeting speech "
+                + "Translate and formalize Bahasa Melayu, English, Manglish (Bahasa Rojak) and Malaysian Chinese "
+                + "(Mandarin, often mixed with English or Malay words) meeting speech "
                 + "into structured formal meeting minutes in "
                 + (malayMinutes
                     ? "formal professional Bahasa Melayu (Bahasa Malaysia baku). Section headings must be "
                       + "Tajuk Mesyuarat, Hadirin, Agenda, Perbincangan, dan Item Tindakan. "
+                    : chineseMinutes
+                    ? "formal Simplified Chinese (简体中文) as used in Malaysian companies. Section headings must be "
+                      + "会议主题, 出席者, 议程, 讨论, 行动事项. Keep people's names and company names as spoken. "
                     : "professional English. ")
                 + "Then recommend department-segregated action items. "
                 + "Respond with STRICT JSON only, no markdown, matching exactly: "
@@ -222,7 +227,8 @@ public class IlmuAiService {
                 + "\"department\":\"" + deptSpec + "\", "
                 + "\"taskType\":\"URGENT|CLIENT|ROUTINE\", \"deadlineDays\": 5, \"owner\":\"...\"}]} "
                 + "Rules: formalMinutes must contain sections "
-                + (malayMinutes ? "Agenda, Perbincangan, Item Tindakan. " : "Agenda, Discussion, Action Items. ")
+                + (malayMinutes ? "Agenda, Perbincangan, Item Tindakan. "
+                    : chineseMinutes ? "议程, 讨论, 行动事项. " : "Agenda, Discussion, Action Items. ")
                 + "Each task needs a department, type and deadline in days. "
                 + "\"owner\" is the full name of the participant who agreed to do the task "
                 + "(spelled exactly as in the participant list), or an empty string when nobody was named. "
@@ -233,6 +239,8 @@ public class IlmuAiService {
                     : "")
                 + (malayMinutes
                     ? "Task titles and descriptions must be in Bahasa Melayu. "
+                    : chineseMinutes
+                    ? "Task titles and descriptions must be in Simplified Chinese. "
                     : "Task titles and descriptions must be in English. ")
                 + "Language of transcripts may be 'Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah'. ";
         if (participants != null && participants.length > 0) {
@@ -248,15 +256,60 @@ public class IlmuAiService {
                     + "(same capitalisation and spelling, e.g. 'Ahmad Fariz' stays 'Ahmad Fariz') "
                     + "whenever the name appears in the minutes, task titles or descriptions. "
                     + "In the formalMinutes "
-                    + (malayMinutes ? "Perbincangan" : "Discussion")
+                    + (malayMinutes ? "Perbincangan" : chineseMinutes ? "讨论" : "Discussion")
                     + " section, attribute each point to its speaker by name "
                     + (malayMinutes
                         ? "(e.g. 'Ahmad Fariz melaporkan bahawa...'), so every part of the minutes is properly labelled. "
+                        : chineseMinutes
+                        ? "(e.g. 'Ahmad Fariz 表示……'), so every part of the minutes is properly labelled. "
                         : "(e.g. 'Ahmad Fariz reported that...'), so every part of the minutes is properly labelled. ")
                     + "If a line has no speaker label, attribute it to the chair/meeting host. ";
         }
         prompt = prompt + "Output ONLY the JSON object.";
         return prompt;
+    }
+
+    /**
+     * Offline minutes in Simplified Chinese (minutesLanguage "zh"), same
+     * sections as the English and Malay versions. Task titles stay as the
+     * offline parser found them.
+     */
+    private String buildChineseMinutes(String title, String transcript, Task[] tasks, int count, String[] participants) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("正式会议记录\n");
+        sb.append("会议主题：").append(title == null || title.trim().isEmpty() ? "未命名会议" : title.trim()).append("\n");
+        sb.append("记录：MinitAI（离线备用分析）\n");
+        if (participants != null && participants.length > 0) {
+            sb.append("出席者：");
+            for (int i = 0; i < participants.length; i++) {
+                if (i > 0) sb.append("、");
+                sb.append(participants[i]);
+            }
+            sb.append("\n");
+        }
+        sb.append("\n一、议程\n   - 检讨会议中提出的事项。\n\n");
+        sb.append("二、讨论\n");
+        String[] sentences = splitSentences(transcript);
+        int discussion = 0;
+        for (int i = 0; i < sentences.length; i++) {
+            String line = sentences[i].trim();
+            if (line.isEmpty()) continue;
+            discussion++;
+            sb.append("   ").append(discussion).append(". ").append(line).append("\n");
+        }
+        sb.append("\n三、行动事项\n");
+        if (count == 0) {
+            sb.append("   - 记录中没有找到明确的行动事项。\n");
+        } else {
+            for (int i = 0; i < count; i++) {
+                Task t = tasks[i];
+                sb.append("   ").append(i + 1).append(". [").append(t.getDepartmentName()).append("] ")
+                        .append(t.getTitle()).append("（").append(t.getTaskType()).append("，")
+                        .append(t.getDeadlineDays()).append(" 天内完成）\n");
+            }
+        }
+        sb.append("\n注：此记录在没有 ILMU AI 连接的情况下于本地生成，原始记录已保留以供审核。\n");
+        return sb.toString();
     }
 
     // ---------------- Offline Malay/Manglish fallback parser ----------------
@@ -419,6 +472,9 @@ public class IlmuAiService {
     }
 
     private String buildFormalMinutes(String title, String transcript, Task[] tasks, int count, String[] participants, String minutesLanguage) {
+        if ("zh".equals(minutesLanguage)) {
+            return buildChineseMinutes(title, transcript, tasks, count, participants);
+        }
         boolean malay = "ms".equals(minutesLanguage);
         StringBuilder sb = new StringBuilder();
         sb.append(malay ? "MINIT MESYUARAT FORMAL\n" : "FORMAL MEETING MINUTES\n");

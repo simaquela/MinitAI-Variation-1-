@@ -1,6 +1,12 @@
 # MinitAI 🇲🇾 — Meeting Minutes & AI Task Segregation Dashboard
 
-Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU AI.
+Turn Malay, English, Manglish and Chinese meetings into actionable department tasks, powered by ILMU AI.
+
+> **Capture hub + 中文 round (2026-12-06).** Built around how Malaysian teams actually meet:
+> - **New meeting is now a capture hub.** One place for the three ways a meeting comes in: **Online meeting** (the Chrome extension reads Teams / Google Meet / Zoom captions; the page shows whether the extension is installed, with install steps), **Paste or upload**, and **Microphone** as the backup for room meetings. The live recording screen itself lives in the extension.
+> - **Upcoming meetings.** Managers plan meetings (title, date, time, Teams/Meet/Zoom link, participants, agenda). **Start** fills in the meeting details and opens the link; saving a meeting with the same title clears the plan. The dashboard shows the next one. Java: `UpcomingMeeting`, `upcoming_meetings.txt` per workspace, `/api/upcoming`, console option 22.
+> - **Load demo meetings.** One button (managers) adds 4 past sample meetings in English, BM, Manglish and Chinese, with minutes, owners and tasks that are done, late, overdue and due soon, so Ask MinitAI, Lambtae and Insights can be tried at once. Java: `DemoHistoryLoader` reads `demo/preset_meetings.txt` + `demo/preset_tasks.txt` (dates relative to today); loading twice adds nothing. `POST /api/demo/load`, console option 21.
+> - **中文 everywhere.** A third interface language (EN | BM | 中文) in the web app and the extension. **Chinese speech recognition** (`zh`): checked live on 2026-12-06, ILMU ASR v4.2 returns punctuated Simplified Chinese with the `zh` hint and with auto-detect. With the interface in 中文 the minutes and tasks are written in Simplified Chinese (also in the offline fallback), Lambtae answers in Chinese and the share follow-up message is in Chinese. Classes: 68.
 
 > **Caption sync round (2026-12-06).** The Chrome extension's caption sync now uses the line model of our Teams Caption Saver: every caption line keeps its **speaker's name** (`Ahmad Fariz: Finance kena settle invoice ABC…`), the line still being spoken is followed instead of being appended again and again, new speakers join the participant list, and sync resumes by itself after the meeting tab reloads. Works with Microsoft Teams (teams.microsoft.com / teams.live.com / teams.cloud.microsoft), Google Meet and Zoom Web, with a generic fallback for other apps. Lambtae now stays inside its closed briefcase until you hover.
 
@@ -85,7 +91,7 @@ Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU
 > 3. **Extension data lost on tab switch** — the side panel kept its transcript only in a DOM textarea that died with the panel. Panel state (transcript, word count, analyzed tasks) is now mirrored to `chrome.storage.local` and restored on every panel open. A new **"Send Transcript to Web App"** link (plus `handoff.js` content script on `localhost:8090`) transfers the captured transcript into the website's transcribe screen. **Reload the extension in chrome://extensions after pulling these changes** (manifest gained the `storage` permission and a content script).
 
 
-MinitAI is a Microsoft Teams-inspired enterprise productivity suite for Malaysian businesses. It captures meetings in `ms-MY / Manglish`, formalizes the transcript into structured meeting minutes, and segregates the extracted action items into four department task boards (Marketing, Finance, Engineering, Operations) — all reviewed by a human before committing to the Java backend.
+MinitAI is a Microsoft Teams-inspired enterprise productivity suite for Malaysian businesses. It captures meetings in `ms-MY / English / Manglish / 中文`, formalizes the transcript into structured meeting minutes, and segregates the extracted action items into four department task boards (Marketing, Finance, Engineering, Operations) — all reviewed by a human before committing to the Java backend.
 
 ## Quick Start (for the evaluator)
 
@@ -188,6 +194,9 @@ All records are one line each, fields separated by `|`. Newlines inside text are
 | `meetings.txt` | `meetingId\|title\|date\|rawTranscript\|formalMinutes\|participant1;participant2;…` |
 | `tasks.txt` | `taskId\|title\|description\|department\|meetingId\|status\|deadlineDays\|taskType\|notes\|dueDate\|completedDate\|assignee` (assignee = username of the owner, empty when nobody owns it; status `PENDING`/`COMPLETED`, type `URGENT`/`CLIENT`/`ROUTINE`, dates `yyyy-MM-dd`, completedDate empty while pending; rows without a dueDate get meeting date + deadlineDays when loaded) |
 | `task_history.txt` (in each workspace folder) | `timestamp\|taskId\|username\|action\|detail` (action `CREATED`, `ASSIGNED`, `COMPLETED`, `REOPENED`, `CLOSED`, `MOVED`, `EDITED` or `DELETED`; timestamp `yyyy-MM-dd HH:mm`; detail is free text such as `from M-4, owner siti`) |
+| `upcoming_meetings.txt` (in each workspace folder) | `id\|title\|date\|time\|link\|participants\|agenda\|createdBy` (id `U-n`, date `yyyy-MM-dd`, time `HH:mm` or empty, link `https://…` or empty, agenda with `\n` for line breaks). Only plans from today on are shown, soonest first |
+| `demo/preset_meetings.txt` | Demo history for **Load demo meetings**: `key\|title\|daysAgo\|participant1;participant2\|transcript\|formalMinutes` (`\n` = line break) |
+| `demo/preset_tasks.txt` | `meetingKey\|title\|description\|department\|type\|dueOffsetDays\|state\|owner\|notes` (due date = today + offset; state `OPEN`, `DONE` on time or `LATE`; owner `1` = the manager loading it, `2`/`3` = the next team members, empty = nobody) |
 | `assistant_chat.txt` (in each workspace folder) | `username\|role\|timestamp\|text\|links\|method` (role `USER`/`ASSISTANT`; links = page ids separated by `,`; method `ai` or `rules`). Each person sees only their own lines; at most 40 per person. Proposed actions are never stored |
 | `ai_log.txt` | Blocks of `[yyyy-MM-dd HH:mm:ss] AI REPLY \| source` + request + reply (or `FALLBACK \| feature` + message), separated by a dashed line |
 | `reports/meeting_<id>.txt` | Meeting report: details, participants, formal minutes, task table with priority and deadline warnings, progress |
@@ -219,9 +228,11 @@ Runs in the same console as the server. Main menu: `1 Login`, `2 Register`, `3 L
 | 15 | Team members; managers also see the invite code and can promote/demote (`P`), remove (`R`) or make a new code (`N`); anyone can leave (`L`) | team workspaces |
 | 16 | My tasks (open tasks you own, most urgent first) and assign an owner to a task | all except Guest |
 | 17 | Insights: completion, on-time rate, overdue and average days per department / person, and recent meetings | all |
-| 18 | Share a follow-up message for a meeting or a department (EN/BM), optionally post it to the team channel | all (posting: team workspaces) |
+| 18 | Share a follow-up message for a meeting or a department (EN/BM/中文 in the web app), optionally post it to the team channel | all (posting: team workspaces) |
 | 19 | Edit a saved task (title, due date, notes) | managers |
 | 20 | Ask Lambtae, the assistant: a chat loop; actions are listed as `[1]`, `[2]` … and run after `Y` | all (actions: who may do them) |
+| 21 | Load demo meetings (4 sample meetings in EN / BM / Manglish / 中文 with tasks) | managers |
+| 22 | Upcoming meetings: list; managers plan one (`p`) or remove one by id | all (plan / remove: managers) |
 | 0 | Logout | all |
 
 The menu header shows the current workspace and the user's role in it; options 5, 8 and 9 appear only when that role allows them. Option 8 also lists earlier tasks the meeting reported as done and asks which to close on commit (`Y`, `N` or numbers like `1,3`), lets you set each task's owner, and when a department would go over 5 open tasks it prints the capacity advice and returns to the review instead of losing the meeting. Option 14 also shows the task's history.
@@ -235,7 +246,7 @@ Invalid input (letters instead of numbers, out-of-range choices, unknown IDs) is
 | 1 | Login | `minitai/frontend/index.html` | Sign in / register through the Java backend (`/api/login`, `/api/register`), Demo Quick Login (admin), **Login as guest** (read-only sample workspace, yellow banner on every page) |
 | 2 | Dashboard | `minitai/frontend/dashboard.html` | One-line summary, **Today's focus** (overdue / due today / next 7 days, tick to complete with Undo), department board (5 open tasks per department) with plain-language type, real due dates and expandable details; first-run guided tour; empty-workspace guide |
 | 2b | Department Detail | `minitai/frontend/department.html` | Per-department page: full task breakdown with explanations, routing profile, priority formula, live capacity |
-| 3 | New Meeting / AI Transcribe | `minitai/frontend/transcribe.html` | Starts empty with today's date; **open tasks to follow up** agenda; **Live ILMU ASR v4.2 voice transcription** (EN / BM) in 5-second chunks, `.txt` upload, sample transcript loader, Manglish→department mapping preview. If ILMU ASR is unavailable, an **optional** "Use browser speech recognition" button appears (Chrome Web Speech, clearly labelled as not ILMU AI; off unless clicked; every recognised line is logged to `ai_log.txt` by the backend) |
+| 3 | New Meeting (capture hub) | `minitai/frontend/transcribe.html` | Starts empty with today's date; three sources in tabs: **Online meeting** (Chrome extension status + install steps; its transcript arrives here), **Paste or upload** (`.txt`, sample meeting), **Microphone** (live ILMU ASR v4.2 in 5-second chunks, EN / BM / Manglish / 中文). Right column: **upcoming meetings** (plan / start / remove), **open tasks to follow up**, **Load demo meetings**. If ILMU ASR is unavailable, an **optional** "Use browser speech recognition" button appears (Chrome Web Speech, clearly labelled as not ILMU AI; off unless clicked; every recognised line is logged to `ai_log.txt` by the backend) |
 | 4 | Human-in-the-Loop Review | `minitai/frontend/review.html` | Editable **meeting title + participants** above the minutes, editable formal minutes with **AI keyword highlighting** (participants/departments/deadlines), AI-recommended task rows with **how-to-do-it notes** and a **due-date picker**, and **earlier tasks reported done** (with the quoted evidence) to confirm before commit |
 | 6 | Ask MinitAI | `minitai/frontend/ask.html` | Ask about past meetings in BM or English; answer with cited `[M-x]`/`[T-x]` sources that open the meeting history; example questions |
 | 7 | Team | `minitai/frontend/team.html` | The team's `#general` channel (live, @mentions highlighted, task/meeting ids link to the history), "You were mentioned" strip, member list with roles; managers see the invite code (copy / new code) and can promote, demote or remove members. Below: your workspaces, **Create a team** (Meeting Host) and **Join a team** with an invite code |
@@ -250,7 +261,7 @@ All screens share a persistent navigation shell (labelled sidebar with the **wor
 ### Try the full flow
 
 1. Open **http://localhost:8090** → sign in (or Demo Quick Login).
-2. Click **New meeting** → **Load Sample Manglish Meeting** (or record / paste your own). The right column lists open tasks to follow up.
+2. Click **New meeting**. To try the AI features on ready-made history first, press **Load demo meetings** in the right column. Then pick a source: **Online meeting** (Chrome extension), **Paste or upload** (or **Sample meeting**), or **Microphone**. The right column lists upcoming meetings and open tasks to follow up.
 3. Click **"Analyze with ILMU AI"** → Review screen with formalized minutes and AI-recommended tasks.
 4. Edit titles / departments / types / deadlines as needed.
 5. Click **"Approve & Commit to System"** → back on the Dashboard with the new tasks. A rejected commit (department full, duplicate title) shows an error toast instead of navigating away.
@@ -310,6 +321,10 @@ Every protected call carries the signed-in `username` and the workspace as `?ws=
 | `POST` | `/api/assistant` | Body `{"username","message","page","quote","section","lang"}` → `text`, `links`, `actions` (`type` complete / assign / remind / share, `taskId`, `person`, `meetingId` + display names), `cites`, `method` (`ai`/`rules`), `model`, optional `fallbackMessage`; `InvalidQuestionException` |
 | `DELETE` | `/api/assistant?username=&ws=` | Clears your chat with Lambtae in this workspace |
 | `POST` | `/api/assistant/act` | Body `{"username","type","taskId","person","lang"}` — runs a confirmed action with the normal permission rules (`UnauthorizedActionException` 403, `InvalidActionException` 409 when the task is already done or the owner is you) |
+| `GET` | `/api/upcoming?username=&ws=` | Planned meetings from today on, soonest first (`id`, `title`, `date`, `time`, `link`, `platform`, `participants`, `agenda`, `daysUntil`) and `canPlan` |
+| `POST` | `/api/upcoming` | Body `{"username","ws","title","date","time","link","participants","agenda"}` — managers plan a meeting (`InvalidMeetingException` for a past date, bad time or a link that is not `https://`) |
+| `DELETE` | `/api/upcoming?username=&ws=&id=U-n` | Managers remove a plan (`MeetingNotFoundException` when it does not exist) |
+| `POST` | `/api/demo/load?username=&ws=` | Managers add the demo meeting history → `meetings`, `tasks`, `alreadyThere`, `skippedFull` |
 | `POST` | `/api/capacity/advice` | Same body + `"department"` → ILMU AI advice on which tasks to close or move (`aiSource`, offline advice + `fallbackMessage` when the AI is unavailable) and the `candidates` it may suggest |
 
 Login and register replies also carry `defaultWorkspace` and `workspace` (the workspace to open first), and every task in `/api/dashboard` and `/api/meetings` carries `commentCount`, `assignee` and `assigneeName`. `/api/dashboard` also returns `mine` (your open tasks), and `/api/tasks/comments` returns the task's `history`, the `task` itself and `canManage`. `/api/dashboard` adds a `workspace` object with the user's permissions there.
