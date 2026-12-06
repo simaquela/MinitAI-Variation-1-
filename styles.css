@@ -2192,3 +2192,62 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
   .helper-chat { animation: none; }
   .hmsg--typing span { animation: none; }
 }
+
+/* ============================================================
+   New meeting — three steps: details, capture, analyze
+   ============================================================ */
+.nm-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-5); align-items: start; }
+.nm-main { padding: var(--space-6); }
+.nm-side { display: flex; flex-direction: column; gap: var(--space-4); }
+.nm-side .followup { margin-bottom: 0; }
+.nm-step { display: flex; align-items: center; gap: 10px; margin: var(--space-6) 0 var(--space-3); }
+.nm-step:first-child { margin-top: 0; }
+.nm-step__n {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--brand-100); color: var(--brand-800); font-size: 12.5px; font-weight: 700;
+}
+.nm-step__title { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.nm-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--space-3); }
+.nm-details__title { grid-column: 1 / -1; }
+/* "Now speaking" only once there are people to pick */
+.speaker-chips:not(:has(.speaker-chip)) { display: none; }
+.nm-details .field { margin-bottom: var(--space-3); }
+.nm-details .input, .participants-box .input { width: 100%; }
+.participants-box { margin-bottom: 0; }
+
+.nm-capture { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }
+.nm-record {
+  flex: none; min-width: 240px; justify-content: center; padding: 14px 22px; font-size: 15px; font-weight: 700;
+  border: 1.5px solid var(--red-600); background: var(--surface); color: var(--red-600); border-radius: var(--radius-m);
+}
+.nm-record:hover { background: var(--red-100); }
+.nm-record.is-recording { border-color: var(--red-600); }
+.nm-capture__side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nm-engine { font-size: 12.5px; color: var(--ink-muted); }
+.nm-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--ink-secondary); cursor: pointer; line-height: 1.45; }
+.nm-check input { margin-top: 3px; accent-color: var(--brand-700); flex: none; }
+.nm-check strong { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.nm-check__desc { color: var(--ink-muted); }
+.nm-fallback { width: 100%; justify-content: center; margin: 0 0 var(--space-4); }
+
+.nm-transcript { margin-bottom: var(--space-4); }
+.nm-transcript__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; margin-bottom: 6px; }
+.nm-transcript__head .field__label { margin: 0; display: flex; align-items: center; gap: 8px; }
+.nm-live { color: var(--red-600); font-weight: 700; font-size: 12px; }
+.nm-tools { display: flex; gap: 2px; flex-wrap: wrap; }
+.nm-tools .link-btn { margin-left: 0; font-size: 13px; padding: 5px 8px; }
+.nm-analyze { width: 100%; justify-content: center; }
+.nm-after { margin: 8px 0 0; text-align: center; font-size: 12.5px; color: var(--ink-muted); }
+
+.nm-tips { border: 1px solid var(--border); border-radius: var(--radius-l); background: var(--surface); padding: var(--space-4) var(--space-5); }
+.nm-tips__title { margin: 0 0 var(--space-3); font-size: 14px; font-weight: 700; color: var(--ink); }
+
+@media (max-width: 1100px) {
+  .nm-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .nm-main { padding: var(--space-4); }
+  .nm-capture { flex-direction: column; align-items: stretch; }
+  .nm-record { min-width: 0; }
+}

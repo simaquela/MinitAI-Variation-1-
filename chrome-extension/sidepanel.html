@@ -20,11 +20,19 @@
         <button type="button" class="sp-lang-btn" data-sp-lang="en">EN</button>
         <button type="button" class="sp-lang-btn" data-sp-lang="ms">BM</button>
       </div>
-      <span class="sp-lang">EN / BM / rojak</span>
     </div>
   </header>
 
   <main class="sp-main">
+    <!-- Which meeting app is in this tab (from the tab address; nothing is read from the page) -->
+    <div class="sp-meeting" id="meetingBanner" data-state="none">
+      <span class="sp-meeting__dot" aria-hidden="true"></span>
+      <div class="sp-meeting__text">
+        <strong id="meetingTitle"></strong>
+        <span id="meetingSub"></span>
+      </div>
+    </div>
+
     <!-- Login (extension shares accounts with the website's users.txt) -->
     <section class="sp-card sp-card--login" id="loginCard">
       <div class="sp-card__title" data-sp-i18n="login.title">Sign in to MinitAI</div>
@@ -83,8 +91,11 @@
         <span class="sp-mode-hint" data-sp-i18n="cap.autoSpeaker.hint">Voice-based switching + name detection — chips always win.</span>
       </div>
 
-      <label class="sp-toggle-row sp-toggle-row--voices">
-        <span data-sp-i18n="cap.allVoices">All participants — also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)</span>
+      <label class="sp-option">
+        <span class="sp-option__text">
+          <span class="sp-option__title" data-sp-i18n="cap.allVoicesTitle">Capture all participants</span>
+          <span class="sp-option__desc" data-sp-i18n="cap.allVoicesDesc">Also records the meeting tab's audio. When Chrome asks, pick the meeting tab with "Share tab audio" on.</span>
+        </span>
         <input type="checkbox" id="allVoicesToggle" class="sp-switch" checked />
       </label>
 
@@ -101,11 +112,13 @@
         <span id="captionsStatusText"></span>
       </div>
 
-      <label class="sp-toggle-row">
-        <span id="syncLabel" data-sp-i18n="cap.sync">Optional: Sync Live Captions (Meet / Teams / Zoom)</span>
+      <label class="sp-option">
+        <span class="sp-option__text">
+          <span class="sp-option__title" id="syncLabel" data-sp-i18n="cap.sync">Sync live captions</span>
+          <span class="sp-option__desc sp-platform" id="platformHint" data-sp-i18n="cap.hint">Mic recording works anywhere — no captions needed. Caption sync is optional: it reads the captions already shown in Teams, Google Meet or Zoom, with the name of each speaker.</span>
+        </span>
         <input type="checkbox" id="syncToggle" class="sp-switch" />
       </label>
-      <div class="sp-platform" id="platformHint" data-sp-i18n="cap.hint">Mic recording works anywhere — no captions needed. Caption sync is optional: it reads the captions already shown in Teams, Google Meet or Zoom, with the name of each speaker.</div>
 
       <textarea class="sp-textarea" id="transcriptBox" spellcheck="false"
         placeholder="Speak into your mic — ILMU ASR v4.2 transcribes live (EN / BM / Manglish). Captions or pasted text also appear here…"></textarea>

@@ -47,7 +47,15 @@ const SP_I18N = {
     'cap.participants': 'Participants',
     'cap.participantsPh': 'e.g. Ahmad Fariz, Nurul Aina',
     'cap.allVoices': 'All participants — also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)',
-    'cap.sync': 'Optional: Sync Live Captions (Meet / Teams / Zoom)',
+    'cap.sync': 'Sync live captions',
+    'cap.allVoicesTitle': 'Capture all participants',
+    'cap.allVoicesDesc': 'Also records the meeting tab’s audio. When Chrome asks, pick the meeting tab with "Share tab audio" on.',
+    'det.found': '{platform} detected',
+    'det.foundSub': 'Ready to record. Press Record below, or turn on caption sync to keep each speaker’s name.',
+    'det.reading': 'Recording captions from {platform}',
+    'det.readingSub': 'Each line arrives with the name of the person speaking.',
+    'det.none': 'No meeting app in this tab',
+    'det.noneSub': 'Open Teams, Google Meet or Zoom in this tab, or just record with the mic.',
     'cap.syncing': 'Syncing captions already shown in the meeting tab…',
     'cap.hint': 'Mic recording works anywhere — no captions needed. Caption sync is optional: it reads the captions already shown in Teams, Google Meet or Zoom, with the name of each speaker.',
     'cap.chars': 'characters',
@@ -127,7 +135,15 @@ const SP_I18N = {
     'cap.participants': 'Peserta',
     'cap.participantsPh': 'cth. Ahmad Fariz, Nurul Aina',
     'cap.allVoices': 'Semua peserta — rakam juga audio mesyuarat (kongsi tab mesyuarat apabila Chrome bertanya, dengan "Kongsi Audio Tab" AKTIF)',
-    'cap.sync': 'Pilihan: Segerak Sarikata Langsung (Meet / Teams / Zoom)',
+    'cap.sync': 'Segerak sarikata langsung',
+    'cap.allVoicesTitle': 'Rakam semua peserta',
+    'cap.allVoicesDesc': 'Turut merakam audio tab mesyuarat. Apabila Chrome bertanya, pilih tab mesyuarat dengan "Kongsi audio tab" dihidupkan.',
+    'det.found': '{platform} dikesan',
+    'det.foundSub': 'Sedia untuk merakam. Tekan Rakam di bawah, atau hidupkan segerak sarikata untuk mengekalkan nama setiap penutur.',
+    'det.reading': 'Merakam sarikata daripada {platform}',
+    'det.readingSub': 'Setiap baris disertakan nama orang yang bercakap.',
+    'det.none': 'Tiada aplikasi mesyuarat dalam tab ini',
+    'det.noneSub': 'Buka Teams, Google Meet atau Zoom dalam tab ini, atau rakam sahaja dengan mic.',
     'cap.syncing': 'Menyegerakkan sarikata yang dipaparkan dalam tab mesyuarat…',
     'cap.hint': 'Rakaman mic berfungsi di mana-mana — tiada sarikata diperlukan. Penyegerakan sarikata adalah pilihan: ia membaca sarikata yang sudah dipaparkan dalam Teams, Google Meet atau Zoom, bersama nama setiap penutur.',
     'cap.chars': 'aksara',
@@ -223,6 +239,7 @@ function applyPanelLang() {
   if (typeof els !== 'undefined' && els.loginBtn) {
     els.loginBtn.textContent = els.loginBtn.disabled ? tt('login.submitting') : tt('login.submit');
   }
+  if (typeof renderMeetingBanner === 'function') renderMeetingBanner();
 }
 
 chrome.storage.local.get(SP_LANG_KEY).then((store) => {
@@ -983,7 +1000,7 @@ async function startIlmuWavCapture() {
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
   });
 
-  // "All participants": capture the meeting tab's audio (remote speakers)
+  // "All participants": capture the meeting tab’s audio (remote speakers)
   // with getDisplayMedia and mix it with the mic so everyone is
   // transcribed — including when the user wears headphones.
   if (els.allVoicesToggle && els.allVoicesToggle.checked) {
@@ -1277,6 +1294,7 @@ els.syncToggle.addEventListener('change', async () => {
     // remembered so the background can re-attach the reader if the meeting page reloads
     if (enabled) await chrome.storage.session.set({ 'minitai.syncTab': tab.id });
     else await chrome.storage.session.remove('minitai.syncTab');
+    if (!enabled) { meetingReading = false; renderMeetingBanner(); }
     if (res?.platform && enabled) {
       els.platformHint.textContent = tt('hint.reading', { platform: res.platform });
     }
@@ -1317,6 +1335,8 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 function showCaptionStatus(message) {
+  meetingReading = message.status === 'capturing';
+  renderMeetingBanner();
   if (!els.captionsStatus) return;
   els.captionsStatus.classList.remove('sp-status--hidden');
   els.captionsStatus.classList.remove('sp-status--live', 'sp-status--warn', 'sp-status--off');
@@ -1332,6 +1352,48 @@ function showCaptionStatus(message) {
     els.captionsStatusText.textContent = tt('cc.none');
   }
 }
+
+/* ---------- Which meeting app is in the active tab ----------
+ * Read from the tab's address only (the meeting hosts are in the manifest's
+ * host_permissions, so Chrome shares their URL). Nothing on the page is read
+ * until the user turns caption sync on. */
+let meetingApp = null;      // 'Microsoft Teams' | 'Google Meet' | 'Zoom' | null
+let meetingReading = false; // captions are arriving from that app
+
+function meetingAppOf(url) {
+  let host = '';
+  try { host = new URL(url).hostname; } catch { return null; }
+  if (host === 'teams.microsoft.com' || host === 'teams.live.com' || host === 'teams.cloud.microsoft') return 'Microsoft Teams';
+  if (host === 'meet.google.com') return 'Google Meet';
+  if (host === 'zoom.us' || host.endsWith('.zoom.us') || host === 'zoom.com' || host.endsWith('.zoom.com')) return 'Zoom';
+  return null;
+}
+
+function renderMeetingBanner() {
+  const box = document.getElementById('meetingBanner');
+  if (!box) return;
+  const state = !meetingApp ? 'none' : meetingReading ? 'reading' : 'found';
+  box.dataset.state = state;
+  document.getElementById('meetingTitle').textContent =
+    state === 'none' ? tt('det.none') : tt(state === 'reading' ? 'det.reading' : 'det.found', { platform: meetingApp });
+  document.getElementById('meetingSub').textContent =
+    tt(state === 'none' ? 'det.noneSub' : state === 'reading' ? 'det.readingSub' : 'det.foundSub');
+}
+
+async function refreshMeetingBanner() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const app = tab && tab.url ? meetingAppOf(tab.url) : null;
+    if (app !== meetingApp) meetingReading = false;
+    meetingApp = app;
+  } catch {
+    meetingApp = null;
+  }
+  renderMeetingBanner();
+}
+refreshMeetingBanner();
+chrome.tabs.onActivated.addListener(refreshMeetingBanner);
+chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status === 'complete') refreshMeetingBanner(); });
 
 // Probe the current tab's platform when the panel opens.
 (async () => {

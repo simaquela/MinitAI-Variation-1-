@@ -10,6 +10,15 @@ const MINITAI_LANG_KEY = 'minitai.lang';
 
 const I18N = {
   en: {
+    'nm.step.details': 'Meeting details',
+    'nm.step.capture': 'Record the meeting, or add its transcript',
+    'nm.participants.hint': 'Each line of the transcript is labelled with who is speaking, so the minutes say who said what.',
+    'nm.capture.desc': 'Also records the meeting tab\'s audio. When Chrome asks, pick the meeting tab and turn on "Share tab audio".',
+    'nm.upload': 'Upload .txt',
+    'nm.sample': 'Sample meeting',
+    'nm.autoLabel': 'Label speakers',
+    'nm.after': 'Next you review the minutes and tasks. Nothing is saved until you approve.',
+    'nm.tips.4': 'Say who does what ("Siti, you handle the poster") and MinitAI suggests the owner.',
     'helper.ask': 'Ask {name}',
     'helper.open': 'Open {name}, your MinitAI helper',
     'helper.close': 'Close {name}',
@@ -637,6 +646,15 @@ const I18N = {
   },
 
   ms: {
+    'nm.step.details': 'Butiran mesyuarat',
+    'nm.step.capture': 'Rakam mesyuarat, atau tambah transkripnya',
+    'nm.participants.hint': 'Setiap baris transkrip dilabel dengan siapa yang bercakap, supaya minit menunjukkan siapa berkata apa.',
+    'nm.capture.desc': 'Turut merakam audio tab mesyuarat. Apabila Chrome bertanya, pilih tab mesyuarat dan hidupkan "Kongsi audio tab".',
+    'nm.upload': 'Muat naik .txt',
+    'nm.sample': 'Contoh mesyuarat',
+    'nm.autoLabel': 'Label penutur',
+    'nm.after': 'Seterusnya anda semak minit dan tugasan. Tiada apa disimpan sehingga anda luluskan.',
+    'nm.tips.4': 'Sebut siapa buat apa ("Siti, you handle the poster") dan MinitAI mencadangkan pemiliknya.',
     'helper.ask': 'Tanya {name}',
     'helper.open': 'Buka {name}, pembantu MinitAI anda',
     'helper.close': 'Tutup {name}',

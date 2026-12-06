@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Side panel preview</title>
+<link rel="stylesheet" href="../sidepanel.css">
+</head>
+<body>
+<!-- Preview of the side panel outside Chrome's extension pages: the chrome.* API is
+     stubbed, the real sidepanel.html body and sidepanel.js are loaded.
+     ?url=<address> pretends the active tab shows that address, e.g.
+     panel-preview.html?url=https://teams.microsoft.com/v2/ -->
+<script>
+  const tabUrl = new URLSearchParams(location.search).get('url') || 'https://example.com/';
+  const ok = (v) => Promise.resolve(v);
+  const area = () => ({ get: () => ok({}), set: () => ok(), remove: () => ok(), onChanged: { addListener() {} } });
+  window.chrome = {
+    storage: { local: area(), session: area(), onChanged: { addListener() {} } },
+    runtime: { id: 'preview', sendMessage: () => ok(), onMessage: { addListener() {} }, getURL: (p) => '../' + p },
+    tabs: {
+      query: () => ok([{ id: 1, url: tabUrl }]),
+      sendMessage: () => Promise.reject(new Error('preview')),
+      onActivated: { addListener() {} }, onUpdated: { addListener() {} }, create() {},
+    },
+    scripting: { executeScript: () => Promise.reject(new Error('preview')) },
+    sidePanel: { setPanelBehavior: () => ok(), setOptions: () => ok() },
+  };
+  fetch('../sidepanel.html').then((r) => r.text()).then((html) => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script').forEach((s) => s.remove());
+    document.body.insertAdjacentHTML('beforeend', doc.body.innerHTML);
+    const s = document.createElement('script');
+    s.src = '../sidepanel.js';
+    document.body.appendChild(s);
+  });
+</script>
+</body>
+</html>
