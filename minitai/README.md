@@ -15,6 +15,8 @@ project root `README.md`. This file is the short version for running and marking
 
 ## Quick Start (run everything from this `minitai/` folder)
 
+On Windows you can simply double-click `start-minitai.bat` in the project root (one level up): it checks Java, config.txt and the port, compiles, starts the server and opens the browser.
+
 ```bash
 # 0. One-time setup: copy config.example.txt to config.txt and paste your ILMU API key
 #    after ILMU_API_KEY=   (without a key the app still runs with the offline fallback)

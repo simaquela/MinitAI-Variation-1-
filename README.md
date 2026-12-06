@@ -91,6 +91,8 @@ MinitAI is a Microsoft Teams-inspired enterprise productivity suite for Malaysia
 
 Requires JDK 17+ (tested on JDK 25). Run every command from the `minitai/` folder.
 
+**Windows, one click:** double-click **`start-minitai.bat`** (in the project root). It checks that `javac` is installed, creates `minitai/config.txt` from the example if it is missing, checks that port 8090 is free (if another program holds it, it names the program and asks before stopping it), compiles, starts the server and console menu, and opens http://localhost:8090 in the browser. Type `0` in the menu or close the window to stop. The manual steps below do the same.
+
 1. **API key setup.** Copy `config.example.txt` to `config.txt` (same folder) and paste the ILMU API key after `ILMU_API_KEY=`. The real key is never in the source code or GitHub (`config.txt` is git-ignored). Without a key the program still runs: every AI feature shows a clear fallback message (`AIServiceException`) and uses the offline parser.
 2. **Compile:**
    ```bash
