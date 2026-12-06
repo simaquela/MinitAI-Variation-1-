@@ -49,7 +49,7 @@ const SP_I18N = {
     'cap.allVoices': 'All participants — also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)',
     'cap.sync': 'Optional: Sync Live Captions (Meet / Teams / Zoom)',
     'cap.syncing': 'Syncing captions already shown in the meeting tab…',
-    'cap.hint': 'Mic recording works anywhere — no captions needed. Caption sync is optional and only reads captions already shown in the meeting tab.',
+    'cap.hint': 'Mic recording works anywhere — no captions needed. Caption sync is optional: it reads the captions already shown in Teams, Google Meet or Zoom, with the name of each speaker.',
     'cap.chars': 'characters',
     'cap.speaking': 'Now speaking (click to switch):',
     'cap.autoSpeaker.on': 'Auto-identify speakers: ON',
@@ -129,7 +129,7 @@ const SP_I18N = {
     'cap.allVoices': 'Semua peserta — rakam juga audio mesyuarat (kongsi tab mesyuarat apabila Chrome bertanya, dengan "Kongsi Audio Tab" AKTIF)',
     'cap.sync': 'Pilihan: Segerak Sarikata Langsung (Meet / Teams / Zoom)',
     'cap.syncing': 'Menyegerakkan sarikata yang dipaparkan dalam tab mesyuarat…',
-    'cap.hint': 'Rakaman mic berfungsi di mana-mana — tiada sarikata diperlukan. Penyegerakan sarikata adalah pilihan dan hanya membaca sarikata yang telah dipaparkan dalam tab mesyuarat.',
+    'cap.hint': 'Rakaman mic berfungsi di mana-mana — tiada sarikata diperlukan. Penyegerakan sarikata adalah pilihan: ia membaca sarikata yang sudah dipaparkan dalam Teams, Google Meet atau Zoom, bersama nama setiap penutur.',
     'cap.chars': 'aksara',
     'cap.speaking': 'Sedang bercakap (klik untuk bertukar):',
     'cap.autoSpeaker.on': 'Pengecaman pembicara automatik: AKTIF',
@@ -770,6 +770,22 @@ function updateCount() {
 /* Each transcribed chunk lands on its OWN line, prefixed with the current
  * speaker ("Name:") — the running transcript reads as a clean
  * speaker-by-speaker log instead of one giant paragraph. */
+/* Adds a speaker named by the meeting's captions to the participant list (max 12). */
+function addCaptionSpeaker(name) {
+  if (participants.some(p => p.toLowerCase() === name.toLowerCase()) || participants.length >= 12) return;
+  participants.push(name);
+  els.participantsInput.value = participants.join(', ');
+  renderSpeakerChips();
+  persistPanelState();
+}
+
+/* Appends a line that already carries its speaker. */
+function appendRawLine(line) {
+  const current = els.transcript.value.replace(/\s+$/, '');
+  els.transcript.value = current ? current + '\n' + line : line;
+  updateCount();
+}
+
 function appendTranscript(text) {
   if (!text) return;
   const line = currentSpeakerPrefix() + text.trim();
@@ -1252,11 +1268,15 @@ els.syncToggle.addEventListener('change', async () => {
   if (!tab?.id) return;
 
   try {
+    // every frame: Teams can show the meeting (and its captions) inside a frame
     await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: { tabId: tab.id, allFrames: true },
       files: ['content.js'],
     });
     const res = await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_SYNC', enabled });
+    // remembered so the background can re-attach the reader if the meeting page reloads
+    if (enabled) await chrome.storage.session.set({ 'minitai.syncTab': tab.id });
+    else await chrome.storage.session.remove('minitai.syncTab');
     if (res?.platform && enabled) {
       els.platformHint.textContent = tt('hint.reading', { platform: res.platform });
     }
@@ -1267,18 +1287,28 @@ els.syncToggle.addEventListener('change', async () => {
   }
 });
 
-// Caption updates relayed via the background service worker. Captions arrive
-// as a growing transcript of the whole meeting, so only fold in the NEW tail
-// (text beyond what we've already seen) — otherwise every update would
-// duplicate the entire meeting so far, and it would wipe the mic transcript.
-let captionSeenLength = 0;
+// Finished caption lines { who, text } relayed via the background service worker.
+// The meeting app's own speaker label becomes the line's "Name: " prefix (the
+// format the AI uses to attribute the minutes), and a new speaker joins the
+// participant list. Recent lines are remembered so a reloaded meeting tab
+// cannot add the lines still on its screen a second time.
+const recentCaptionLines = [];
 chrome.runtime.onMessage.addListener((message) => {
-  if (message?.type === 'CAPTIONS_UPDATED_RELAY' && message.text) {
-    const text = String(message.text);
-    if (text.length > captionSeenLength) {
-      const fresh = text.slice(captionSeenLength).trim();
-      captionSeenLength = text.length;
-      if (fresh) appendTranscript(fresh);
+  if (message?.type === 'CAPTION_LINE_RELAY' && message.text) {
+    let who = String(message.who || '').trim().slice(0, 60);
+    // Meet / Teams call the person at this computer "You" (BM: "Anda")
+    if (/^(you|anda|saya)$/i.test(who) && panelUser) who = panelUser.name || panelUser.username || who;
+    const text = String(message.text).trim();
+    const key = (who + '|' + text).toLowerCase();
+    if (text && !recentCaptionLines.includes(key)) {
+      recentCaptionLines.push(key);
+      if (recentCaptionLines.length > 80) recentCaptionLines.shift();
+      if (who) {
+        addCaptionSpeaker(who);
+        appendRawLine(who + ': ' + text);
+      } else {
+        appendTranscript(text); // no label (e.g. Zoom subtitles): use the chosen speaker
+      }
     }
   }
   if (message?.type === 'CAPTIONS_STATUS_RELAY') {
@@ -1308,7 +1338,7 @@ function showCaptionStatus(message) {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) return;
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] });
     const res = await chrome.tabs.sendMessage(tab.id, { type: 'PING_PLATFORM' });
     if (res?.platform) {
       els.platformHint.textContent = tt('hint.detected', { platform: res.platform });

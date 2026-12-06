@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Meet - abc-defg-hij</title>
+<style>
+  body { background: #202124; color: #fff; font-family: Roboto, Arial, sans-serif; margin: 0; height: 100vh; }
+  [role="region"] { position: absolute; left: 20px; bottom: 20px; width: 560px; background: #000b; padding: 8px 12px; }
+  .nMcdL { margin: 6px 0; } .NWpY1d { font-size: 12px; color: #aaa; } .ygicle { font-size: 16px; }
+</style>
+</head>
+<body>
+<p style="padding:20px;max-width:520px">Fake Google Meet. One block per speaker turn; the block's text grows while the person keeps talking.</p>
+<div role="region" aria-label="Captions"></div>
+<script>
+  window.__minitaiCaptionTest = 'meet';
+  const region = document.querySelector('[role="region"]');
+  const turns = [
+    ["You", ["Selamat pagi", "Selamat pagi semua.", "Selamat pagi semua. Hari ini kita review launch plan."]],
+    ["Siti Rahman", ["Marketing", "Marketing dah siap", "Marketing dah siap poster Raya."]],
+    ["Daniel Wong", ["Engineering", "Engineering needs two more days for the login fix."]],
+  ];
+  let i = 0;
+  function nextTurn() {
+    if (i >= turns.length) { window.__done = true; return; }
+    const [who, steps] = turns[i++];
+    const b = document.createElement('div');
+    b.className = 'nMcdL';
+    b.innerHTML = '<div class="adE6rb"><span class="NWpY1d"></span></div><div class="ygicle"></div>';
+    b.querySelector('.NWpY1d').textContent = who;
+    region.appendChild(b);
+    while (region.children.length > 2) region.firstElementChild.remove();
+    let s = 0;
+    const t = b.querySelector('.ygicle');
+    const tick = () => { t.textContent = steps[s++]; if (s < steps.length) setTimeout(tick, 500); else setTimeout(nextTurn, 600); };
+    tick();
+  }
+  setTimeout(nextTurn, 500);
+</script>
+<script src="_log.js"></script>
+<script src="../content.js"></script>
+</body>
+</html>

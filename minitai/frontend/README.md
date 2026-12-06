@@ -2,6 +2,8 @@
 
 Turn Malay & Manglish meetings into actionable department tasks, powered by ILMU AI.
 
+> **Caption sync round (2026-12-06).** The Chrome extension's caption sync now uses the line model of our Teams Caption Saver: every caption line keeps its **speaker's name** (`Ahmad Fariz: Finance kena settle invoice ABC…`), the line still being spoken is followed instead of being appended again and again, new speakers join the participant list, and sync resumes by itself after the meeting tab reloads. Works with Microsoft Teams (teams.microsoft.com / teams.live.com / teams.cloud.microsoft), Google Meet and Zoom Web, with a generic fallback for other apps. Lambtae now stays inside its closed briefcase until you hover.
+
 > **Assistant round (2026-12-04, eleventh round): Lambtae.** The lamb in the suitcase from our Workforce Futures project now lives in the bottom-right corner of every MinitAI page (art in `minitai/frontend/art/`). Lambtae answers questions about *your* workspace (what to do today, what is late, who owns what, how full each department is, how the team is doing, how MinitAI works) in English or Bahasa Melayu, and can **propose actions you confirm with one click**: mark a task done (with Undo), give a task an owner or take it, remind the owner in `#general` with an @mention, or share a meeting's follow-up. Highlight any text on a page and choose **Ask Lambtae** to ask about it.
 > - All of it is Java: `AssistantAgent` builds the facts from an `AssistantContext` snapshot (tasks, meetings, departments, people, insights and the meetings matching the question via `MeetingAssistant.relatedRecords`), asks ILMU AI through `AIHelper.ask()`, and returns an `AssistantReply` (text, page links, actions, sources).
 > - Guardrails ported from Workforce Futures: closed facts only; every number and every `T-n`/`M-n` in an answer must exist in the facts or the answer is dropped; links and actions come from fixed lists and are checked against the person's permissions; Lambtae never changes anything itself. Running an action is a separate request (`POST /api/assistant/act`) that Java checks again on the live data (`InvalidActionException` when the task changed in the meantime).
@@ -314,7 +316,7 @@ Login and register replies also carry `defaultWorkspace` and `workspace` (the wo
 
 ## Chrome Extension — Meeting Companion (Side Panel)
 
-MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google Meet, Microsoft Teams (Web), and Zoom (Web) and captures live captions while your meeting runs. When Meet's captions are off, the extension turns them on automatically.
+MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google Meet, Microsoft Teams (Web) and Zoom (Web). It records the meeting with the mic (ILMU ASR) and can also read the captions the meeting app already shows, **with each speaker's name**. It never turns the app's captions on or off.
 
 ### Installing the extension
 
@@ -332,7 +334,7 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
    - **All participants:** keep the "All participants — also capture meeting audio" toggle ON and Chrome will ask what to share. Pick the **meeting tab** with **"Share tab audio" ON** — remote participants' speech is then mixed with your mic and transcribed too (this is the only way to capture remote voices when you wear headphones). The status line always shows which sources are live.
    - A live **status indicator** sits above the transcript: green = recording (with a running word count), blue = a chunk is being transcribed, red = an error. When you stop, it summarizes the session.
    - Optional fallback: if ILMU ASR is unreachable, a **"Use browser speech recognition"** button appears. It uses Chrome's Web Speech (not ILMU AI), runs only when you click it, and each recognised line is logged to `ai_log.txt` through `POST /api/asr/browser-log`.
-   - Optional: toggle **"Sync Live Captions"** to also read captions already shown in a Meet / Teams / Zoom tab. This is purely passive — the extension never enables captions or opens the meeting app's language settings. If captions are off, sync simply stays idle.
+   - Optional: toggle **"Sync Live Captions"** to also read captions already shown in a Teams / Google Meet / Zoom tab. Each finished line arrives as `Speaker: text` (the app's own speaker label; "You" becomes your name) and new speakers join the participant list, so the AI can attribute the minutes. The line someone is still speaking is followed until it is finished, so nothing is repeated, and a reloaded meeting tab is picked up again. This is purely passive — the extension never enables captions or opens the meeting app's settings. If captions are off, sync simply stays idle. Teams: *More (…) › Language and speech › Show live captions*; Meet: *CC*; Zoom: *Show captions* or open the *Transcript* panel.
 4. Click **"Analyze with ILMU AI"** (`POST /api/ai/analyze`) — extracted tasks appear as editable rows.
 5. Click **"Commit to Dashboard"** (`POST /api/meetings/commit`) to push approved tasks to the board, then use **"Open Full Kanban Dashboard"** to jump to `http://localhost:8090` — the captured transcript is staged first, so the page opens with your meeting in the box (and the dashboard link continues straight into the Analyze → Review flow).
 6. **Sign in** with the same account as the web app (e.g. `admin`/`admin123`) — the website and the panel share the session: sign in on either side and the other picks it up.
@@ -342,8 +344,9 @@ MinitAI also ships as a **Chrome Side Panel extension** that sits next to Google
 | File | Role |
 |------|------|
 | `chrome-extension/manifest.json` | Manifest V3 (v1.7.0); permissions `sidePanel`, `activeTab`, `scripting`, `storage`; host permissions for `localhost:8090`, Meet, Teams, Zoom |
-| `chrome-extension/background.js` | Service worker — opens the side panel on icon click, relays caption updates, and relays login/logout sessions (`WEB_SESSION`) and commit notifications between the website tabs and the panel |
-| `chrome-extension/content.js` | Detects Meet/Teams, scrapes live captions from the DOM when sync is toggled |
+| `chrome-extension/background.js` | Service worker — opens the side panel on icon click, relays finished caption lines (`CAPTION_LINE`), re-attaches caption sync when the meeting tab reloads, and relays login/logout sessions (`WEB_SESSION`) and commit notifications between the website tabs and the panel |
+| `chrome-extension/content.js` | Caption reader with one adapter per platform (Teams, Google Meet, Zoom, plus a generic fallback). Tracks each caption line by its element (from our Teams Caption Saver), so a line that is still being spoken updates in place; sends `{who, text}` once a line is final |
+| `chrome-extension/test/fake-*.html` | Fake Teams / Meet / Zoom meetings for testing the caption reader without a real call: serve `chrome-extension/` (`python -m http.server`) and open `/test/fake-teams.html`; the box on the right shows what would be sent to MinitAI |
 | `chrome-extension/handoff.js` | Content script on `localhost:8090` — bridges the extension ⇄ website: transcript handoff (replace + title + participants + openReview), session adoption, commit notifications (all via `window.postMessage`) |
 | `chrome-extension/sidepanel.html` / `.js` / `.css` | The compact Teams-style companion panel UI and logic, including the login card + signed-in user chip |
 
