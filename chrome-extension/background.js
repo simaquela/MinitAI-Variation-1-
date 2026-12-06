@@ -1,6 +1,8 @@
 /* MinitAI Meeting Companion — background service worker (Manifest V3) */
 
-const CAPTION_HOSTS = ['meet.google.com', 'teams.microsoft.com'];
+const CAPTION_HOSTS = ['meet.google.com', 'teams.microsoft.com', 'teams.live.com', 'teams.cloud.microsoft'];
+const isMeetingHost = (host) => !!host && (CAPTION_HOSTS.includes(host) || host === 'zoom.us' || host.endsWith('.zoom.us')
+  || host === 'zoom.com' || host.endsWith('.zoom.com'));
 
 // Open the side panel when the extension toolbar icon is clicked.
 chrome.sidePanel
@@ -11,14 +13,26 @@ chrome.sidePanel
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== 'complete' || !tab.url) return;
   const host = safeHost(tab.url);
-  if (host && CAPTION_HOSTS.includes(host)) {
+  if (isMeetingHost(host)) {
     chrome.sidePanel.setOptions({
       tabId,
       path: 'sidepanel.html',
       enabled: true,
     });
+    resumeCaptionSync(tabId);
   }
 });
+
+// Caption sync was on for this tab and the meeting page reloaded: the reader was
+// lost with the old page, so attach it again (in every frame) and switch it on.
+async function resumeCaptionSync(tabId) {
+  try {
+    const { 'minitai.syncTab': syncTab } = await chrome.storage.session.get('minitai.syncTab');
+    if (syncTab !== tabId) return;
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content.js'] });
+    await chrome.tabs.sendMessage(tabId, { type: 'TOGGLE_SYNC', enabled: true });
+  } catch { /* tab closed or not reachable: the panel's toggle still works */ }
+}
 
 function safeHost(url) {
   try {
@@ -30,11 +44,13 @@ function safeHost(url) {
 
 // Relay caption updates and status reports from content scripts to the side panel.
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type === 'CAPTIONS_UPDATED') {
+  if (message?.type === 'CAPTION_LINE') {
+    // One finished caption line { who, text } from the meeting tab.
     chrome.runtime.sendMessage({
-      type: 'CAPTIONS_UPDATED_RELAY',
+      type: 'CAPTION_LINE_RELAY',
+      who: message.who || '',
       text: message.text,
-      source: message.source,
+      platform: message.platform,
     }).catch(() => {
       // Side panel not open yet — nothing to relay to.
     });

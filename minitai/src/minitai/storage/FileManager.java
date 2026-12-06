@@ -12,6 +12,7 @@ import minitai.model.Message;
 import minitai.model.Task;
 import minitai.model.TaskComment;
 import minitai.model.TaskEvent;
+import minitai.model.UpcomingMeeting;
 import minitai.model.User;
 
 /**
@@ -30,6 +31,8 @@ public class FileManager {
     public static final String MESSAGES_FILE = "messages.txt";
     public static final String HISTORY_FILE = "task_history.txt";
     public static final String CHAT_FILE = "assistant_chat.txt";
+    public static final String UPCOMING_FILE = "upcoming_meetings.txt";
+    private static final int MAX_UPCOMING = 200;
 
     // ---- capacity-bounded arrays ----
     private static final int MAX_MESSAGES = 5000;
@@ -65,6 +68,11 @@ public class FileManager {
     // private conversations with Lambtae, the in-app assistant (assistant_chat.txt)
     private ChatTurn[] chat = new ChatTurn[MAX_CHAT];
     private int chatCount = 0;
+
+    // planned meetings that have not happened yet (upcoming_meetings.txt)
+    private UpcomingMeeting[] upcoming = new UpcomingMeeting[MAX_UPCOMING];
+    private int upcomingCount = 0;
+    private int upcomingSeq = 0;
 
     private int meetingSeq = 0;
     private int taskSeq = 0;
@@ -159,6 +167,113 @@ public class FileManager {
         loadMessages();
         loadHistory();
         loadChat();
+        loadUpcoming();
+    }
+
+    /** upcoming_meetings.txt: id|title|date|time|link|participants|agenda|createdBy */
+    private void loadUpcoming() {
+        String[] lines = readLines(UPCOMING_FILE);
+        for (int i = 0; i < lines.length && upcomingCount < MAX_UPCOMING; i++) {
+            String[] p = lines[i].split("\\|", -1);
+            if (p.length < 8) continue;
+            upcoming[upcomingCount++] = new UpcomingMeeting(p[0].trim(), unescape(p[1]), p[2].trim(), p[3].trim(),
+                    unescape(p[4]), unescape(p[5]), unescape(p[6]), p[7].trim());
+            upcomingSeq = Math.max(upcomingSeq, idNumber(p[0].trim()));
+        }
+    }
+
+    /** The number in an id such as "U-12" (0 when there is none). */
+    private static int idNumber(String id) {
+        try {
+            return Integer.parseInt(id.substring(id.indexOf('-') + 1));
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    // ---- upcoming meetings ----
+
+    public void saveUpcoming() {
+        String[] lines = new String[upcomingCount];
+        for (int i = 0; i < upcomingCount; i++) {
+            UpcomingMeeting u = upcoming[i];
+            lines[i] = u.getId() + "|" + escape(u.getTitle()) + "|" + u.getDate() + "|" + u.getTime() + "|"
+                    + escape(u.getLink()) + "|" + escape(u.getParticipants()) + "|" + escape(u.getAgenda())
+                    + "|" + u.getCreatedBy();
+        }
+        writeLines(UPCOMING_FILE, lines, upcomingCount);
+    }
+
+    public String nextUpcomingId() {
+        return "U-" + (upcomingSeq + 1);
+    }
+
+    /** Adds a planned meeting; false when the list is full. */
+    public boolean addUpcoming(UpcomingMeeting u) {
+        if (upcomingCount >= MAX_UPCOMING) return false;
+        upcoming[upcomingCount++] = u;
+        upcomingSeq = Math.max(upcomingSeq, idNumber(u.getId()));
+        saveUpcoming();
+        return true;
+    }
+
+    /** Linear search by id (case-insensitive); null when absent. */
+    public UpcomingMeeting findUpcoming(String id) {
+        for (int i = 0; i < upcomingCount; i++) {
+            if (upcoming[i].getId().equalsIgnoreCase(id == null ? "" : id.trim())) return upcoming[i];
+        }
+        return null;
+    }
+
+    /** Removes a planned meeting by id and shifts the rest left; false when absent. */
+    public boolean removeUpcoming(String id) {
+        for (int i = 0; i < upcomingCount; i++) {
+            if (upcoming[i].getId().equalsIgnoreCase(id == null ? "" : id.trim())) {
+                for (int j = i; j < upcomingCount - 1; j++) upcoming[j] = upcoming[j + 1];
+                upcoming[--upcomingCount] = null;
+                saveUpcoming();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Removes every plan with this title (the meeting took place and was saved); returns how many. */
+    public int removeUpcomingByTitle(String title) {
+        int removed = 0;
+        for (int i = upcomingCount - 1; i >= 0; i--) {
+            if (upcoming[i].getTitle().equalsIgnoreCase(title == null ? "" : title.trim())) {
+                for (int j = i; j < upcomingCount - 1; j++) upcoming[j] = upcoming[j + 1];
+                upcoming[--upcomingCount] = null;
+                removed++;
+            }
+        }
+        if (removed > 0) saveUpcoming();
+        return removed;
+    }
+
+    /**
+     * Planned meetings from today on, soonest first (selection sort over a copy).
+     * Plans whose day has passed are left out but kept in the file until removed.
+     */
+    public UpcomingMeeting[] getUpcomingSorted() {
+        UpcomingMeeting[] list = new UpcomingMeeting[upcomingCount];
+        int n = 0;
+        for (int i = 0; i < upcomingCount; i++) {
+            if (!upcoming[i].isPast()) list[n++] = upcoming[i];
+        }
+        for (int i = 0; i < n - 1; i++) {
+            int min = i;
+            for (int j = i + 1; j < n; j++) {
+                if (list[j].sortKey().compareTo(list[min].sortKey()) < 0) min = j;
+            }
+            UpcomingMeeting tmp = list[i];
+            list[i] = list[min];
+            list[min] = tmp;
+        }
+        UpcomingMeeting[] result = new UpcomingMeeting[n];
+        for (int i = 0; i < n; i++) result[i] = list[i];
+        return result;
     }
 
     /** assistant_chat.txt: username|role|timestamp|text|links|method */

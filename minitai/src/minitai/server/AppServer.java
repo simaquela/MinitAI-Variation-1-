@@ -32,6 +32,7 @@ import minitai.model.TaskEvent;
 import minitai.model.Team;
 import minitai.model.TeamMember;
 import minitai.model.TeamWorkspace;
+import minitai.model.UpcomingMeeting;
 import minitai.model.User;
 import minitai.model.Workspace;
 import minitai.service.AIHelper;
@@ -216,8 +217,103 @@ public class AppServer {
             handleAssistantClear(exchange);
         } else if ("/api/assistant/act".equals(path) && "POST".equals(method)) {
             handleAssistantAct(exchange);
+        } else if ("/api/upcoming".equals(path) && "GET".equals(method)) {
+            handleUpcomingList(exchange);
+        } else if ("/api/upcoming".equals(path) && "POST".equals(method)) {
+            handleUpcomingPlan(exchange);
+        } else if ("/api/upcoming".equals(path) && "DELETE".equals(method)) {
+            handleUpcomingCancel(exchange);
+        } else if ("/api/demo/load".equals(path) && "POST".equals(method)) {
+            handleDemoLoad(exchange);
         } else {
             trySendError(exchange, 404, "RouteNotFoundException", "No route for " + method + " " + path);
+        }
+    }
+
+    // ---------------- upcoming meetings ----------------
+
+    /** One planned meeting as JSON (daysUntil and platform are computed in Java). */
+    private Json upcomingToJson(UpcomingMeeting u) {
+        Json o = Json.newObject();
+        o.put("id", u.getId());
+        o.put("title", u.getTitle());
+        o.put("date", u.getDate());
+        o.put("time", u.getTime());
+        o.put("link", u.getLink());
+        o.put("platform", u.getPlatform());
+        o.put("participants", u.getParticipants());
+        o.put("agenda", u.getAgenda());
+        o.put("createdBy", u.getCreatedBy());
+        o.put("daysUntil", u.getDaysUntil());
+        return o;
+    }
+
+    /** GET /api/upcoming?username=&ws= : planned meetings from today on, soonest first. */
+    private void handleUpcomingList(HttpExchange exchange) throws IOException {
+        try {
+            User user = workspace.requireUser(queryParam(exchange, "username"));
+            Workspace ws = requestWorkspace(exchange, user, null);
+            UpcomingMeeting[] list = workspace.upcomingMeetings(ws);
+            Json arr = Json.newArray();
+            for (int i = 0; i < list.length; i++) arr.add(upcomingToJson(list[i]));
+            Json res = Json.newObject();
+            res.put("upcoming", arr);
+            res.put("canPlan", Json.ofBool(ws.canManage(user)));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST /api/upcoming {username, ws, title, date, time, link, participants, agenda} (managers). */
+    private void handleUpcomingPlan(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            UpcomingMeeting u = workspace.planMeeting(user, ws, body.getString("title"), body.getString("date"),
+                    body.getString("time"), body.getString("link"), body.getString("participants"),
+                    body.getString("agenda"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("upcoming", upcomingToJson(u));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** DELETE /api/upcoming?username=&ws=&id=U-n (managers). */
+    private void handleUpcomingCancel(HttpExchange exchange) throws IOException {
+        try {
+            User user = workspace.requireUser(queryParam(exchange, "username"));
+            Workspace ws = requestWorkspace(exchange, user, null);
+            workspace.cancelPlannedMeeting(user, ws, queryParam(exchange, "id"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    // ---------------- demo meeting history ----------------
+
+    /** POST /api/demo/load?username=&ws= : adds the preset demo meetings (managers only). */
+    private void handleDemoLoad(HttpExchange exchange) throws IOException {
+        try {
+            User user = workspace.requireUser(queryParam(exchange, "username"));
+            Workspace ws = requestWorkspace(exchange, user, null);
+            int[] r = workspace.loadDemoHistory(user, ws);
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("meetings", r[0]);
+            res.put("tasks", r[1]);
+            res.put("alreadyThere", r[2]);
+            res.put("skippedFull", r[3]);
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
         }
     }
 
@@ -645,9 +741,9 @@ public class AppServer {
         String transcript = body == null ? null : body.getString("transcript");
         String title = body == null ? null : body.getString("title");
 
-        // Optional minutes language ("en" | "ms"): "ms" asks for formal BM minutes.
+        // Optional minutes language ("en" | "ms" | "zh"): formal BM or Simplified Chinese minutes.
         String minutesLanguage = body == null ? null : body.getString("minutesLanguage");
-        if (!"ms".equals(minutesLanguage)) minutesLanguage = "en";
+        if (!"ms".equals(minutesLanguage) && !"zh".equals(minutesLanguage)) minutesLanguage = "en";
 
         // Optional participant list: lets the AI attribute "Name: ..." lines to speakers.
         String[] participants = parseParticipants(body == null ? null : body.get("participants"));
@@ -925,6 +1021,7 @@ public class AppServer {
         langs.add(Json.ofString("en"));
         langs.add(Json.ofString("ms"));
         langs.add(Json.ofString("manglish"));
+        langs.add(Json.ofString("zh"));
         res.put("languages", langs);
         sendJson(exchange, 200, res);
     }

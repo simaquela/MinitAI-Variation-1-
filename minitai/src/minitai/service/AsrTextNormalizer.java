@@ -101,6 +101,9 @@ public final class AsrTextNormalizer {
         if (text == null) return "";
         String trimmed = text.trim();
         if (trimmed.isEmpty()) return "";
+        // Chinese already comes back punctuated (，。); the English casing and
+        // sentence rules below would only add a stray "." to it.
+        if (hasChinese(trimmed)) return trimmed;
         String[] sentences = splitSentences(trimmed);
         StringBuilder out = new StringBuilder(trimmed.length() + 16);
         boolean first = true;
@@ -253,6 +256,15 @@ public final class AsrTextNormalizer {
         int n = 0;
         for (int i = 0; i < words.length; i++) if (!words[i].trim().isEmpty()) n++;
         return n;
+    }
+
+    /** True when the text holds a CJK ideograph (Chinese characters). */
+    static boolean hasChinese(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '一' && c <= '鿿') return true;
+        }
+        return false;
     }
 
     private static boolean endsWithTerminator(String s) {

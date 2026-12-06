@@ -1,0 +1,50 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Weekly sync | Microsoft Teams</title>
+<style>
+  body { background: #292929; color: #fff; font-family: Segoe UI, sans-serif; margin: 0; height: 100vh; }
+  #cc { position: absolute; left: 20px; bottom: 20px; width: 520px; background: #000a; padding: 8px; }
+  .fui-ChatMessageCompact { margin: 4px 0; }
+  [data-tid="author"] { color: #ccc; margin-right: 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<p style="padding:20px;max-width:520px">Fake Teams meeting (from Teams Caption Saver). The last line is rewritten while speaking, and only the last 3 lines stay on screen.</p>
+<div id="cc" data-tid="closed-caption-v2-window-wrapper"><div data-tid="closed-caption-renderer-wrapper"></div></div>
+<script>
+  window.__minitaiCaptionTest = 'teams';
+  const wrap = document.querySelector('[data-tid="closed-caption-renderer-wrapper"]');
+  const script = [
+    ["Ahmad Fariz", ["Okay", "Okay so kita", "Okay so kita start dengan invoice ABC."]],
+    ["Nurul Aina", ["Finance", "Finance kena settle", "Finance kena settle invoice ABC by Friday."]],
+    ["Nurul Aina", ["Saya follow up", "Saya follow up dengan client esok."]],
+    ["Ahmad Fariz", ["Great", "Great, thanks Nurul."]],
+    ["Sam Lee", ["Can we", "Can we move the demo", "Can we move the demo to Friday?"]],
+    ["Ahmad Fariz", ["Sure", "Sure, Friday works."]],
+  ];
+  let i = 0;
+  function nextLine() {
+    if (i >= script.length) { window.__done = true; return; }
+    const [who, steps] = script[i++];
+    const item = document.createElement("div");
+    item.className = "fui-ChatMessageCompact";
+    item.innerHTML = '<span data-tid="author"></span><span data-tid="closed-caption-text"></span>';
+    item.children[0].textContent = who;
+    wrap.appendChild(item);
+    while (wrap.children.length > 3) wrap.firstElementChild.remove();
+    let s = 0;
+    const tx = item.children[1];
+    const tick = () => {
+      tx.textContent = steps[s++];
+      if (s < steps.length) setTimeout(tick, 400); else setTimeout(nextLine, 500);
+    };
+    tick();
+  }
+  setTimeout(nextLine, 500);
+</script>
+<script src="_log.js"></script>
+<script src="../content.js"></script>
+</body>
+</html>

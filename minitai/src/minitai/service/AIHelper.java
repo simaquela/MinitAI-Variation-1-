@@ -112,7 +112,7 @@ public class AIHelper {
      * Sends one recorded audio chunk to ILMU ASR and returns the recognised text.
      *
      * @param audio    raw audio bytes (a WAV chunk recorded in the browser)
-     * @param language "en", "ms", or "manglish" (no language hint = auto-detect)
+     * @param language "en", "ms", "zh", or "manglish" (no language hint = auto-detect)
      * @param filename file name sent to the API
      * @return the transcribed text (may be empty for silence)
      * @throws AIServiceException when the key is missing or the request fails

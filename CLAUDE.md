@@ -5,7 +5,7 @@ code MUST satisfy and the project conventions. Deadline: **11:00 pm, 10 Dec 2026
 (hackathon portal + Spectrum). The assignment is 15% of the course grade.
 
 ## What the app is
-MinitAI turns Bahasa Melayu / English / Manglish meetings (live mic via ILMU ASR,
+MinitAI turns Bahasa Melayu / English / Manglish / Chinese meetings (live mic via ILMU ASR,
 pasted or uploaded `.txt`) into formal minutes and department tasks
 (Marketing, Finance, Engineering, Operations), reviewed by a human before saving.
 - Java backend: `minitai/src/minitai/` (HTTP server on port from `config.txt`, default 8090)
@@ -98,6 +98,11 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   numbers or ids, falls back to a keyword router, and only PROPOSES actions (complete / assign /
   remind / share). `WorkspaceService.runAssistantAction` re-checks every action on live data.
   Chat history: `assistant_chat.txt` per workspace, private per user, never for guests.
+- **Upcoming meetings** (`UpcomingMeeting`, `upcoming_meetings.txt` per workspace): managers plan,
+  everyone sees them; saving a meeting with the same title removes the plan. **Load demo meetings**
+  (`DemoHistoryLoader`, `demo/preset_*.txt`, dates relative to today) adds sample history for managers.
+- Languages: UI is EN / BM / 中文 (`lang.js` has `en`, `ms`, `zh`; the extension's `SP_I18N` too).
+  ASR accepts `en`, `ms`, `manglish`, `zh`; minutes language follows the UI (`en`/`ms`/`zh`).
 - Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
 
 ## Conventions
@@ -113,5 +118,5 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   classes appear in `minitai/src` (`java.util.Scanner` for the console menu is allowed).
 - UI follows the impeccable design rules: OKLCH tokens in `styles.css` (`--brand-*`; legacy
   `--indigo-*` names are aliases), no gradients / hero-metric cards / nested cards, plain
-  product language (never Java class names) in the GUI, every string in `lang.js` (EN + BM).
+  product language (never Java class names) in the GUI, every string in `lang.js` (EN + BM + 中文).
 - Talk to the user (team member) in Chinese; keep code, identifiers and commit messages in English.

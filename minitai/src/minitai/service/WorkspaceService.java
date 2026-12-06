@@ -33,6 +33,7 @@ import minitai.model.TaskEvent;
 import minitai.model.Team;
 import minitai.model.TeamMember;
 import minitai.model.TeamWorkspace;
+import minitai.model.UpcomingMeeting;
 import minitai.model.User;
 import minitai.model.Workspace;
 import minitai.storage.FileManager;
@@ -662,6 +663,8 @@ public class WorkspaceService {
                 transcript == null ? "" : transcript, minutes,
                 participantsLine == null ? "" : participantsLine);
         fileManager.addMeeting(meeting);
+        // the planned meeting has now taken place
+        fileManager.removeUpcomingByTitle(meeting.getTitle());
 
         for (int i = 0; i < closingCount; i++) {
             try {
@@ -699,6 +702,150 @@ public class WorkspaceService {
                 + meeting.getMeetingId() + ") with " + fileManager.getTasksForMeeting(meetingId).length + " new task(s)"
                 + (closingCount > 0 ? " and closed " + closingCount + " earlier task(s)." : "."));
         return meeting;
+    }
+
+    // ---------------- upcoming meetings ----------------
+
+    /** Planned meetings of this workspace from today on, soonest first (anyone who can open it). */
+    public synchronized UpcomingMeeting[] upcomingMeetings(Workspace ws) {
+        return ws.getData().getUpcomingSorted();
+    }
+
+    /**
+     * Plans a meeting (managers only). Title and a date from today on are
+     * required; the time must be HH:mm and the link a https:// address.
+     */
+    public synchronized UpcomingMeeting planMeeting(User user, Workspace ws, String title, String date, String time,
+                                                    String link, String participants, String agenda)
+            throws UnauthorizedActionException, InvalidMeetingException {
+        requireManager(user, ws, "plan meetings");
+        String t = title == null ? "" : title.trim();
+        if (t.isEmpty()) throw new InvalidMeetingException("Give the meeting a title.");
+        if (t.length() > 120) throw new InvalidMeetingException("The meeting title is too long (120 characters at most).");
+        if (Task.parseDate(date) == null) throw new InvalidMeetingException("Pick a real date (yyyy-MM-dd).");
+        if (Task.parseDate(date).isBefore(Task.today())) {
+            throw new InvalidMeetingException("That date has passed. Pick today or a later day.");
+        }
+        String tm = time == null ? "" : time.trim();
+        if (!tm.isEmpty() && !tm.matches("([01][0-9]|2[0-3]):[0-5][0-9]")) {
+            throw new InvalidMeetingException("The time must look like 14:30.");
+        }
+        String ln = link == null ? "" : link.trim();
+        if (!ln.isEmpty() && !ln.toLowerCase().startsWith("https://")) {
+            throw new InvalidMeetingException("The meeting link must start with https://.");
+        }
+        if (agenda != null && agenda.length() > 2000) {
+            throw new InvalidMeetingException("The agenda is too long (2000 characters at most).");
+        }
+        FileManager data = ws.getData();
+        UpcomingMeeting u = new UpcomingMeeting(data.nextUpcomingId(), t, date.trim(), tm, ln,
+                participants, agenda, user.getUsername());
+        if (!data.addUpcoming(u)) throw new InvalidMeetingException("The list of planned meetings is full.");
+        postSystemNote(ws, user.getFullName() + " planned the meeting \"" + t + "\" on " + u.getDate()
+                + (tm.isEmpty() ? "" : " at " + tm) + ".");
+        return u;
+    }
+
+    /** Removes a planned meeting (managers only). */
+    public synchronized void cancelPlannedMeeting(User user, Workspace ws, String id)
+            throws UnauthorizedActionException, MeetingNotFoundException {
+        requireManager(user, ws, "remove planned meetings");
+        UpcomingMeeting u = ws.getData().findUpcoming(id);
+        if (u == null || !ws.getData().removeUpcoming(id)) throw new MeetingNotFoundException(id == null ? "" : id);
+        postSystemNote(ws, user.getFullName() + " removed the planned meeting \"" + u.getTitle() + "\".");
+    }
+
+    // ---------------- demo meeting history ----------------
+
+    /**
+     * "Load demo meetings": adds the preset meeting history from
+     * demo/preset_meetings.txt + preset_tasks.txt to this workspace so the AI
+     * features (Ask MinitAI, Lambtae, Insights, follow-ups) have data at once.
+     * Managers only. Dates are relative to today. A meeting whose title already
+     * exists is skipped (loading twice adds nothing), and an open task that
+     * would push a department over its limit of pending tasks is skipped too.
+     * Owners: slot 1 is the manager, slots 2 and 3 the next members of the team.
+     *
+     * @return { meetings added, tasks added, meetings already there, tasks skipped (department full) }
+     * @throws InvalidMeetingException when the preset files cannot be read
+     */
+    public synchronized int[] loadDemoHistory(User user, Workspace ws)
+            throws UnauthorizedActionException, InvalidMeetingException {
+        requireManager(user, ws, "load demo meetings");
+        DemoHistoryLoader preset;
+        try {
+            preset = new DemoHistoryLoader();
+        } catch (IOException e) {
+            throw new InvalidMeetingException("The demo meetings could not be read: " + e.getMessage());
+        }
+        FileManager data = ws.getData();
+        // owner slots: 1 = this manager, 2 and 3 = other people of the workspace (else the manager)
+        String[] owners = { user.getUsername(), user.getUsername(), user.getUsername() };
+        String[][] people = peopleOf(ws);
+        int slot = 1;
+        for (int i = 0; i < people.length && slot < owners.length; i++) {
+            if (!people[i][0].equalsIgnoreCase(user.getUsername())) owners[slot++] = people[i][0];
+        }
+
+        int meetingsAdded = 0, tasksAdded = 0, existing = 0, full = 0;
+        java.time.LocalDate today = Task.today();
+        for (int m = 0; m < preset.getMeetingCount(); m++) {
+            String[] row = preset.getMeeting(m);
+            String key = row[0];
+            String title = row[1];
+            if (data.meetingTitleExists(title)) {
+                existing++;
+                continue;
+            }
+            String date = today.minusDays(DemoHistoryLoader.intOf(row[2])).toString();
+            Meeting meeting = new Meeting(data.nextMeetingId(), title, date, row[4], row[5], row[3].replace(";", ", "));
+            data.addMeeting(meeting);
+            meetingsAdded++;
+            int newTasks = 0;
+
+            for (int t = 0; t < preset.getTaskCount(); t++) {
+                String[] tr = preset.getTask(t);
+                if (!key.equals(tr[0])) continue;
+                String state = tr[6].toUpperCase();
+                boolean done = "DONE".equals(state) || "LATE".equals(state);
+                String dept = resolveLiveDepartment(ws, tr[3]);
+                if (!done) {
+                    data.rebuildDepartmentTasks();
+                    Department d = data.resolveDepartment(dept);
+                    if (d != null && d.getPendingCount() >= Department.CAPACITY) {
+                        full++;
+                        continue;
+                    }
+                }
+                String due = today.plusDays(DemoHistoryLoader.intOf(tr[5])).toString();
+                int days = (int) java.time.temporal.ChronoUnit.DAYS.between(Task.parseDate(date), Task.parseDate(due));
+                if (days < 1) days = 1;
+                Task task = Task.fromType(tr[4], data.nextTaskId(), tr[1], tr[2], dept, meeting.getMeetingId(),
+                        days, "PENDING", tr[8]);
+                task.setDueDate(due);
+                String owner = "";
+                if ("1".equals(tr[7]) || "2".equals(tr[7]) || "3".equals(tr[7])) owner = owners[Integer.parseInt(tr[7]) - 1];
+                task.setAssignee(owner);
+                if (done) {
+                    // on time: the day before the due date; late: two days after it (never in the future)
+                    java.time.LocalDate finished = Task.parseDate(due).plusDays("LATE".equals(state) ? 2 : -1);
+                    if (finished.isAfter(today)) finished = today;
+                    if (finished.isBefore(Task.parseDate(date))) finished = Task.parseDate(date);
+                    task.setStatus("COMPLETED");
+                    task.setCompletedDate(finished.toString());
+                }
+                data.addTask(task);
+                newTasks++;
+                tasksAdded++;
+                record(ws, task.getTaskId(), user, TaskEvent.CREATED, "from " + meeting.getMeetingId() + " (demo)"
+                        + (owner.isEmpty() ? "" : ", owner " + displayNameIn(ws, owner)));
+                if (done) record(ws, task.getTaskId(), user, TaskEvent.COMPLETED, "demo history");
+            }
+            postSystemNote(ws, user.getFullName() + " loaded the demo meeting \"" + title + "\" ("
+                    + meeting.getMeetingId() + ") with " + newTasks + " task(s).");
+        }
+        data.rebuildDepartmentTasks();
+        return new int[] { meetingsAdded, tasksAdded, existing, full };
     }
 
     // ---------------- tasks ----------------

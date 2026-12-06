@@ -10,66 +10,43 @@
   <div class="page" id="page">
     <div class="page__title-row">
       <div>
-        <h1 class="page__title" data-i18n="trans.title">New Meeting &amp; AI Transcription</h1>
-        <p class="page__subtitle" data-i18n="trans.subtitle">Capture in Malay or Manglish — ILMU AI will formalize minutes and segregate tasks</p>
+        <h1 class="page__title" data-i18n="trans.title">New meeting</h1>
+        <p class="page__subtitle" data-i18n="hub.subtitle">Bring a meeting into MinitAI from the Chrome extension, a transcript file or this computer's microphone. ILMU AI then drafts the minutes and tasks for you to review.</p>
       </div>
-      <span class="lang-pill" id="langPill">ILMU ASR v4.2 · EN / BM / rojak</span>
+      <span class="lang-pill" id="langPill">ILMU ASR v4.2 · EN / BM / Manglish / 中文</span>
     </div>
 
-    <div class="workspace-grid">
-      <!-- Left column: input & capture -->
-      <section class="card panel">
-        <h2 class="panel__title">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
-          <span data-i18n="trans.panel.input">Input &amp; Capture — Live ILMU ASR</span>
-        </h2>
-
-        <div style="display: grid; grid-template-columns: 1.6fr 1fr; gap: 12px;">
-          <div class="field" style="margin-bottom: 12px;">
+    <div class="nm-grid">
+      <section class="card nm-main">
+        <!-- 1. Meeting details -->
+        <div class="nm-step">
+          <span class="nm-step__n" aria-hidden="true">1</span>
+          <h2 class="nm-step__title" data-i18n="nm.step.details">Meeting details</h2>
+        </div>
+        <div class="nm-details">
+          <div class="field nm-details__title">
             <label class="field__label" for="meetingTitle" data-i18n="trans.label.meetingTitle">Meeting Title</label>
             <input class="input" id="meetingTitle" value="" data-i18n-placeholder="trans.title.ph" placeholder="e.g. Weekly sync — Q4 client pitch" />
           </div>
-          <div class="field" style="margin-bottom: 12px;">
+          <div class="field">
             <label class="field__label" for="meetingDate" data-i18n="trans.label.date">Date</label>
             <input class="input" id="meetingDate" type="date" value="" />
           </div>
-        </div>
-
-        <div class="toolbar-row">
-          <div class="field" style="margin-bottom: 0;">
+          <div class="field">
             <label class="field__label" for="asrLang" data-i18n="trans.label.lang">Meeting Language</label>
             <select class="input" id="asrLang">
               <option value="ms" selected data-i18n="trans.lang.ms">Bahasa Malaysia (ms)</option>
               <option value="en" data-i18n="trans.lang.en">English (en)</option>
               <option value="manglish" data-i18n="trans.lang.manglish">Manglish (BM + EN mix)</option>
+              <option value="zh" data-i18n="trans.lang.zh">中文 Chinese (zh)</option>
             </select>
           </div>
-          <button class="btn btn--subtle record-btn" id="recordBtn" style="flex: 1;">
-            <span class="record-btn__pulse" id="recordPulse"></span>
-            <span id="recordLabel" data-i18n="trans.record.start">Start Live Transcription</span>
-          </button>
         </div>
-        <div style="font-size: 12px; color: #626262; margin: 4px 0 10px;">
-          <span id="asrEngineStatus">ILMU ASR v4.2 — checking…</span>
-        </div>
-        <!-- Optional, user-chosen fallback: only shown after AIServiceException -->
-        <button type="button" class="btn btn--subtle" id="browserSpeechBtn" hidden style="margin: 0 0 10px; width: 100%; justify-content: center;">
-          <span id="browserSpeechLabel" data-i18n="trans.browser.start">Use browser speech recognition instead (optional — Chrome Web Speech, not ILMU AI)</span>
-        </button>
 
-        <label class="capture-toggle">
-          <input type="checkbox" id="allVoicesToggle" checked />
-          <span>
-            <strong data-i18n="trans.capture.title">Capture all participants</strong>
-            <span data-i18n="trans.capture.desc">Share the meeting tab's audio so remote speakers are transcribed too (works even with headphones). Chrome will ask what to share — pick the meeting tab with "Share tab audio" ON. Uncheck to record only your own mic.</span>
-          </span>
-        </label>
-
-        <!-- Participants & speaker labelling -->
         <div class="field participants-box">
           <label class="field__label" for="participantsInput" data-i18n="trans.participants">Participants</label>
           <input class="input" id="participantsInput" data-i18n-placeholder="trans.participants.ph" placeholder="e.g. Ahmad Fariz, Nurul Aina, Suresh" />
-          <div class="participants-box__hint" data-i18n="trans.participants.hint">Add the attendee list — each live chunk is labelled with the current speaker so ILMU AI can attribute every part of the minutes.</div>
+          <div class="participants-box__hint" data-i18n="nm.participants.hint">Each line of the transcript is labelled with who is speaking, so the minutes say who said what.</div>
           <div class="speaker-chips" id="speakerChips">
             <span class="speaker-chips__label" data-i18n="trans.nowSpeaking">Now speaking (click to switch):</span>
           </div>
@@ -84,88 +61,182 @@
           </div>
         </div>
 
-        <div class="toolbar-row">
-          <button class="btn btn--subtle" id="uploadBtn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5-5 5 5"/><path d="M12 15V5"/></svg>
-            <span data-i18n="trans.upload">Upload .txt File</span>
-          </button>
-          <button class="btn btn--subtle" id="sampleBtn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
-            <span data-i18n="trans.sample">Load Sample Manglish Meeting</span>
-          </button>
-          <button class="btn btn--subtle" id="autoLabelBtn" title="">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1.2-3 3.7-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 15.6c2 .4 3.7 1.7 4.6 4.4"/></svg>
-            <span data-i18n="trans.autoLabel">Auto-label Transcript</span>
-          </button>
-          <input type="file" id="fileInput" accept=".txt" hidden />
+        <!-- 2. Where the transcript comes from -->
+        <div class="nm-step">
+          <span class="nm-step__n" aria-hidden="true">2</span>
+          <h2 class="nm-step__title" data-i18n="hub.step.source">Get the transcript</h2>
         </div>
-        <div style="font-size: 11.5px; color: var(--ink-muted); margin: -8px 0 12px;" data-i18n="trans.autoLabel.hint">Distributes the transcript lines across participants (round-robin) — edit the labels for full accuracy.</div>
+        <div class="hub-tabs" role="tablist" aria-label="Transcript source" data-i18n-title="hub.tabs.label">
+          <button type="button" class="hub-tab" role="tab" id="srcTabExt" data-src="ext" aria-controls="srcExt" aria-selected="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+            <span data-i18n="hub.tab.ext">Online meeting</span>
+          </button>
+          <button type="button" class="hub-tab" role="tab" id="srcTabFile" data-src="file" aria-controls="srcFile" aria-selected="false" tabindex="-1">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
+            <span data-i18n="hub.tab.file">Paste or upload</span>
+          </button>
+          <button type="button" class="hub-tab" role="tab" id="srcTabMic" data-src="mic" aria-controls="srcMic" aria-selected="false" tabindex="-1">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+            <span data-i18n="hub.tab.mic">Microphone</span>
+          </button>
+        </div>
 
-        <div class="field">
-          <label class="field__label" for="transcript">
-            <span data-i18n="trans.transcript">Live Transcript</span>
-            <span id="liveIndicator" style="display:none; color:#D13438; font-weight:600;">● LIVE</span>
-          </label>
+        <!-- Online meeting: the Chrome extension reads the captions -->
+        <div class="hub-panel" id="srcExt" role="tabpanel" aria-labelledby="srcTabExt">
+          <p class="hub-status" id="extStatus" data-state="checking">
+            <span class="hub-status__dot" aria-hidden="true"></span>
+            <span id="extStatusText" data-i18n="hub.ext.checking">Looking for the MinitAI extension…</span>
+          </p>
+          <ol class="hub-steps">
+            <li data-i18n="hub.ext.step1">Join the meeting in Microsoft Teams, Google Meet or Zoom in Chrome, and turn on its live captions.</li>
+            <li data-i18n="hub.ext.step2">Click the MinitAI icon in Chrome's toolbar. The side panel says which meeting app it found; press Start.</li>
+            <li data-i18n="hub.ext.step3">When the meeting ends, press "Send to MinitAI". The transcript, title and participants appear on this page.</li>
+          </ol>
+          <details class="hub-install" id="extInstall">
+            <summary data-i18n="hub.install.title">Install the extension (one time)</summary>
+            <ol class="hub-steps">
+              <li data-i18n-html="hub.install.1">Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li>
+              <li data-i18n-html="hub.install.2">Click <strong>Load unpacked</strong> and choose the <code>minitai/chrome-extension</code> folder.</li>
+              <li data-i18n="hub.install.3">Pin MinitAI to the toolbar, then reload this page.</li>
+            </ol>
+          </details>
+        </div>
+
+        <!-- Paste or upload a transcript -->
+        <div class="hub-panel" id="srcFile" role="tabpanel" aria-labelledby="srcTabFile" hidden>
+          <p class="hub-note" data-i18n="hub.file.note">Paste a transcript into the box below, or upload a .txt file. A line such as "Siti: I will do the poster" tells MinitAI who said it.</p>
+          <div class="hub-actions">
+            <button type="button" class="btn btn--subtle" id="hubUploadBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5-5 5 5"/><path d="M12 15V5"/></svg>
+              <span data-i18n="hub.file.upload">Choose a .txt file</span>
+            </button>
+            <button type="button" class="btn btn--ghost" id="hubSampleBtn">
+              <span data-i18n="nm.sample">Sample meeting</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Backup: this computer's microphone (ILMU ASR) -->
+        <div class="hub-panel" id="srcMic" role="tabpanel" aria-labelledby="srcTabMic" hidden>
+          <p class="hub-note" data-i18n="hub.mic.note">For a meeting in a room, or when the extension is not installed. ILMU AI turns the audio into text as you speak.</p>
+          <div class="nm-capture">
+            <button class="btn record-btn nm-record" id="recordBtn" type="button">
+              <span class="record-btn__pulse" id="recordPulse"></span>
+              <span id="recordLabel" data-i18n="trans.record.start">Start Live Transcription</span>
+            </button>
+            <div class="nm-capture__side">
+              <span class="nm-engine" id="asrEngineStatus">ILMU ASR v4.2 — checking…</span>
+              <label class="nm-check">
+                <input type="checkbox" id="allVoicesToggle" checked />
+                <span><strong data-i18n="trans.capture.title">Capture all participants</strong>
+                  <span class="nm-check__desc" data-i18n="nm.capture.desc">Also records the meeting tab's audio. When Chrome asks, pick the meeting tab and turn on "Share tab audio".</span></span>
+              </label>
+            </div>
+          </div>
+          <!-- Optional, user-chosen fallback: only shown after AIServiceException -->
+          <button type="button" class="btn btn--subtle nm-fallback" id="browserSpeechBtn" hidden>
+            <span id="browserSpeechLabel" data-i18n="trans.browser.start">Use browser speech recognition instead (optional — Chrome Web Speech, not ILMU AI)</span>
+          </button>
+        </div>
+
+        <div class="field nm-transcript">
+          <div class="nm-transcript__head">
+            <label class="field__label" for="transcript">
+              <span data-i18n="trans.transcript">Live Transcript</span>
+              <span id="liveIndicator" class="nm-live" style="display:none;">● LIVE</span>
+            </label>
+            <div class="nm-tools">
+              <button type="button" class="link-btn" id="uploadBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5-5 5 5"/><path d="M12 15V5"/></svg>
+                <span data-i18n="nm.upload">Upload .txt</span>
+              </button>
+              <button type="button" class="link-btn" id="sampleBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+                <span data-i18n="nm.sample">Sample meeting</span>
+              </button>
+              <button type="button" class="link-btn" id="autoLabelBtn" data-i18n-title="trans.autoLabel.hint" title="Distributes the transcript lines across participants (round-robin) — edit the labels for full accuracy.">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1.2-3 3.7-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 15.6c2 .4 3.7 1.7 4.6 4.4"/></svg>
+                <span data-i18n="nm.autoLabel">Label speakers</span>
+              </button>
+              <input type="file" id="fileInput" accept=".txt" hidden />
+            </div>
+          </div>
           <div class="asr-status" id="asrStatusBar" style="display:none;">
             <span class="asr-status__dot" id="asrStatusDot"></span>
             <span id="asrStatusText">Waiting…</span>
           </div>
           <div class="transcript-box">
-            <textarea class="textarea" id="transcript" spellcheck="false" data-i18n-placeholder="trans.transcript.ph" placeholder="Start recording, paste a transcript here, upload a .txt file, or load the sample meeting."></textarea>
-            <div class="transcript-box__count" id="countRow"><span id="charCount">112</span> characters · <span id="wordCount">24</span> words</div>
+            <textarea class="textarea" id="transcript" spellcheck="false" data-i18n-placeholder="hub.transcript.ph" placeholder="The transcript appears here: sent by the extension, pasted, uploaded or recorded."></textarea>
+            <div class="transcript-box__count" id="countRow"><span id="charCount">0</span> characters · <span id="wordCount">0</span> words</div>
           </div>
         </div>
 
-        <button class="btn btn--primary btn--lg" id="analyzeBtn" style="width: 100%; justify-content: center;">
+        <!-- 3. Analyze -->
+        <button class="btn btn--primary btn--lg nm-analyze" id="analyzeBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
           <span data-i18n="trans.analyze">Analyze with ILMU AI</span>
         </button>
+        <p class="nm-after" data-i18n="nm.after">Next you review the minutes and tasks. Nothing is saved until you approve.</p>
       </section>
 
-      <!-- Right column: live tips & status -->
-      <aside style="display: flex; flex-direction: column; gap: 16px;">
-        <!-- Follow-up agenda: earlier open tasks, most urgent first (from the Java backend) -->
-        <section class="followup" id="agendaPanel" hidden aria-labelledby="agendaTitle" style="margin-bottom: 0;">
+      <aside class="nm-side">
+        <!-- Planned meetings (Java: upcoming_meetings.txt) -->
+        <section class="followup" id="upcomingPanel" aria-labelledby="upcomingTitle">
+          <div class="up-head">
+            <h2 class="followup__title" id="upcomingTitle" data-i18n="up.title">Upcoming meetings</h2>
+            <button type="button" class="link-btn" id="planBtn" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              <span data-i18n="up.plan">Plan</span>
+            </button>
+          </div>
+          <form class="up-form" id="planForm" hidden novalidate>
+            <div class="field">
+              <label class="field__label" for="planTitle" data-i18n="up.f.title">Title</label>
+              <input class="input" id="planTitle" maxlength="120" required />
+            </div>
+            <div class="up-form__row">
+              <div class="field">
+                <label class="field__label" for="planDate" data-i18n="trans.label.date">Date</label>
+                <input class="input" id="planDate" type="date" required />
+              </div>
+              <div class="field">
+                <label class="field__label" for="planTime" data-i18n="up.f.time">Time</label>
+                <input class="input" id="planTime" type="time" />
+              </div>
+            </div>
+            <div class="field">
+              <label class="field__label" for="planLink" data-i18n="up.f.link">Meeting link (optional)</label>
+              <input class="input" id="planLink" type="url" placeholder="https://teams.microsoft.com/…" />
+            </div>
+            <div class="field">
+              <label class="field__label" for="planPeople" data-i18n="trans.participants">Participants</label>
+              <input class="input" id="planPeople" data-i18n-placeholder="trans.participants.ph" placeholder="e.g. Ahmad Fariz, Nurul Aina, Suresh" />
+            </div>
+            <div class="field">
+              <label class="field__label" for="planAgenda" data-i18n="up.f.agenda">Agenda (optional)</label>
+              <textarea class="textarea up-form__agenda" id="planAgenda" rows="3" maxlength="2000"></textarea>
+            </div>
+            <p class="up-form__error" id="planError" role="alert" hidden></p>
+            <div class="up-form__actions">
+              <button type="button" class="btn btn--ghost" id="planCancel" data-i18n="common.cancel">Cancel</button>
+              <button type="submit" class="btn btn--primary" id="planSave" data-i18n="up.save">Save</button>
+            </div>
+          </form>
+          <ul class="followup__list" id="upcomingList"></ul>
+        </section>
+
+        <!-- Earlier open tasks, most urgent first (from the Java backend) -->
+        <section class="followup" id="agendaPanel" hidden aria-labelledby="agendaTitle">
           <h2 class="followup__title" id="agendaTitle" data-i18n="follow.agenda.title">Open tasks to follow up</h2>
           <p class="followup__sub" data-i18n="follow.agenda.sub">Ask about these during the meeting. When someone says one is done, MinitAI suggests closing it on the review screen.</p>
           <ul class="followup__list" id="agendaList"></ul>
         </section>
 
-        <section class="card panel">
-          <div class="ai-status">
-            <div class="ai-status__icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-            </div>
-            <div>
-              <div class="ai-status__title" data-i18n="trans.ai.title">ILMU LLM + ASR v4.2 Live</div>
-              <div class="ai-status__sub"><span class="dot"></span><span data-i18n="trans.ai.sub">Transcription engine ready · Offline Fallback Ready</span></div>
-            </div>
-          </div>
-
-          <div class="section-label" data-i18n="trans.mapping.title">Manglish → Department Mapping</div>
-          <table class="mapping-table">
-            <thead>
-              <tr><th data-i18n="trans.mapping.phrase">Phrase Detected</th><th data-i18n="trans.mapping.dept">Department</th></tr>
-            </thead>
-            <tbody id="mappingTableBody">
-              <tr><td class="mapping-phrase">"settle slides"</td><td class="mapping-dept" data-dept="Marketing">Marketing</td></tr>
-              <tr><td class="mapping-phrase">"check budget"</td><td class="mapping-dept" data-dept="Finance">Finance</td></tr>
-              <tr><td class="mapping-phrase">"fix login bug"</td><td class="mapping-dept" data-dept="Engineering">Engineering</td></tr>
-              <tr><td class="mapping-phrase">"book room"</td><td class="mapping-dept" data-dept="Operations">Operations</td></tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section class="card panel">
-          <h2 class="panel__title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><circle cx="12" cy="8" r="0.4" fill="currentColor"/></svg>
-            <span data-i18n="trans.tips.title">Live Tips</span>
-          </h2>
-          <ul class="tips-list">
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="trans.tips.1">Speak naturally — ILMU AI understands "lah", "kan", "sekali" and code-switching between BM and English.</span></li>
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="trans.tips.2">Mention deadlines ("by Friday", "asap") so tasks get an escalation tag automatically.</span></li>
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="trans.tips.3">Everything stays editable — you review all AI recommendations before committing.</span></li>
-          </ul>
+        <!-- Sample history so the AI features can be tried at once (managers) -->
+        <section class="nm-tips" id="demoPanel" hidden aria-labelledby="demoTitle">
+          <h2 class="nm-tips__title" id="demoTitle" data-i18n="demo.title">Try the AI features</h2>
+          <p class="hub-note" data-i18n="demo.desc">Adds 4 past sample meetings (English, BM, Manglish and 中文) with minutes, owners and tasks in different states, so Ask MinitAI, Lambtae and Insights have data to work with.</p>
+          <button type="button" class="btn btn--subtle hub-wide" id="demoLoadBtn" data-i18n="demo.load">Load demo meetings</button>
         </section>
       </aside>
     </div>
@@ -852,7 +923,7 @@
       }
       const recognition = new SR();
       // Manglish has no Web Speech locale — ms-MY handles the Malay half.
-      recognition.lang = asrLangEl.value === 'en' ? 'en-MY' : 'ms-MY';
+      recognition.lang = asrLangEl.value === 'en' ? 'en-MY' : asrLangEl.value === 'zh' ? 'zh-CN' : 'ms-MY';
       recognition.continuous = true;
       recognition.interimResults = false;
       recognition.onresult = (event) => {
@@ -1088,7 +1159,7 @@
           timeout: 12000,
         });
       }
-      const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish (BM + EN)' };
+      const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish (BM + EN)', zh: '中文 Chinese' };
       showAsrStatus(
         t('trans.status.rec', { src: sourceLabel(), n: 0 }) + ` · ILMU ASR v4.2 (${langNames[asrLangEl.value] || 'BM'})`,
         displayStream ? 'live' : 'transcribing'
@@ -1181,6 +1252,203 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
       window.location.href = 'review.html';
     });
 
+    /* ---------- Capture hub: where the transcript comes from ----------
+     * Three sources share one transcript box: the Chrome extension (online
+     * meetings), paste / upload, and this computer's microphone as a backup.
+     * The tabs only show and hide panels; recording keeps running when the
+     * user switches tab. */
+    const hubTabs = Array.from(document.querySelectorAll('.hub-tab'));
+    const SOURCE_KEY = 'minitai.captureSource';
+    function showSource(src, focus) {
+      hubTabs.forEach((tab) => {
+        const on = tab.dataset.src === src;
+        tab.setAttribute('aria-selected', on ? 'true' : 'false');
+        tab.tabIndex = on ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = !on;
+        if (on && focus) tab.focus();
+      });
+      try { localStorage.setItem(SOURCE_KEY, src); } catch { /* private mode */ }
+    }
+    hubTabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => showSource(tab.dataset.src, false));
+      tab.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        const next = hubTabs[(i + (e.key === 'ArrowRight' ? 1 : hubTabs.length - 1)) % hubTabs.length];
+        showSource(next.dataset.src, true);
+      });
+    });
+    showSource(localStorage.getItem(SOURCE_KEY) || 'ext', false);
+    document.getElementById('hubUploadBtn').addEventListener('click', () => document.getElementById('fileInput').click());
+    document.getElementById('hubSampleBtn').addEventListener('click', () => document.getElementById('sampleBtn').click());
+
+    /* The extension's handoff.js marks this page (data-minitai-ext="<version>")
+     * as soon as it loads, so the hub can say whether it is installed. */
+    function renderExtStatus() {
+      const version = document.documentElement.dataset.minitaiExt;
+      const box = document.getElementById('extStatus');
+      box.dataset.state = version ? 'ok' : 'missing';
+      document.getElementById('extStatusText').textContent = version
+        ? t('hub.ext.ok', { v: version })
+        : t('hub.ext.missing');
+      document.getElementById('extInstall').open = !version;
+    }
+    // handoff.js runs at document_start, but give a slow start a moment
+    setTimeout(renderExtStatus, 300);
+    window.addEventListener('minitai:langchange', renderExtStatus);
+
+    /* ---------- Upcoming meetings (Java: upcoming_meetings.txt) ---------- */
+    const escHub = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    let upcoming = [];
+    let canPlan = false;
+    const todayIso = () => {
+      const n = new Date();
+      return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+    };
+    function whenLabel(m) {
+      const day = m.daysUntil === 0 ? t('up.today') : m.daysUntil === 1 ? t('up.tomorrow')
+        : MinitAI.fmtDate(m.date);
+      return m.time ? `${day} · ${m.time}` : day;
+    }
+    function renderUpcoming() {
+      document.getElementById('planBtn').hidden = !canPlan;
+      const list = document.getElementById('upcomingList');
+      if (!upcoming.length) {
+        list.innerHTML = `<li class="up-empty">${escHub(t(canPlan ? 'up.empty.manager' : 'up.empty'))}</li>`;
+        return;
+      }
+      list.innerHTML = upcoming.map((m) => `
+        <li class="up-item">
+          <div class="up-item__body">
+            <span class="up-item__title">${escHub(m.title)}</span>
+            <span class="up-item__meta">${escHub(whenLabel(m))}${m.platform ? ' · ' + escHub(m.platform) : ''}</span>
+            ${m.agenda ? `<span class="up-item__agenda">${escHub(m.agenda)}</span>` : ''}
+          </div>
+          <div class="up-item__actions">
+            <button type="button" class="btn btn--subtle btn--sm" data-up-start="${escHub(m.id)}">${escHub(t('up.start'))}</button>
+            ${canPlan ? `<button type="button" class="icon-btn up-item__remove" data-up-remove="${escHub(m.id)}" aria-label="${escHub(t('up.remove', { title: m.title }))}" title="${escHub(t('up.remove', { title: m.title }))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>` : ''}
+          </div>
+        </li>`).join('');
+    }
+    async function loadUpcoming() {
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/upcoming?username=${encodeURIComponent(MinitAI.username() || '')}`);
+        const data = await res.json();
+        if (!res.ok) throw data;
+        upcoming = data.upcoming || [];
+        canPlan = !!data.canPlan;
+      } catch {
+        upcoming = [];
+      }
+      renderUpcoming();
+    }
+    loadUpcoming();
+    window.addEventListener('minitai:langchange', renderUpcoming);
+
+    // "Start": fill step 1 from the plan, open its link, and point at the extension
+    document.getElementById('upcomingList').addEventListener('click', async (e) => {
+      const startBtn = e.target.closest('[data-up-start]');
+      const removeBtn = e.target.closest('[data-up-remove]');
+      if (startBtn) {
+        const m = upcoming.find((x) => x.id === startBtn.dataset.upStart);
+        if (!m) return;
+        document.getElementById('meetingTitle').value = m.title;
+        document.getElementById('meetingTitle').dispatchEvent(new Event('input'));
+        document.getElementById('meetingDate').value = todayIso();
+        if (m.participants) {
+          participantsInput.value = m.participants;
+          participantsInput.dispatchEvent(new Event('input'));
+        }
+        showSource(m.link ? 'ext' : (localStorage.getItem(SOURCE_KEY) || 'ext'), false);
+        if (m.link) window.open(m.link, '_blank', 'noopener');
+        showToast({ title: t('up.started.title'), message: t(m.link ? 'up.started.link' : 'up.started.msg', { title: m.title }), type: 'success', timeout: 5000 });
+        document.getElementById('meetingTitle').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (removeBtn) {
+        const m = upcoming.find((x) => x.id === removeBtn.dataset.upRemove);
+        if (!m || !window.confirm(t('up.removeConfirm', { title: m.title }))) return;
+        try {
+          const res = await fetch(`${MinitAIDepts.API}/api/upcoming?username=${encodeURIComponent(MinitAI.username())}&id=${encodeURIComponent(m.id)}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (!res.ok) throw data;
+          loadUpcoming();
+        } catch (err) {
+          showToast({ title: err.exception || 'Error', message: err.message || t('hub.serverDown') });
+        }
+      }
+    });
+
+    const planForm = document.getElementById('planForm');
+    const planError = document.getElementById('planError');
+    function openPlanForm(open) {
+      planForm.hidden = !open;
+      document.getElementById('planBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+      planError.hidden = true;
+      if (open) {
+        planForm.reset();
+        document.getElementById('planDate').value = todayIso();
+        document.getElementById('planDate').min = todayIso();
+        document.getElementById('planTitle').focus();
+      }
+    }
+    document.getElementById('planBtn').addEventListener('click', () => openPlanForm(planForm.hidden));
+    document.getElementById('planCancel').addEventListener('click', () => openPlanForm(false));
+    planForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const saveBtn = document.getElementById('planSave');
+      saveBtn.disabled = true;
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/upcoming`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: MinitAI.username(), ws: MinitAI.ws,
+            title: document.getElementById('planTitle').value,
+            date: document.getElementById('planDate').value,
+            time: document.getElementById('planTime').value,
+            link: document.getElementById('planLink').value,
+            participants: document.getElementById('planPeople').value,
+            agenda: document.getElementById('planAgenda').value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw data;
+        openPlanForm(false);
+        loadUpcoming();
+        showToast({ title: t('up.saved'), message: data.upcoming.title, type: 'success', timeout: 3500 });
+      } catch (err) {
+        // Java validates the plan; its message is shown next to the form
+        planError.textContent = (err && err.message) || t('hub.serverDown');
+        planError.hidden = false;
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    /* ---------- Demo meeting history (managers) ---------- */
+    document.getElementById('demoPanel').hidden = !MinitAI.canManage();
+    document.getElementById('demoLoadBtn').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/demo/load?username=${encodeURIComponent(MinitAI.username())}`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw data;
+        let msg = data.meetings
+          ? t('demo.done', { m: data.meetings, n: data.tasks, ws: MinitAI.workspaceName() })
+          : t('demo.already');
+        if (data.skippedFull) msg += ' ' + t('demo.full', { n: data.skippedFull });
+        // nothing went wrong when they were already loaded: same green toast and link
+        showToast({ title: t('demo.load'), message: msg, type: 'success', timeout: 8000,
+          action: { label: t('demo.open'), onClick: () => { window.location.href = 'history.html'; } } });
+        window.dispatchEvent(new CustomEvent('minitai:datachanged'));
+      } catch (err) {
+        showToast({ title: err.exception || 'Error', message: err.message || t('hub.serverDown') });
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     /* Receive the transcript captured in the Chrome extension side panel.
      * The extension's handoff.js content script posts it here because the
      * panel (chrome-extension:// origin) cannot touch this page's storage.
@@ -1215,6 +1483,7 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
           timeout: 6000,
         });
         handoffReceived = true;
+        showSource('ext', false);
         if (msg.openReview) {
           // Run the same Analyze path the button uses — review.html then
           // loads the transcript from minitai.pendingTranscript.

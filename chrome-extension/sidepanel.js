@@ -24,7 +24,7 @@ const TYPES = ['UrgentTask', 'RoutineTask', 'ClientDeliverable'];
 const TYPE_TO_API = { UrgentTask: 'URGENT', ClientDeliverable: 'CLIENT', RoutineTask: 'ROUTINE' };
 
 /* ============================================================
-   UI language switch (English ⇄ Bahasa Malaysia)
+   UI language switch (English ⇄ Bahasa Malaysia ⇄ 中文)
    ============================================================ */
 const SP_I18N = {
   en: {
@@ -47,9 +47,17 @@ const SP_I18N = {
     'cap.participants': 'Participants',
     'cap.participantsPh': 'e.g. Ahmad Fariz, Nurul Aina',
     'cap.allVoices': 'All participants — also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)',
-    'cap.sync': 'Optional: Sync Live Captions (Meet / Teams / Zoom)',
+    'cap.sync': 'Sync live captions',
+    'cap.allVoicesTitle': 'Capture all participants',
+    'cap.allVoicesDesc': 'Also records the meeting tab’s audio. When Chrome asks, pick the meeting tab with "Share tab audio" on.',
+    'det.found': '{platform} detected',
+    'det.foundSub': 'Ready to record. Press Record below, or turn on caption sync to keep each speaker’s name.',
+    'det.reading': 'Recording captions from {platform}',
+    'det.readingSub': 'Each line arrives with the name of the person speaking.',
+    'det.none': 'No meeting app in this tab',
+    'det.noneSub': 'Open Teams, Google Meet or Zoom in this tab, or just record with the mic.',
     'cap.syncing': 'Syncing captions already shown in the meeting tab…',
-    'cap.hint': 'Mic recording works anywhere — no captions needed. Caption sync is optional and only reads captions already shown in the meeting tab.',
+    'cap.hint': 'Mic recording works anywhere — no captions needed. Caption sync is optional: it reads the captions already shown in Teams, Google Meet or Zoom, with the name of each speaker.',
     'cap.chars': 'characters',
     'cap.speaking': 'Now speaking (click to switch):',
     'cap.autoSpeaker.on': 'Auto-identify speakers: ON',
@@ -127,9 +135,17 @@ const SP_I18N = {
     'cap.participants': 'Peserta',
     'cap.participantsPh': 'cth. Ahmad Fariz, Nurul Aina',
     'cap.allVoices': 'Semua peserta — rakam juga audio mesyuarat (kongsi tab mesyuarat apabila Chrome bertanya, dengan "Kongsi Audio Tab" AKTIF)',
-    'cap.sync': 'Pilihan: Segerak Sarikata Langsung (Meet / Teams / Zoom)',
+    'cap.sync': 'Segerak sarikata langsung',
+    'cap.allVoicesTitle': 'Rakam semua peserta',
+    'cap.allVoicesDesc': 'Turut merakam audio tab mesyuarat. Apabila Chrome bertanya, pilih tab mesyuarat dengan "Kongsi audio tab" dihidupkan.',
+    'det.found': '{platform} dikesan',
+    'det.foundSub': 'Sedia untuk merakam. Tekan Rakam di bawah, atau hidupkan segerak sarikata untuk mengekalkan nama setiap penutur.',
+    'det.reading': 'Merakam sarikata daripada {platform}',
+    'det.readingSub': 'Setiap baris disertakan nama orang yang bercakap.',
+    'det.none': 'Tiada aplikasi mesyuarat dalam tab ini',
+    'det.noneSub': 'Buka Teams, Google Meet atau Zoom dalam tab ini, atau rakam sahaja dengan mic.',
     'cap.syncing': 'Menyegerakkan sarikata yang dipaparkan dalam tab mesyuarat…',
-    'cap.hint': 'Rakaman mic berfungsi di mana-mana — tiada sarikata diperlukan. Penyegerakan sarikata adalah pilihan dan hanya membaca sarikata yang telah dipaparkan dalam tab mesyuarat.',
+    'cap.hint': 'Rakaman mic berfungsi di mana-mana — tiada sarikata diperlukan. Penyegerakan sarikata adalah pilihan: ia membaca sarikata yang sudah dipaparkan dalam Teams, Google Meet atau Zoom, bersama nama setiap penutur.',
     'cap.chars': 'aksara',
     'cap.speaking': 'Sedang bercakap (klik untuk bertukar):',
     'cap.autoSpeaker.on': 'Pengecaman pembicara automatik: AKTIF',
@@ -187,6 +203,94 @@ const SP_I18N = {
     'hint.noAccess': 'Tidak dapat mengakses tab ini untuk sarikata. Tak mengapa — rakaman mic berfungsi di mana-mana.',
     'hint.detected': '{platform} dikesan. Rakaman mic tidak memerlukan sarikata — penyegerakan sarikata adalah pilihan.',
   },
+  zh: {
+    "login.title": "登录 MinitAI",
+    "login.user": "电邮或用户名",
+    "login.pass": "密码",
+    "login.submit": "登录",
+    "login.submitting": "正在登录…",
+    "login.logout": "登出",
+    "login.hint": "和网页应用同一个账号 — 在这里保存的任务会出现在你的看板上。",
+    "login.err.failed": "登录失败 — MinitAI Java 服务器在 localhost:8090 上运行吗？",
+    "login.err.invalid": "用户名或密码错误。",
+    "login.err.empty": "请输入用户名和密码。",
+    "login.toast.welcome": "欢迎回来，{name}！你已在扩展和网页应用上登录。",
+    "login.toast.bye": "已登出。这个侧边栏记录的会议内容会保留。",
+    "cap.title": "实时转录",
+    "cap.record": "录制麦克风 → ILMU ASR",
+    "cap.stop": "停止麦克风录音",
+    "cap.lang": "语言",
+    "cap.participants": "参与者",
+    "cap.participantsPh": "例如：Ahmad Fariz, Nurul Aina",
+    "cap.allVoices": "所有参与者 — 同时记录会议声音（Chrome 询问时分享会议分页，并开启“分享分页音频”）",
+    "cap.sync": "同步实时字幕",
+    "cap.allVoicesTitle": "记录所有参与者",
+    "cap.allVoicesDesc": "同时录下会议分页的声音。Chrome 询问时，选择会议分页并开启“分享分页音频”。",
+    "det.found": "已检测到 {platform}",
+    "det.foundSub": "可以开始记录。按下面的“录制”，或开启字幕同步来保留每位发言者的名字。",
+    "det.reading": "正在记录 {platform} 的字幕",
+    "det.readingSub": "每一行都会附上说话人的名字。",
+    "det.none": "这个分页没有会议软件",
+    "det.noneSub": "在这个分页打开 Teams、Google Meet 或 Zoom，或直接用麦克风录音。",
+    "cap.syncing": "正在同步会议分页上已显示的字幕…",
+    "cap.hint": "麦克风录音在任何地方都能用 — 不需要字幕。字幕同步是可选的：它读取 Teams、Google Meet 或 Zoom 已显示的字幕，并附上每位发言者的名字。",
+    "cap.chars": "个字符",
+    "cap.speaking": "正在说话（点击切换）：",
+    "cap.autoSpeaker.on": "自动识别说话人：开",
+    "cap.autoSpeaker.off": "自动识别说话人：关",
+    "cap.autoSpeaker.hint": "根据声音切换并识别名字 — 名字标签永远优先。",
+    "act.analyze": "✦ 用 ILMU AI 分析",
+    "act.analyzing": "ILMU AI 正在分析…",
+    "act.analyzeLive": "✦ 用 ILMU AI 分析（实时）",
+    "act.analyzeOffline": "✦ 用 ILMU AI 分析（离线）",
+    "act.tasks": "AI 建议的任务",
+    "act.notesPh": "这项任务应该怎么做？给团队写下备注…",
+    "act.commit": "✓ 保存到仪表板",
+    "act.committing": "正在保存…",
+    "act.committed": "✓ 已保存到仪表板",
+    "act.send": "把会议记录发送到网页应用并打开 ↗",
+    "act.open": "打开完整看板 ↗",
+    "act.noTasks": "没有找到任务。修改会议记录后重新分析。",
+    "clear.btn": "🗑 清除会议记录（开始新的一场）",
+    "clear.confirm": "要清除已记录的内容并开始新的一场吗？",
+    "err.emptyTranscript": "在进行 ILMU AI 分析前，请先记录或粘贴会议记录。",
+    "err.nothing": "没有可保存的内容 — 请先进行 ILMU AI 分析。",
+    "err.commitFailed": "保存失败 — MinitAI Java 服务器在 localhost:8090 上运行吗？",
+    "err.serverDown": "无法连接 localhost:8090 上的 MinitAI Java 服务器。",
+    "err.capacity": "DepartmentCapacityExceededException：这个部门已满（最多 5 项任务）。请为其中一项任务选择其他部门。",
+    "toast.committed": "已保存到仪表板 — 打开 localhost:8090 在看板上查看任务。",
+    "toast.autoPax": "已自动加入参与者：{names}。录音时点击名字标签，标注谁在说话。",
+    "toast.autoSpeaker.on": "已开启自动识别说话人 — 标签会根据声音和名字切换（只在这次使用，不会保存）。",
+    "toast.autoSpeaker.off": "已关闭自动识别说话人 — 点击名字标签手动标注。",
+    "mic.ready": "麦克风已就绪 — 按“录制麦克风”用 ILMU ASR 转录会议。",
+    "mic.blocked": "麦克风被阻止。点击 Chrome 地址栏的网站设置图标 → 麦克风 → 允许，然后重新打开这个侧边栏。",
+    "mic.blockedRetry": "这个扩展的麦克风被阻止。点击 Chrome 地址栏的网站设置图标 → 麦克风 → 允许，然后再按“录制”。",
+    "src.micMeeting": "麦克风 + 会议声音（所有参与者）",
+    "src.micOnly": "只有麦克风",
+    "st.transcribing": "◌ 正在转录第 {n} 段 — 持续聆听中…",
+    "st.rec": "● 录音中 — {src} · ILMU ASR：已转录 {n} 个词",
+    "st.recWait": "● 录音中 — {src} · 等待说话…",
+    "st.stopped": "录音已停止 — 已转录 {n} 个词。修改会议记录后再分析。",
+    "st.stoppedEmpty": "录音已停止 — 没有转录到任何内容。请检查麦克风或音频分享后再试。",
+    "st.chunkFail": "第 {n} 段失败 — {err}",
+    "st.notShared": "没有分享会议声音 — 只记录你的麦克风。要记录远程参与者，请重新开始并开启“分享分页音频”。",
+    "st.shareCancelled": "已取消分享会议声音 — 只记录你的麦克风。",
+    "st.silence": "麦克风已开启，但还没检测到声音 — 请检查输入设备并继续说话。如果你戴着耳机，远程的声音需要“所有参与者”分页音频。",
+    "st.newSession": "新的一场 — 按“录制麦克风”开始转录。",
+    "st.asrFallback": "实时转录无法使用（AIServiceException：没有 ILMU 密钥或没有网络）。请输入或粘贴会议记录 — 分析仍然可用。",
+    "st.webSpeechStart": "● 录音中 — 浏览器语音（可选，不是 ILMU AI；只有本机麦克风）· 每行都会记录到 ai_log.txt",
+    "st.webSpeech": "● 录音中 — 浏览器语音（可选）· 已转录 {n} 个词",
+    "act.browserSpeech": "使用浏览器语音识别（可选 — Chrome Web Speech，不是 ILMU AI）",
+    "act.browserSpeechStop": "停止浏览器语音识别",
+    "st.noVoice": "这个浏览器版本无法录音。",
+    "st.micUnavailable": "麦克风无法使用（{err}）— 正在尝试浏览器语音…",
+    "cc.capturing": "正在记录 {platform} 的字幕…",
+    "cc.waiting": "字幕已开启 — 有人说话时文字就会出现。",
+    "cc.none": "没有检测到字幕（可能没开启）— 麦克风录音仍然可用。",
+    "hint.reading": "正在读取 {platform} 的字幕。如果会议没有开启字幕，这里会保持空闲 — 麦克风按钮照常可用。",
+    "hint.noAccess": "无法读取这个分页的字幕。没关系 — 麦克风录音在任何地方都能用。",
+    "hint.detected": "已检测到 {platform}。麦克风录音不需要字幕 — 字幕同步是可选的。",
+  },
 };
 
 const SP_LANG_KEY = 'minitai.panelLang';
@@ -200,7 +304,7 @@ function tt(key, params) {
 }
 
 function applyPanelLang() {
-  document.documentElement.lang = panelLang === 'ms' ? 'ms' : 'en';
+  document.documentElement.lang = panelLang === 'zh' ? 'zh-Hans' : panelLang;
   document.querySelectorAll('[data-sp-i18n]').forEach((el) => {
     el.textContent = tt(el.getAttribute('data-sp-i18n'));
   });
@@ -223,10 +327,11 @@ function applyPanelLang() {
   if (typeof els !== 'undefined' && els.loginBtn) {
     els.loginBtn.textContent = els.loginBtn.disabled ? tt('login.submitting') : tt('login.submit');
   }
+  if (typeof renderMeetingBanner === 'function') renderMeetingBanner();
 }
 
 chrome.storage.local.get(SP_LANG_KEY).then((store) => {
-  if (store[SP_LANG_KEY] === 'ms' || store[SP_LANG_KEY] === 'en') {
+  if (store[SP_LANG_KEY] === 'ms' || store[SP_LANG_KEY] === 'en' || store[SP_LANG_KEY] === 'zh') {
     panelLang = store[SP_LANG_KEY];
   }
   applyPanelLang();
@@ -234,7 +339,8 @@ chrome.storage.local.get(SP_LANG_KEY).then((store) => {
 
 document.querySelectorAll('.sp-lang-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    panelLang = btn.getAttribute('data-sp-lang') === 'ms' ? 'ms' : 'en';
+    const picked = btn.getAttribute('data-sp-lang');
+    panelLang = picked === 'ms' || picked === 'zh' ? picked : 'en';
     chrome.storage.local.set({ [SP_LANG_KEY]: panelLang }).catch(() => {});
     applyPanelLang();
     // Notify bits that translate themselves outside applyPanelLang
@@ -770,6 +876,22 @@ function updateCount() {
 /* Each transcribed chunk lands on its OWN line, prefixed with the current
  * speaker ("Name:") — the running transcript reads as a clean
  * speaker-by-speaker log instead of one giant paragraph. */
+/* Adds a speaker named by the meeting's captions to the participant list (max 12). */
+function addCaptionSpeaker(name) {
+  if (participants.some(p => p.toLowerCase() === name.toLowerCase()) || participants.length >= 12) return;
+  participants.push(name);
+  els.participantsInput.value = participants.join(', ');
+  renderSpeakerChips();
+  persistPanelState();
+}
+
+/* Appends a line that already carries its speaker. */
+function appendRawLine(line) {
+  const current = els.transcript.value.replace(/\s+$/, '');
+  els.transcript.value = current ? current + '\n' + line : line;
+  updateCount();
+}
+
 function appendTranscript(text) {
   if (!text) return;
   const line = currentSpeakerPrefix() + text.trim();
@@ -967,7 +1089,7 @@ async function startIlmuWavCapture() {
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
   });
 
-  // "All participants": capture the meeting tab's audio (remote speakers)
+  // "All participants": capture the meeting tab’s audio (remote speakers)
   // with getDisplayMedia and mix it with the mic so everyone is
   // transcribed — including when the user wears headphones.
   if (els.allVoicesToggle && els.allVoicesToggle.checked) {
@@ -1209,7 +1331,7 @@ function startBrowserSpeech() {
   const recognition = new SR();
   const srLang = els.asrLang ? els.asrLang.value : 'ms';
   // Manglish has no Web Speech locale — ms-MY handles the Malay half.
-  recognition.lang = srLang === 'en' ? 'en-MY' : 'ms-MY';
+  recognition.lang = srLang === 'en' ? 'en-MY' : srLang === 'zh' ? 'zh-CN' : 'ms-MY';
   recognition.continuous = true;
   recognition.interimResults = false;
   recognition.onresult = (event) => {
@@ -1252,11 +1374,16 @@ els.syncToggle.addEventListener('change', async () => {
   if (!tab?.id) return;
 
   try {
+    // every frame: Teams can show the meeting (and its captions) inside a frame
     await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
+      target: { tabId: tab.id, allFrames: true },
       files: ['content.js'],
     });
     const res = await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_SYNC', enabled });
+    // remembered so the background can re-attach the reader if the meeting page reloads
+    if (enabled) await chrome.storage.session.set({ 'minitai.syncTab': tab.id });
+    else await chrome.storage.session.remove('minitai.syncTab');
+    if (!enabled) { meetingReading = false; renderMeetingBanner(); }
     if (res?.platform && enabled) {
       els.platformHint.textContent = tt('hint.reading', { platform: res.platform });
     }
@@ -1267,18 +1394,28 @@ els.syncToggle.addEventListener('change', async () => {
   }
 });
 
-// Caption updates relayed via the background service worker. Captions arrive
-// as a growing transcript of the whole meeting, so only fold in the NEW tail
-// (text beyond what we've already seen) — otherwise every update would
-// duplicate the entire meeting so far, and it would wipe the mic transcript.
-let captionSeenLength = 0;
+// Finished caption lines { who, text } relayed via the background service worker.
+// The meeting app's own speaker label becomes the line's "Name: " prefix (the
+// format the AI uses to attribute the minutes), and a new speaker joins the
+// participant list. Recent lines are remembered so a reloaded meeting tab
+// cannot add the lines still on its screen a second time.
+const recentCaptionLines = [];
 chrome.runtime.onMessage.addListener((message) => {
-  if (message?.type === 'CAPTIONS_UPDATED_RELAY' && message.text) {
-    const text = String(message.text);
-    if (text.length > captionSeenLength) {
-      const fresh = text.slice(captionSeenLength).trim();
-      captionSeenLength = text.length;
-      if (fresh) appendTranscript(fresh);
+  if (message?.type === 'CAPTION_LINE_RELAY' && message.text) {
+    let who = String(message.who || '').trim().slice(0, 60);
+    // Meet / Teams call the person at this computer "You" (BM: "Anda")
+    if (/^(you|anda|saya)$/i.test(who) && panelUser) who = panelUser.name || panelUser.username || who;
+    const text = String(message.text).trim();
+    const key = (who + '|' + text).toLowerCase();
+    if (text && !recentCaptionLines.includes(key)) {
+      recentCaptionLines.push(key);
+      if (recentCaptionLines.length > 80) recentCaptionLines.shift();
+      if (who) {
+        addCaptionSpeaker(who);
+        appendRawLine(who + ': ' + text);
+      } else {
+        appendTranscript(text); // no label (e.g. Zoom subtitles): use the chosen speaker
+      }
     }
   }
   if (message?.type === 'CAPTIONS_STATUS_RELAY') {
@@ -1287,6 +1424,8 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 function showCaptionStatus(message) {
+  meetingReading = message.status === 'capturing';
+  renderMeetingBanner();
   if (!els.captionsStatus) return;
   els.captionsStatus.classList.remove('sp-status--hidden');
   els.captionsStatus.classList.remove('sp-status--live', 'sp-status--warn', 'sp-status--off');
@@ -1303,12 +1442,54 @@ function showCaptionStatus(message) {
   }
 }
 
+/* ---------- Which meeting app is in the active tab ----------
+ * Read from the tab's address only (the meeting hosts are in the manifest's
+ * host_permissions, so Chrome shares their URL). Nothing on the page is read
+ * until the user turns caption sync on. */
+let meetingApp = null;      // 'Microsoft Teams' | 'Google Meet' | 'Zoom' | null
+let meetingReading = false; // captions are arriving from that app
+
+function meetingAppOf(url) {
+  let host = '';
+  try { host = new URL(url).hostname; } catch { return null; }
+  if (host === 'teams.microsoft.com' || host === 'teams.live.com' || host === 'teams.cloud.microsoft') return 'Microsoft Teams';
+  if (host === 'meet.google.com') return 'Google Meet';
+  if (host === 'zoom.us' || host.endsWith('.zoom.us') || host === 'zoom.com' || host.endsWith('.zoom.com')) return 'Zoom';
+  return null;
+}
+
+function renderMeetingBanner() {
+  const box = document.getElementById('meetingBanner');
+  if (!box) return;
+  const state = !meetingApp ? 'none' : meetingReading ? 'reading' : 'found';
+  box.dataset.state = state;
+  document.getElementById('meetingTitle').textContent =
+    state === 'none' ? tt('det.none') : tt(state === 'reading' ? 'det.reading' : 'det.found', { platform: meetingApp });
+  document.getElementById('meetingSub').textContent =
+    tt(state === 'none' ? 'det.noneSub' : state === 'reading' ? 'det.readingSub' : 'det.foundSub');
+}
+
+async function refreshMeetingBanner() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const app = tab && tab.url ? meetingAppOf(tab.url) : null;
+    if (app !== meetingApp) meetingReading = false;
+    meetingApp = app;
+  } catch {
+    meetingApp = null;
+  }
+  renderMeetingBanner();
+}
+refreshMeetingBanner();
+chrome.tabs.onActivated.addListener(refreshMeetingBanner);
+chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status === 'complete') refreshMeetingBanner(); });
+
 // Probe the current tab's platform when the panel opens.
 (async () => {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) return;
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] });
     const res = await chrome.tabs.sendMessage(tab.id, { type: 'PING_PLATFORM' });
     if (res?.platform) {
       els.platformHint.textContent = tt('hint.detected', { platform: res.platform });
@@ -1337,7 +1518,7 @@ els.analyzeBtn.addEventListener('click', async () => {
         transcript,
         participants,
         // minutes follow the panel's EN/BM interface language
-        minutesLanguage: panelLang === 'ms' ? 'ms' : 'en',
+        minutesLanguage: panelLang === 'ms' || panelLang === 'zh' ? panelLang : 'en',
         language: 'ms-MY / en-MY',
       }),
     });

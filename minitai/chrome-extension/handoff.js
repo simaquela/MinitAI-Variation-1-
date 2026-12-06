@@ -19,6 +19,12 @@
   if (window.__minitaiHandoffLoaded) return;
   window.__minitaiHandoffLoaded = true;
 
+  // Lets the New meeting page say "extension connected (vX)" instead of
+  // showing the install steps. Only a version number is shared.
+  try {
+    document.documentElement.dataset.minitaiExt = chrome.runtime.getManifest().version;
+  } catch { /* extension reloaded: the page just shows the install steps */ }
+
   const HANDOFF_KEY = 'minitai.extensionHandoff';
   const USER_KEY = 'minitai.extensionUser';
   const BROADCAST_KEY = 'minitai.userBroadcast';

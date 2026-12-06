@@ -4,7 +4,9 @@ import minitai.exception.AIServiceException;
 import minitai.exception.InvalidAudioException;
 
 /**
- * ILMU ASR v4.2 speech-to-text for meetings (English, Bahasa Malaysia, Manglish).
+ * ILMU ASR v4.2 speech-to-text for meetings (English, Bahasa Malaysia, Manglish, Chinese).
+ * Chinese (zh) was checked live on 2026-12-06: ILMU ASR returns punctuated
+ * Simplified Chinese both with the zh hint and with auto-detect.
  *
  * This class validates the audio and runs the MinitAI accuracy pipeline
  * (silence gate + AsrTextNormalizer); the actual AI request is always sent
@@ -17,7 +19,7 @@ public class IlmuAsrService {
     public static final String SOURCE_LIVE = "ILMU_ASR_LIVE";
     public static final String SOURCE_OFFLINE = "OFFLINE_FALLBACK";
 
-    private static final String[] SUPPORTED_LANGUAGES = {"en", "ms", "manglish"};
+    private static final String[] SUPPORTED_LANGUAGES = {"en", "ms", "manglish", "zh"};
 
     /**
      * Silence gate thresholds, calibrated against live audio on 2026-12-03:
@@ -54,7 +56,7 @@ public class IlmuAsrService {
      * Transcribes one recorded audio chunk with ILMU ASR v4.2.
      *
      * @param audioBytes raw audio bytes (self-contained WAV from the browser)
-     * @param language   "en", "ms" or "manglish" (mixed BM + EN, auto-detected)
+     * @param language   "en", "ms", "manglish" (mixed BM + EN, auto-detected) or "zh"
      * @param filename   filename sent to the API (extension steers decoding)
      * @return recognized text
      * @throws InvalidAudioException when the payload is unusable
@@ -86,7 +88,7 @@ public class IlmuAsrService {
         String lang = language == null ? "en" : language.trim().toLowerCase();
         if (!isSupportedLanguage(lang)) {
             throw new InvalidAudioException("Unsupported language '" + language
-                    + "'. ILMU ASR v4.2 supports English (en), Bahasa Malaysia (ms) and Manglish (manglish).");
+                    + "'. ILMU ASR v4.2 supports English (en), Bahasa Malaysia (ms), Manglish (manglish) and Chinese (zh).");
         }
         String name = (filename == null || filename.trim().isEmpty())
                 ? "audio.webm" : filename.trim();

@@ -1,0 +1,16 @@
+# Tasks of the demo meetings. meetingKey|title|description|department|type|dueOffsetDays|state|owner|notes
+# dueOffsetDays: due date = today + offset. state: OPEN, DONE (on time), LATE (finished after the due date).
+# owner: 1 = the manager who loads the demo, 2 and 3 = other members of the team (else the manager), empty = nobody.
+PITCH|Finish pitch slides with the new pricing table||Marketing|CLIENT|-15|DONE|2|Use the Q4 brand template.
+PITCH|Send the pitch cost sheet||Finance|URGENT|-17|LATE|3|
+PITCH|Fix the demo login bug||Engineering|URGENT|-16|DONE|2|
+PITCH|Book the boardroom and halal catering for the rehearsal||Operations|ROUTINE|-18|DONE|1|
+FINANCE|Reconcile November bank statements||Finance|ROUTINE|-8|DONE|3|
+FINANCE|Chase overdue invoice from client XYZ||Finance|URGENT|-3|OPEN|3|Call the client before sending a second reminder.
+FINANCE|File SST return||Finance|CLIENT|5|OPEN||
+LAUNCH|Close P1 defects from UAT round 2||Engineering|URGENT|-1|OPEN|2|
+LAUNCH|Add final screenshots to the launch email||Marketing|CLIENT|3|OPEN|2|
+LAUNCH|Prepare the December vendor payment run||Operations|ROUTINE|6|OPEN||
+RAYA|完成开斋节海报和社交媒体文案|需要新的产品照片|Marketing|CLIENT|3|OPEN|2|
+RAYA|计算开斋节促销预算（上限 RM15,000）||Finance|URGENT|1|OPEN|3|
+RAYA|安排产品照片拍摄||Operations|ROUTINE|4|OPEN|1|

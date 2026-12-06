@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Zoom Meeting</title>
+<style>
+  body { background: #1a1a1a; color: #fff; font-family: Lato, Arial, sans-serif; margin: 0; height: 100vh; }
+  .lt-full-transcript { position: absolute; left: 20px; bottom: 20px; width: 520px; background: #2b2b2b; padding: 8px 12px; }
+  .lt-full-transcript__display-name { font-weight: 700; margin-right: 6px; }
+</style>
+</head>
+<body>
+<p style="padding:20px;max-width:520px">Fake Zoom web client with the Transcript panel open (names + messages).</p>
+<div class="lt-full-transcript"></div>
+<script>
+  window.__minitaiCaptionTest = 'zoom';
+  const panel = document.querySelector('.lt-full-transcript');
+  const lines = [
+    ["Ahmad Fariz", ["Let's", "Let's close the Q4 audit pack this week."]],
+    ["Nurul Aina", ["I'll", "I'll send the bank statements by Wednesday."]],
+  ];
+  let i = 0;
+  function next() {
+    if (i >= lines.length) { window.__done = true; return; }
+    const [who, steps] = lines[i++];
+    const it = document.createElement('div');
+    it.className = 'lt-full-transcript__item';
+    it.innerHTML = '<span class="lt-full-transcript__display-name"></span><span class="lt-full-transcript__message"></span>';
+    it.firstChild.textContent = who;
+    panel.appendChild(it);
+    let s = 0;
+    const m = it.lastChild;
+    const tick = () => { m.textContent = steps[s++]; if (s < steps.length) setTimeout(tick, 500); else setTimeout(next, 600); };
+    tick();
+  }
+  setTimeout(next, 500);
+</script>
+<script src="_log.js"></script>
+<script src="../content.js"></script>
+</body>
+</html>
