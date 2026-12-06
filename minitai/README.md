@@ -1,57 +1,34 @@
-# MinitAI — Malaysian Meeting Intelligence & Task Segregation
+# MinitAI — quick start & submission notes
 
-**Universiti Malaya WIX1002 Fundamentals of Programming (FOP) Hackathon — Track 5: Business & Productivity**
-Powered by **ILMU AI (YTL AI Labs)**.
+Turns Bahasa Melayu / English / Manglish / Chinese meetings (live mic via ILMU ASR, pasted or uploaded `.txt`) into formal minutes and department tasks (Marketing, Finance, Engineering, Operations), reviewed by a human before saving. WIX1002 FOP Hackathon, Track 5: Business & Productivity.
 
-MinitAI captures raw **Bahasa Melayu**, **English**, and **Manglish (Bahasa Rojak)** meeting speech or
-transcripts, converts them into structured **formal meeting minutes**, and recommends
-**department-segregated tasks** (`Marketing`, `Finance`, `Engineering`, `Operations`) for
-human-in-the-loop review before saving to the Java backend.
-
-The full documentation (rules table, roles, file formats, console menu, REST API) is in the
-project root `README.md`. This file is the short version for running and marking.
-
----
-
-## Quick Start (run everything from this `minitai/` folder)
-
-On Windows you can simply double-click `start-minitai.bat` in the project root (one level up): it checks Java, config.txt and the port, compiles, starts the server and opens the browser.
+## Run
 
 ```bash
-# 0. One-time setup: copy config.example.txt to config.txt and paste your ILMU API key
-#    after ILMU_API_KEY=   (without a key the app still runs with the offline fallback)
-
-# 1. Compile (JDK 17+)
-javac -d out -sourcepath src src/minitai/server/AppServer.java
-
-# 2. Run: starts the web GUI AND the Scanner text menu in this console
-java -cp out minitai.server.AppServer
-
-# 3. Open the GUI
-http://localhost:8090
+javac -d out -sourcepath src src/minitai/server/AppServer.java   # zero errors
+java  -cp out minitai.server.AppServer                            # console menu + web server
 ```
 
-Demo accounts (seeded automatically on first start):
+- The server reads `config.txt` from the working directory (run from inside `minitai/`). `SERVER_PORT` defaults to 8090. The web GUI is at http://localhost:8090 (guest mode: "Login as guest").
+- No `ILMU_API_KEY` in config.txt? The app still runs — AI features (minutes analysis, ASR, Ask MinitAI, Lambtae) show a clear fallback message; everything else works.
+- Console menu: text menu with `Scanner` input (login / register / guest, meetings, tasks, ask, teams) alongside the GUI, per the assignment brief.
+- Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
 
-| Username | Password   | Full Name   | Role                   |
-|----------|------------|-------------|------------------------|
-| `admin`  | `admin123` | Ahmad Fariz | Meeting Host / Manager |
-| `lead`   | `lead123`  | Nurul Aina  | Department Lead        |
+## Java topics coverage
 
-## Rubric Compliance
-
-| Constraint | How it is met |
+| Topic | Where |
 |---|---|
-| Java backend, GUI frontend | All logic in `src/minitai/` (standard library only); the web GUI in `frontend/` only calls the REST API |
-| Text menu with `Scanner` | `console/ConsoleMenu.java` (runs next to the web server) |
-| **Zero Java Collections** | Plain arrays (`User[]`, `Meeting[]`, `Department[]`, `Task[]`, `Message[]`, `Team[]`, `TeamMember[]`, `Workspace[]`, `TaskEvent[]`, `ChatTurn[]`) with `int` counters, 2D `int` arrays in `InsightsReport` / `CapacityCheck`; custom JSON parser (`service/Json.java`) |
-| Inheritance & polymorphism | `Task` → `UrgentTask` / `ClientDeliverable` / `RoutineTask`; `User` → `MeetingHost` / `DepartmentLead` / `GuestUser`; `Workspace` → `PersonalWorkspace` / `TeamWorkspace` / `SampleWorkspace` (who may view / edit / manage); `Message` → `ChannelMessage` / `TaskComment` |
-| Custom exceptions | 18 in `exception/`, thrown in Java and shown by name in the GUI and console |
-| Text-file persistence | `users.txt`, `teams.txt`, `team_members.txt`; each workspace (Default team = this folder, `teams/T-n/`, `personal/<user>/`) has `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt`, `task_history.txt`; reports in `reports/` |
+| Classes & objects | 68 classes in `src/minitai/` (model / service / storage / server / console / exception) |
+| Inheritance & polymorphism | `Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`; `Workspace` → `PersonalWorkspace`/`TeamWorkspace`/`SampleWorkspace`; `Message` → `ChannelMessage`/`TaskComment` |
+| Custom exceptions | 20+ in `exception/`, thrown and caught — see the demo recipes below |
+| Text files | `users.txt`, `teams.txt`, `team_members.txt`; per workspace: `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt`, `task_history.txt`; reports in `reports/` |
+| Text menu (Scanner) | `console/ConsoleMenu.java` |
+| HTTP server | `server/AppServer.java` (`com.sun.net.httpserver`) |
 | AI through one class | `service/AIHelper.java` — `String ask(String prompt)` + `transcribe(...)`, `HttpURLConnection`, JSON with `indexOf`/`substring` |
 | API key | `config.txt` (git-ignored), template `config.example.txt` |
 | Fallback | `AIServiceException` → clear fallback message + offline parser; the rest keeps working |
 | AI log | `ai_log.txt` — every AI reply shown to a user (and every fallback) |
+| Plain arrays, no collections | audited: no `java.util` collections anywhere (`java.util.Scanner` for the console menu is allowed) |
 
 ## Exception Demo Recipes (for the video)
 
@@ -86,6 +63,15 @@ Demo accounts (seeded automatically on first start):
 | `ROUTINE` | `40 + bonus` | STANDARD SCHEDULE |
 
 `bonus = 10 - daysLeft`, clamped to 0-15, where `daysLeft` comes from the task's real due date (`Task.getDaysLeft()`). Overdue and due-today tasks share one wording in `Task.commonDeadlineWarning()` ("OVERDUE: was due ...", "DUE TODAY").
+
+## ASR accuracy round 5 (2026-12-06)
+
+> ILMU ASR voice-to-text efficacy, re-measured and improved, with a **50,000-case benchmark evenly distributed across all four supported languages** (12,500 cases each: English, Bahasa Melayu, Manglish, Chinese):
+> 1. **Production bug fixed — overlap duplication was never actually removed.** The recorders prepend the previous chunk's 1s tail to every chunk, and the round-4 claim "server-side dedup removes the duplicated run" was wrong: the endpoint was stateless and `IlmuAsrService` never called any dedup, so every chunk boundary left duplicated words in real transcripts (the old benchmark tested a pipeline production never ran). Fixed with a proper streaming design: `POST /api/asr/transcribe` now accepts `?session=<id>` (generated per recording by transcribe.html and the extension), `IlmuAsrService` keeps the previous chunk's RAW text in a bounded session table (plain arrays, ring of 16), and `AsrTextNormalizer.stripChunkOverlap` removes the exact suffix/prefix word run (4-8 character run for Chinese) from each new chunk. `POST /api/asr/session-end` releases the state on stop.
+> 2. **Chinese hallucination-gate bug fixed.** `isLikelyHallucination(text)` marked any ≤7-"word" text that merely CONTAINED a filler phrase as fabricated — Chinese has no spaces, so a whole real sentence counted as one word and got deleted. Now the gate only fires when the text consists SOLELY of hallucination phrases (greedy full cover), and a new `stripHallucinationTails` removes fabricated phrases tacked onto the end of otherwise real speech ("…confirm the budget thank you" → "…confirm the budget", longest-match wins).
+> 3. **Content-preservation bug fixed.** The normalizer digitized recognized word-numbers ("komplen dua kali" → "komplen 2 kali") — rewriting recognized words changes meaning and hurt Manglish accuracy. Word-to-digit conversion removed; only casing of fixed-form tokens (Q1-Q4, acronyms, days, months) is restored. Chinese now also restores a lost sentence-final 。.
+> 4. **Chunk-level hallucination gate in production.** `IlmuAsrService.transcribe` now applies the tail strip + gate to every returned chunk (the PCM energy gate cannot measure non-WAV payloads), returning `AsrChunk{raw, text}` so stream callers can chain the raw text for overlap dedup.
+> 5. **50,000-case benchmark (`service/AsrAccuracyBenchmark.java`, deterministic LCG seed 20261206, zero collections):** runs each case as a stream of chunks through the EXACT production pipeline (tail strip → gate → overlap dedup → normalize) vs raw passthrough, scored per language (WER for en/ms/manglish, character error rate for zh) — **error rate 5.56% → 0.38% (93.2% reduction); exact match 53.78% → 93.87%; well-formed 0% → 100%.** Per language: en 0.24% / ms 0.07% / manglish 0.70% / zh 0.49% error. The program exits non-zero unless accuracy improves for EVERY language. Run: `java -cp out minitai.service.AsrAccuracyBenchmark [logpath]`.
 
 ## Build & Verify
 

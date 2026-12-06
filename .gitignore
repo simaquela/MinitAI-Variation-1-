@@ -30,3 +30,11 @@ minitai/upcoming_meetings.txt
 minitai/teams/
 minitai/personal/
 minitai/tasks.txt
+
+# AI log (runtime)
+ai_log.txt
+minitai/ai_log.txt
+
+# Runtime meeting/task data written while the server runs
+minitai/meetings.txt
+minitai/task_history.txt

@@ -775,6 +775,9 @@
     let pcmBuffer = [];
     let chunkSeq = 0;
     let transcribedWords = 0;
+    // One id per recording: the Java server uses it to remember the previous
+    // chunk's raw text and strip the re-heard 1s overlap from each new chunk.
+    let recSessionId = '';
     let asrConsecutiveFailures = 0;
 
     function sourceLabel() {
@@ -818,6 +821,10 @@
         let query = lang === 'manglish'
           ? 'language=manglish'
           : `language=${encodeURIComponent(lang)}`;
+        // The session id lets the server strip the rolling 1s overlap each
+        // chunk carries: it remembers the previous chunk's raw text and
+        // removes the re-heard words at the head of this chunk.
+        if (recSessionId) query += `&session=${encodeURIComponent(recSessionId)}`;
         // The attendee list lets the server's accuracy pipeline snap ASR
         // name drift ("amir faris") back to the exact participant spelling.
         if (participants.length) {
@@ -1036,6 +1043,9 @@
       }
       pcmBuffer = [];
       transcribedWords = 0;
+      // fresh stream id: the server chains each chunk's overlap dedup to the
+      // previous chunk of THIS recording only
+      recSessionId = 'rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
       let chunkSamples = 0;
       let firstChunk = true;
       // Rolling 1-second tail kept from the previous chunk and PREPENDED to
@@ -1200,6 +1210,11 @@
         }
       } catch { /* flushing is best-effort; the recorder is closing anyway */ }
       stopRecorderOnly();
+      // release the server's overlap-dedup state for this stream (best-effort)
+      if (recSessionId) {
+        fetch(`http://localhost:8090/api/asr/session-end?session=${encodeURIComponent(recSessionId)}`, { method: 'POST' }).catch(() => {});
+        recSessionId = '';
+      }
       showAsrStatus(
         transcribedWords > 0
           ? t('trans.status.stop', { n: transcribedWords })

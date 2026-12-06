@@ -47,7 +47,7 @@ public class LiveAsrEval {
                 rawText = "";
             }
             try {
-                impText = asr.transcribe(wav, "en", "chunk.wav", participants);
+                impText = asr.transcribe(wav, "en", "chunk.wav", participants).text;
             } catch (Exception e) {
                 impText = "";
             }

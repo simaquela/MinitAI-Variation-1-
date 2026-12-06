@@ -38,6 +38,7 @@ import minitai.model.Workspace;
 import minitai.service.AIHelper;
 import minitai.service.AnalyzeResult;
 import minitai.service.AskResult;
+import minitai.service.AsrChunk;
 import minitai.service.AssistantAgent;
 import minitai.service.AssistantReply;
 import minitai.service.CapacityAdvisor;
@@ -161,6 +162,8 @@ public class AppServer {
             handleSummaryReport(exchange);
         } else if ("/api/asr/transcribe".equals(path) && "POST".equals(method)) {
             handleAsrTranscribe(exchange);
+        } else if ("/api/asr/session-end".equals(path) && "POST".equals(method)) {
+            handleAsrSessionEnd(exchange);
         } else if ("/api/asr/status".equals(path) && "GET".equals(method)) {
             handleAsrStatus(exchange);
         } else if ("/api/ask".equals(path) && "POST".equals(method)) {
@@ -951,15 +954,19 @@ public class AppServer {
 
     /**
      * Accepts a raw audio payload (self-contained WAV recorded in the browser)
-     * as the request body with ?language=en|ms|manglish and forwards it to
+     * as the request body with ?language=en|ms|manglish|zh and forwards it to
      * ILMU ASR through AIHelper. Optional repeated ?participants=Name query
-     * params let the accuracy pipeline snap misheard names to the attendee list.
+     * params let the accuracy pipeline snap misheard names to the attendee
+     * list. A client-generated ?session= id identifies one recording stream
+     * so the server can strip the rolling 1s overlap the recorder prepends
+     * to every chunk; POST /api/asr/session-end clears it on stop.
      * When the AI is unavailable an AIServiceException fallback message is returned.
      */
     private void handleAsrTranscribe(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getRawQuery();
         String language = "en";
         String filename = "audio.wav";
+        String sessionId = "";
         String[] participants = new String[0];
         if (query != null) {
             String[] pairs = query.split("&");
@@ -972,6 +979,7 @@ public class AppServer {
                 String v = URLDecoder.decode(pairs[i].substring(eq + 1), StandardCharsets.UTF_8);
                 if ("language".equals(k)) language = v;
                 else if ("filename".equals(k)) filename = v;
+                else if ("session".equals(k)) sessionId = v.trim();
                 else if ("participants".equals(k) && !v.trim().isEmpty()
                         && v.length() <= 60 && !v.contains("|")) {
                     if (pi < found.length) found[pi++] = v.trim();
@@ -984,10 +992,11 @@ public class AppServer {
         byte[] audio = readAll(exchange.getRequestBody());
         System.out.println("[ASR] transcribe request: language=" + language
                 + ", " + audio.length + " bytes"
-                + (participants.length > 0 ? ", participants=" + participants.length : ""));
-        String text;
+                + (participants.length > 0 ? ", participants=" + participants.length : "")
+                + (sessionId.isEmpty() ? "" : ", session=" + sessionId));
+        AsrChunk chunk;
         try {
-            text = asrService.transcribe(audio, language, filename, participants);
+            chunk = asrService.transcribeStream(audio, language, filename, participants, sessionId);
         } catch (InvalidAudioException e) {
             trySendError(exchange, 400, e);
             return;
@@ -999,14 +1008,37 @@ public class AppServer {
             return;
         }
         System.out.println("[ASR] transcribed (" + language + "): "
-                + (text.length() > 120 ? text.substring(0, 120) + "..." : text));
+                + (chunk.text.length() > 120 ? chunk.text.substring(0, 120) + "..." : chunk.text));
 
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
         res.put("engine", asrService.getModel());
         res.put("language", language);
         res.put("durationMs", audio.length); // placeholder-size signal for the client
-        res.put("text", text);
+        res.put("text", Json.ofString(chunk.text));
+        sendJson(exchange, 200, res);
+    }
+
+    // ---------------- POST /api/asr/session-end ----------------
+
+    /** Clears one recording stream's overlap-dedup state on recording stop. */
+    private void handleAsrSessionEnd(HttpExchange exchange) throws IOException {
+        String query = exchange.getRequestURI().getRawQuery();
+        String sessionId = "";
+        if (query != null) {
+            String[] pairs = query.split("&");
+            for (int i = 0; i < pairs.length; i++) {
+                int eq = pairs[i].indexOf('=');
+                if (eq <= 0) continue;
+                String k = pairs[i].substring(0, eq);
+                String v = URLDecoder.decode(pairs[i].substring(eq + 1), StandardCharsets.UTF_8);
+                if ("session".equals(k)) sessionId = v.trim();
+            }
+        }
+        asrService.endStream(sessionId);
+        System.out.println("[ASR] session ended: " + (sessionId.isEmpty() ? "(none)" : sessionId));
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
         sendJson(exchange, 200, res);
     }
 

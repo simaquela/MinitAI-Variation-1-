@@ -62,26 +62,38 @@ public class IlmuAsrService {
      * @throws InvalidAudioException when the payload is unusable
      * @throws AIServiceException   when ILMU ASR cannot be reached (caller shows a fallback message)
      */
-    public String transcribe(byte[] audioBytes, String language, String filename) throws InvalidAudioException, AIServiceException {
-        return transcribe(audioBytes, language, filename, new String[0]);
+    public String transcribeText(byte[] audioBytes, String language, String filename) throws InvalidAudioException, AIServiceException {
+        AsrChunk chunk = transcribe(audioBytes, language, filename, new String[0], null);
+        return chunk.text;
     }
 
     /**
-     * Full transcription pass with the MinitAI accuracy pipeline:
-     *
-     *   1. PCM energy gate: near-silent chunks are dropped BEFORE the API
-     *      call, so ILMU ASR never hallucinates narration over room noise
-     *      (observed live: "the bird chirps" on a silent 5s chunk).
-     *   2. Raw ILMU ASR v4.2 call.
-     *   3. AsrTextNormalizer post-processing with the meeting's participant
-     *      list: casing, punctuation, and snapping name drift ("amir faris"
-     *      -> "Ahmad Fariz") back to the attendee spellings.
+     * Single-shot transcription of a complete audio payload (no stream
+     * overlap reference): silence gate -> ILMU ASR -> hallucination gate ->
+     * normalization. Returns the raw+normalized pair so stream callers can
+     * feed the raw text into the next chunk's overlap dedup.
      *
      * @param participants canonical attendee names for name snapping
      *                     (may be empty; never null)
      */
-    public String transcribe(byte[] audioBytes, String language, String filename,
-                             String[] participants) throws InvalidAudioException, AIServiceException {
+    public AsrChunk transcribe(byte[] audioBytes, String language, String filename,
+                               String[] participants) throws InvalidAudioException, AIServiceException {
+        return transcribe(audioBytes, language, filename, participants, null);
+    }
+
+    /**
+     * Full accuracy pipeline with overlap dedup against the PREVIOUS chunk's
+     * raw text: each browser recorder chunk is self-contained (previous 1s
+     * prepended), so the ASR re-hears the tail and returns it twice. Passing
+     * the previous raw chunk text here lets the server strip the duplicate
+     * with exact suffix/prefix word alignment instead of a positional guess.
+     *
+     * @param previousRaw raw (un-normalized) text of the previous chunk, or
+     *                    null at stream start / after a silent chunk
+     */
+    public AsrChunk transcribe(byte[] audioBytes, String language, String filename,
+                               String[] participants, String previousRaw)
+            throws InvalidAudioException, AIServiceException {
         if (audioBytes == null || audioBytes.length == 0) {
             throw new InvalidAudioException("Audio payload is empty.");
         }
@@ -104,13 +116,103 @@ public class IlmuAsrService {
 
         String raw = callAsr(audioBytes, lang, name);
 
-        // --- accuracy stage 2: text post-processing with participant names ---
+        // --- accuracy stage 3: hallucination cleanup ---
+        // The PCM energy gate already stops near-silent chunks, but when it
+        // cannot measure the payload (non-WAV / other fmt) a silent chunk
+        // still reaches the API and ILMU ASR answers with fabricated
+        // narration. First strip known hallucination phrases tacked onto
+        // the tail of otherwise real speech; then drop the chunk entirely
+        // when nothing but the hallucination remains.
+        raw = AsrTextNormalizer.stripHallucinationTails(raw);
+        if (AsrTextNormalizer.isLikelyHallucination(raw)) {
+            System.out.println("[ASR] hallucination gate dropped chunk ("
+                    + (raw.length() > 60 ? raw.substring(0, 60) + "..." : raw) + ")");
+            return new AsrChunk("", "");
+        }
+
+        // --- accuracy stage 4: rolling-overlap dedup ---
+        // The recorder prepends the previous chunk's 1s tail so boundary
+        // words survive; the ASR re-hears that tail and returns it at the
+        // head of this chunk. Strip the suffix/prefix overlap on the RAW
+        // text, before normalization decorates one copy with punctuation
+        // and breaks run equality.
+        String deduped = AsrTextNormalizer.stripChunkOverlap(previousRaw, raw);
+
+        // --- accuracy stage 5: text post-processing with participant names ---
         String[] safeParticipants = participants == null ? new String[0] : participants;
-        String normalized = AsrTextNormalizer.normalize(raw, safeParticipants);
+        String normalized = AsrTextNormalizer.normalize(deduped, safeParticipants);
         System.out.println("[ASR] normalize: raw=" + (raw.length() > 80 ? raw.substring(0, 80) + "..." : raw)
                 + " -> normalized=" + (normalized.length() > 80 ? normalized.substring(0, 80) + "..." : normalized));
-        return normalized;
+        return new AsrChunk(raw, normalized);
     }
+
+    /**
+     * Stateful stream transcription: keeps the previous chunk's RAW text in
+     * a small bounded table keyed by the client's recording session id, so
+     * the rolling 1s overlap the recorder prepends is stripped per stream
+     * even when several users record at once. The first chunk of a session
+     * (unknown sessionId) is transcribed without a previous reference.
+     * Callers that track the previous text themselves should use the
+     * {@link #transcribe(byte[], String, String, String[], String)}
+     * overload; this method is what the HTTP endpoint uses.
+     *
+     * @param sessionId client-generated recording session id ("" = stateless)
+     */
+    public AsrChunk transcribeStream(byte[] audioBytes, String language, String filename,
+                                     String[] participants, String sessionId)
+            throws InvalidAudioException, AIServiceException {
+        String prev = rememberSession(sessionId, null);
+        AsrChunk chunk = transcribe(audioBytes, language, filename, participants, prev);
+        rememberSession(sessionId, chunk.raw);
+        return chunk;
+    }
+
+    /** Ends a recording session: the next chunk starts without a reference. */
+    public void endStream(String sessionId) {
+        if (sessionId == null) return;
+        forgetSession(sessionId);
+    }
+
+    // ---------------- tiny bounded session table (plain arrays) ----------------
+    // Holds the last RAW text per recording session for overlap dedup. A
+    // session is any client-chosen id; entries are reused in a ring so the
+    // table can never grow unbounded. No java.util collections.
+
+    private static final int SESSION_SLOTS = 16;
+
+    private final String[] sessionIds = new String[SESSION_SLOTS];
+    private final String[] sessionRaw = new String[SESSION_SLOTS];
+    private int sessionCursor = 0;
+
+    /** Stores (or reads with raw=null) the previous raw text for a session. */
+    private synchronized String rememberSession(String sessionId, String raw) {
+        if (sessionId == null || sessionId.trim().isEmpty()) return null;
+        String key = sessionId.trim();
+        for (int i = 0; i < SESSION_SLOTS; i++) {
+            if (key.equals(sessionIds[i])) {
+                String old = sessionRaw[i];
+                if (raw != null) sessionRaw[i] = raw;
+                return old;
+            }
+        }
+        if (raw != null) {
+            sessionIds[sessionCursor] = key;
+            sessionRaw[sessionCursor] = raw;
+            sessionCursor = (sessionCursor + 1) % SESSION_SLOTS;
+        }
+        return null;
+    }
+
+    private synchronized void forgetSession(String sessionId) {
+        String key = sessionId.trim();
+        for (int i = 0; i < SESSION_SLOTS; i++) {
+            if (key.equals(sessionIds[i])) {
+                sessionIds[i] = null;
+                sessionRaw[i] = null;
+            }
+        }
+    }
+
 
     /** Raw, un-normalized ILMU ASR call (used by the benchmark harness). */
     public String transcribeRaw(byte[] audioBytes, String language, String filename) throws InvalidAudioException, AIServiceException {

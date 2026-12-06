@@ -963,6 +963,9 @@ let mediaStream = null;
 let workletNode = null;
 let pcmBuffer = [];
 let chunkSeq = 0;
+// One id per recording: the Java server uses it to remember the previous
+// chunk's raw text and strip the re-heard 1s overlap from each new chunk.
+let recSessionId = '';
 
 function encodeWav(samples, sampleRate) {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -1000,6 +1003,10 @@ async function transcribeChunkWithIlmu(blob, seq) {
     let query = lang === 'manglish'
       ? 'language=manglish'
       : `language=${encodeURIComponent(lang)}`;
+    // The session id lets the server strip the rolling 1s overlap each
+    // chunk carries: it remembers the previous chunk's raw text and removes
+    // the re-heard words at the head of this chunk.
+    if (recSessionId) query += `&session=${encodeURIComponent(recSessionId)}`;
     // The attendee list lets the server's accuracy pipeline snap ASR name
     // drift ("amir faris") back to the exact participant spelling.
     if (participants.length) {
@@ -1148,6 +1155,9 @@ async function startIlmuWavCapture() {
   pcmBuffer = [];
   chunkSeq = 0;
   transcribedWords = 0;
+  // fresh stream id: the server chains each chunk's overlap dedup to the
+  // previous chunk of THIS recording only
+  recSessionId = 'rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
   session.startedAt = Date.now();
   resetVoiceProfiles();
   renderAutoSpeakerUi();
@@ -1158,7 +1168,7 @@ async function startIlmuWavCapture() {
   // next one: words straddling a 5s chunk boundary used to be lost entirely
   // (verified live - "a hotfix deployed by tomorrow" vanished at a cut).
   // With the overlap the boundary words survive in both chunks and the
-  // server-side dedup removes the duplicated run.
+  // server strips the re-heard duplicate via the session's raw-text chain.
   let overlapTail = null;
   workletNode.port.onmessage = (e) => {
     if (!recording) return;
@@ -1274,6 +1284,11 @@ function stopMicCapture() {
     }
   } catch { /* flushing is best-effort; the recorder is closing anyway */ }
   stopRecorderOnly();
+  // release the server's overlap-dedup state for this stream (best-effort)
+  if (recSessionId) {
+    fetch(`${API_BASE}/api/asr/session-end?session=${encodeURIComponent(recSessionId)}`, { method: 'POST' }).catch(() => {});
+    recSessionId = '';
+  }
   window.__minitaiRecognition?.stop();
   recording = false;
   els.micBtn.classList.remove('is-recording');

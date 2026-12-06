@@ -16,9 +16,9 @@ package minitai.service;
  *      ("ahmad faris akan present the client pitch slides").
  *   3. Punctuation loss: no sentence boundaries at all.
  *   4. Spelling drift on proper nouns: "Fariz" -> "faris"/"amir faris".
- *   5. Numeric drift: "q4" -> "Q4", "lima puluh" -> "lima puluh" kept but
- *      word-numbers smaller than ten are digitized for consistency with
- *      how the ASR itself writes larger numbers.
+ *   5. Casing loss on fixed-form tokens: "q4" -> "Q4". Recognized words
+ *      themselves are NEVER rewritten (no word-to-digit conversion) —
+ *      changing content would corrupt meaning ("komplen dua kali").
  *
  * The normalizer is deterministic, dependency-free and — like all of
  * MinitAI — uses no java.util collections: plain arrays and String ops.
@@ -40,16 +40,6 @@ public final class AsrTextNormalizer {
             "thank you for watching", "please subscribe", "bye", "goodbye",
             "okay", "ok", "okey", "music", "silence", "la la la",
             "mm hmm", "uh huh", "ah ha", "ha ha", "haha"
-    };
-
-    private static final String[] NUMBER_WORDS = {
-            "zero", "one", "two", "three", "four", "five", "six", "seven",
-            "eight", "nine"
-    };
-
-    private static final String[] BM_NUMBER_WORDS = {
-            "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "lapan",
-            "sembilan"
     };
 
     /**
@@ -75,21 +65,81 @@ public final class AsrTextNormalizer {
 
     /**
      * Text-only hallucination check for callers without audio metrics:
-     * short phrases consisting solely of filler/backchannel words are
-     * dropped, longer text is kept.
+     * true only when the text CONSISTS SOLELY of filler/backchannel words
+     * (every word is covered by a hallucination phrase). Merely containing
+     * a phrase is NOT enough — a real Chinese chunk has no spaces, so its
+     * word count is tiny while the speech is real; dropping it would delete
+     * genuine transcription. Callers with audio metrics should prefer the
+     * (text, rms, peak) overload.
      */
     public static boolean isLikelyHallucination(String text) {
         if (text == null) return true;
         String trimmed = text.trim();
         if (trimmed.isEmpty()) return true;
-        String lower = " " + trimmed.toLowerCase() + " ";
-        if (wordCount(trimmed) <= 7) {
-            for (int i = 0; i < HALLUCINATION_PHRASES.length; i++) {
-                String phrase = " " + HALLUCINATION_PHRASES[i] + " ";
-                if (lower.contains(phrase)) return true;
+        String[] words = trimmed.split("\\s+");
+        int n = 0;
+        for (int i = 0; i < words.length; i++) if (!words[i].isEmpty()) n++;
+        if (n == 0) return true;
+        String[] compact = new String[n];
+        int ci = 0;
+        for (int i = 0; i < words.length; i++) {
+            if (!words[i].isEmpty()) compact[ci++] = stripPunct(words[i]).toLowerCase();
+        }
+        // greedy cover: every word must belong to a hallucination phrase
+        int i = 0;
+        while (i < n) {
+            int matched = phraseCoveringAt(compact, i, n);
+            if (matched == 0) return false;
+            i += matched;
+        }
+        return true;
+    }
+
+    /** Word length of a hallucination phrase starting at compact[i], or 0. */
+    private static int phraseCoveringAt(String[] compact, int i, int n) {
+        int best = 0;
+        for (int p = 0; p < HALLUCINATION_PHRASES.length; p++) {
+            String[] pw = HALLUCINATION_PHRASES[p].split(" ");
+            if (i + pw.length > n) continue;
+            boolean ok = true;
+            for (int k = 0; k < pw.length; k++) {
+                if (!compact[i + k].equals(pw[k])) { ok = false; break; }
+            }
+            if (ok && pw.length > best) best = pw.length;
+        }
+        return best;
+    }
+
+    /**
+     * Removes hallucination phrases tacked onto the END of otherwise real
+     * speech (observed live: the chunk transcribes fine and then trails off
+     * into "thank you" / "the bird chirps" over the silent remainder).
+     * Repeats until no known phrase ends the text. Returns the input
+     * unchanged when no tail matches.
+     */
+    public static String stripHallucinationTails(String text) {
+        if (text == null) return "";
+        String current = text.trim();
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            String lower = current.toLowerCase();
+            int bestLen = 0;
+            // longest matching suffix wins ("thank you" beats "you")
+            for (int p = 0; p < HALLUCINATION_PHRASES.length; p++) {
+                String phrase = HALLUCINATION_PHRASES[p];
+                if (phrase.length() > bestLen && lower.endsWith(phrase)) {
+                    bestLen = phrase.length();
+                }
+            }
+            if (bestLen > 0) {
+                String cut = current.substring(0, current.length() - bestLen).trim();
+                if (cut.isEmpty()) return current; // text IS the phrase: caller gates it
+                current = cut;
+                changed = true;
             }
         }
-        return false;
+        return current;
     }
 
     /**
@@ -101,9 +151,15 @@ public final class AsrTextNormalizer {
         if (text == null) return "";
         String trimmed = text.trim();
         if (trimmed.isEmpty()) return "";
-        // Chinese already comes back punctuated (，。); the English casing and
-        // sentence rules below would only add a stray "." to it.
-        if (hasChinese(trimmed)) return trimmed;
+        // Chinese comes back punctuated (，。) — except that trailing 。 is
+        // sometimes lost; restore it so the sentence boundary survives, but
+        // apply no English casing/splitting rules to CJK text.
+        if (hasChinese(trimmed)) {
+            String zh = trimmed;
+            while (zh.endsWith("，")) zh = zh.substring(0, zh.length() - 1).trim();
+            if (!zh.isEmpty() && !endsWithTerminator(zh)) return zh + "。";
+            return zh;
+        }
         String[] sentences = splitSentences(trimmed);
         StringBuilder out = new StringBuilder(trimmed.length() + 16);
         boolean first = true;
@@ -341,11 +397,10 @@ public final class AsrTextNormalizer {
                 out[i] = mergePunct(token, capital(lower));
                 capitalized = true;
             }
-            // 4. numbers: "q4" handled above; word-numbers under ten digitized
-            if (!capitalized) {
-                String digit = wordNumberToDigit(lower);
-                if (digit != null) out[i] = mergePunct(token, digit);
-            }
+            // 4. numbers: NEVER converted ("dua" stays "dua") — rewriting a
+            //    recognized word to a digit changes transcribed content and
+            //    can corrupt meaning ("dua kali" is not always a count);
+            //    only the CASING of q1-q4 is fixed (see isQuarter above)
             // 5. shout-case tokens (not acronyms, not sentence starts) relax
             //    to normal sentence case
             if (!capitalized && !isSentenceStart && isAllUpper(core) && core.length() >= 2) {
@@ -520,17 +575,6 @@ public final class AsrTextNormalizer {
         return false;
     }
 
-    private static String wordNumberToDigit(String w) {
-        for (int i = 0; i < NUMBER_WORDS.length; i++) {
-            if (w.equals(NUMBER_WORDS[i])) return String.valueOf(i);
-        }
-        // BM "satu"=1 … "sembilan"=9
-        for (int i = 0; i < BM_NUMBER_WORDS.length; i++) {
-            if (w.equals(BM_NUMBER_WORDS[i])) return String.valueOf(i + 1);
-        }
-        return null;
-    }
-
     // ---------------- string helpers ----------------
 
     private static String upper(String s) { return s.toUpperCase(); }
@@ -620,6 +664,78 @@ public final class AsrTextNormalizer {
             }
         }
         return prev + " " + inc;
+    }
+
+    /**
+     * Strips the OVERLAP from the head of an incoming chunk: when the
+     * recorder prepends the previous chunk's 1s tail, ILMU ASR returns that
+     * re-heard text again at the START of the new chunk. Finds the longest
+     * run (2..8 words) that is both a SUFFIX of the previous chunk's text
+     * and a PREFIX of the incoming chunk's text, and removes it from the
+     * incoming text. Returns the incoming text unchanged when no overlap
+     * matches — a wrong cut is worse than a duplicate.
+     */
+    public static String stripChunkOverlap(String previousRaw, String incomingRaw) {
+        if (previousRaw == null || previousRaw.trim().isEmpty()) {
+            return incomingRaw == null ? "" : incomingRaw.trim();
+        }
+        if (incomingRaw == null || incomingRaw.trim().isEmpty()) return "";
+        String prev = previousRaw.trim();
+        String inc = incomingRaw.trim();
+        if (hasChinese(prev) || hasChinese(inc)) {
+            return stripChunkOverlapChinese(prev, inc);
+        }
+        String[] prevWords = wordsOf(prev);
+        String[] incWords = wordsOf(inc);
+        int max = Math.min(8, Math.min(prevWords.length, incWords.length));
+        for (int n = max; n >= 2; n--) {
+            boolean same = true;
+            for (int k = 0; k < n; k++) {
+                if (!prevWords[prevWords.length - n + k].equalsIgnoreCase(incWords[k])) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = n; i < incWords.length; i++) {
+                    if (sb.length() > 0) sb.append(' ');
+                    sb.append(incWords[i]);
+                }
+                return sb.toString();
+            }
+        }
+        return inc;
+    }
+
+    /**
+     * Chinese variant of stripChunkOverlap: text has no spaces, so the
+     * overlap is matched as a raw character suffix/prefix run (4..16 chars,
+     * about 1 second of speech). The match is exact; no cut is made when
+     * nothing matches.
+     */
+    private static String stripChunkOverlapChinese(String prev, String inc) {
+        int max = Math.min(16, Math.min(prev.length(), inc.length()));
+        for (int n = max; n >= 4; n--) {
+            String tail = prev.substring(prev.length() - n);
+            if (inc.startsWith(tail)) {
+                return inc.substring(n).trim();
+            }
+        }
+        return inc;
+    }
+
+    /** Splits into non-empty word tokens (single spaces). */
+    private static String[] wordsOf(String s) {
+        String[] rough = s.split("\\s+");
+        int n = 0;
+        for (int i = 0; i < rough.length; i++) if (!rough[i].isEmpty()) n++;
+        String[] exact = new String[n];
+        int j = 0;
+        for (int i = 0; i < rough.length; i++) {
+            if (!rough[i].isEmpty()) exact[j++] = rough[i];
+        }
+        return exact;
     }
 
     /**
