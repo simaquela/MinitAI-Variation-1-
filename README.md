@@ -23,7 +23,7 @@ The Chrome companion connects to `http://localhost:8090` for sign-in and capture
 3. Open **MinitAI Meeting Companion** and sign in with the local demo account `admin` / `admin123`. In a Meet, Teams, or Zoom test meeting, turn on captions and enable **Sync live captions** in the companion. Caption capture works without an ILMU API key.
 4. Copy the captured transcript from the side panel. In your Render tab, open **New meeting → Paste or upload**, paste the transcript, and choose **Continue to draft review**. Review the minutes and tasks, then click **Approve and save meeting** to save them on Render.
 
-**[Download the judging ZIP for the local server and Chrome extension](docs/downloads/MinitAI-Judging.zip?raw=1)**
+**[Download the judging ZIP for the local server and Chrome extension](docs/downloads/MinitAI-Judging.zip?raw=1)** (optional, but highly recommended for the Chrome extension demo).
 
 ### Option B — Download and run on localhost
 
