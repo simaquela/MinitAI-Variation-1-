@@ -11,12 +11,19 @@ import minitai.exception.InvalidQuestionException;
 import minitai.exception.InvalidTeamException;
 import minitai.exception.InvalidMeetingException;
 import minitai.exception.InvalidRegistrationException;
+import minitai.exception.InvalidSubmissionException;
+import minitai.exception.SubmissionNotFoundException;
 import minitai.exception.InvalidTranscriptException;
 import minitai.exception.MeetingNotFoundException;
 import minitai.exception.TaskNotFoundException;
 import minitai.exception.TeamNotFoundException;
 import minitai.exception.UnauthorizedActionException;
+import minitai.model.AIReview;
 import minitai.model.ChannelMessage;
+import minitai.model.HumanReview;
+import minitai.model.Review;
+import minitai.model.ReviewCriteria;
+import minitai.model.Submission;
 import minitai.model.ChatTurn;
 import minitai.model.Department;
 import minitai.model.DepartmentLead;
@@ -72,11 +79,13 @@ public class WorkspaceService {
     private final CapacityAdvisor capacityAdvisor;
     private final AssistantAgent assistantAgent;   // Lambtae, the in-app assistant
     private final MeetingPlanner planner;          // agenda drafts, weekly report, calendar
+    private final SubmissionReviewer reviewer;     // AI review of submitted work + review criteria
 
     public WorkspaceService(FileManager fileManager, FileManager demoFileManager,
                             IlmuAiService aiService, ReportGenerator reportGenerator,
                             MeetingAssistant assistant, TeamStore teams, CapacityAdvisor capacityAdvisor,
-                            AssistantAgent assistantAgent, MeetingPlanner planner) {
+                            AssistantAgent assistantAgent, MeetingPlanner planner,
+                            SubmissionReviewer reviewer) {
         this.fileManager = fileManager;
         this.demoFileManager = demoFileManager;
         this.aiService = aiService;
@@ -86,6 +95,7 @@ public class WorkspaceService {
         this.capacityAdvisor = capacityAdvisor;
         this.assistantAgent = assistantAgent;
         this.planner = planner;
+        this.reviewer = reviewer;
         this.sample = new SampleWorkspace(demoFileManager);
         // first start after the upgrade: the shared data becomes "Default team"
         teams.ensureDefaultTeam(fileManager.getUsers(), fileManager.getUserCount());
@@ -960,6 +970,10 @@ public class WorkspaceService {
         FileManager fileManager = ws.getData();
         Task task = fileManager.findTask(taskId);
         if (task == null) throw new TaskNotFoundException(taskId);
+        if (!task.isCompleted() && ws instanceof TeamWorkspace && !ws.canManage(user)) {
+            throw new UnauthorizedActionException("In a team, a task is done when its work is approved. "
+                    + "Submit your work for review in the MinitAI workspace instead.");
+        }
         if ("COMPLETED".equals(task.getStatus())) {
             fileManager.rebuildDepartmentTasks();
             Department dept = fileManager.resolveDepartment(task.getDepartmentName());
@@ -981,6 +995,7 @@ public class WorkspaceService {
         Task gone = fileManager.findTask(taskId);
         fileManager.deleteTask(taskId == null ? "" : taskId.trim());
         fileManager.deleteCommentsFor(taskId == null ? "" : taskId.trim());
+        fileManager.deleteSubmissionsFor(taskId == null ? "" : taskId.trim());
         fileManager.rebuildDepartmentTasks();
         record(ws, taskId.trim(), user, TaskEvent.DELETED, gone == null ? "" : "\"" + gone.getTitle() + "\"");
     }
@@ -991,6 +1006,235 @@ public class WorkspaceService {
                    minitai.exception.InvalidDepartmentNameException {
         requireManager(user, ws, "rename departments");
         return ws.getData().renameDepartment(routingKey, newName);
+    }
+
+    // ---------------- work submissions and reviews ----------------
+
+    /**
+     * Hands in work for a task. The submitter must own the task (an unassigned
+     * task is taken by the submitter). The work then goes through the AI review
+     * stage at once: a score of AIReview.PASS_SCORE or more sends it on to a
+     * human reviewer, a lower score returns it with feedback and suggestions.
+     * A newer attempt replaces an older one that is still open.
+     *
+     * @return { Submission, AIReview, fallback message or null }
+     */
+    public Object[] submitWork(User user, Workspace ws, String taskId, String content, String link, String lang)
+            throws UnauthorizedActionException, TaskNotFoundException, InvalidSubmissionException {
+        Submission sub;
+        Task task;
+        ReviewCriteria criteria;
+        synchronized (this) {
+            requireEditor(user, ws);
+            FileManager data = ws.getData();
+            task = data.findTask(taskId);
+            if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+            if (task.isCompleted()) throw new InvalidSubmissionException("Task " + task.getTaskId() + " is already done.");
+            if (!task.getAssignee().isEmpty() && !task.isAssignedTo(user.getUsername())) {
+                throw new InvalidSubmissionException("Task " + task.getTaskId() + " belongs to "
+                        + displayNameIn(ws, task.getAssignee()) + ". Only the owner of a task can hand in its work.");
+            }
+            String text = content == null ? "" : content.trim();
+            String url = link == null ? "" : link.trim();
+            if (text.isEmpty()) throw new InvalidSubmissionException("Describe the work you did before submitting.");
+            if (text.length() > Submission.MAX_CONTENT) {
+                throw new InvalidSubmissionException("The submission is too long (" + Submission.MAX_CONTENT + " characters at most).");
+            }
+            if (url.length() > Submission.MAX_LINK) throw new InvalidSubmissionException("The link is too long.");
+            if (!url.isEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
+                throw new InvalidSubmissionException("The link must start with http:// or https://.");
+            }
+            Submission[] earlier = data.getSubmissionsFor(task.getTaskId());
+            for (int i = 0; i < earlier.length; i++) {
+                if (earlier[i].isOpen()) earlier[i].setStatus(Submission.SUPERSEDED);
+            }
+            if (task.getAssignee().isEmpty()) {
+                task.setAssignee(user.getUsername());
+                data.saveTasks();
+                record(ws, task.getTaskId(), user, TaskEvent.ASSIGNED, "to " + displayNameIn(ws, user.getUsername()));
+            }
+            sub = new Submission(data.nextSubmissionId(), task.getTaskId(), user.getUsername(), earlier.length + 1,
+                    now(), text, url, Submission.AI_CHECKING, false);
+            if (!data.addSubmission(sub)) throw new InvalidSubmissionException("This workspace has no room for more submissions.");
+            record(ws, task.getTaskId(), user, TaskEvent.SUBMITTED, sub.getId() + ", attempt " + sub.getAttempt());
+            criteria = data.criteriaForDepartment(task.getDepartmentName());
+        }
+        // the AI call runs outside the lock, like the other AI features
+        Object[] result = reviewer.review(ws.getData(), ws.getName(), task, sub, criteria, lang, now());
+        AIReview review = (AIReview) result[0];
+        synchronized (this) {
+            FileManager data = ws.getData();
+            data.addReview(review);
+            if (Submission.AI_CHECKING.equals(sub.getStatus())) sub.setStatus(review.nextStatus());
+            data.saveSubmissions();
+            record(ws, task.getTaskId(), user, TaskEvent.AI_REVIEWED, sub.getId() + ": " + review.getScore() + "/100, "
+                    + (review.isPassed() ? "sent to a reviewer" : "changes needed"));
+        }
+        return new Object[] { sub, review, result[1] };
+    }
+
+    /**
+     * After the AI asked for changes, the submitter may still send the same work
+     * to a human reviewer (the reviewer sees that the AI disagreed).
+     */
+    public synchronized Submission sendToReviewer(User user, Workspace ws, String submissionId)
+            throws UnauthorizedActionException, SubmissionNotFoundException, InvalidSubmissionException {
+        requireEditor(user, ws);
+        Submission sub = ws.getData().findSubmission(submissionId);
+        if (sub == null) throw new SubmissionNotFoundException(submissionId == null ? "(blank)" : submissionId);
+        if (!sub.getUsername().equalsIgnoreCase(user.getUsername())) {
+            throw new UnauthorizedActionException("Only the person who submitted the work can send it on.");
+        }
+        if (!Submission.AI_RETURNED.equals(sub.getStatus())) {
+            throw new InvalidSubmissionException("Only work the AI returned can be sent to a reviewer this way.");
+        }
+        sub.setStatus(Submission.WAITING_REVIEW);
+        sub.setForced(true);
+        ws.getData().saveSubmissions();
+        record(ws, sub.getTaskId(), user, TaskEvent.SUBMITTED, sub.getId() + " sent to a reviewer despite the AI check");
+        return sub;
+    }
+
+    /**
+     * The human review stage (workspace managers). Approving marks the task
+     * COMPLETED; returning needs feedback so the submitter knows what to change.
+     */
+    public synchronized HumanReview reviewSubmission(User user, Workspace ws, String submissionId, boolean approve,
+                                                     String feedback, String suggestions)
+            throws UnauthorizedActionException, SubmissionNotFoundException, InvalidSubmissionException,
+                   TaskNotFoundException {
+        requireManager(user, ws, "review submitted work");
+        FileManager data = ws.getData();
+        Submission sub = data.findSubmission(submissionId);
+        if (sub == null) throw new SubmissionNotFoundException(submissionId == null ? "(blank)" : submissionId);
+        if (!sub.isWaitingForHuman()) {
+            throw new InvalidSubmissionException("Submission " + sub.getId() + " is not waiting for a review.");
+        }
+        String fb = feedback == null ? "" : feedback.trim();
+        String sg = suggestions == null ? "" : suggestions.trim();
+        if (!approve && fb.isEmpty()) {
+            throw new InvalidSubmissionException("Write feedback so the submitter knows what to change.");
+        }
+        if (fb.length() > Review.MAX_TEXT || sg.length() > Review.MAX_TEXT) {
+            throw new InvalidSubmissionException("Feedback and suggestions can be at most " + Review.MAX_TEXT + " characters each.");
+        }
+        Task task = data.findTask(sub.getTaskId());
+        if (task == null) throw new TaskNotFoundException(sub.getTaskId());
+        HumanReview review = new HumanReview(sub.getId(), user.getUsername(), now(), approve, fb, sg);
+        data.addReview(review);
+        sub.setStatus(review.nextStatus());
+        data.saveSubmissions();
+        record(ws, task.getTaskId(), user, TaskEvent.REVIEWED, sub.getId() + (approve ? " approved" : " returned for changes"));
+        if (approve && !task.isCompleted()) {
+            data.toggleTask(task.getTaskId());
+            data.rebuildDepartmentTasks();
+            record(ws, task.getTaskId(), user, TaskEvent.COMPLETED, "work " + sub.getId() + " approved");
+        }
+        return review;
+    }
+
+    /** Work waiting for a human reviewer (managers only), oldest first. */
+    public synchronized Submission[] reviewQueue(User user, Workspace ws) throws UnauthorizedActionException {
+        requireManager(user, ws, "review submitted work");
+        return ws.getData().getWaitingSubmissions();
+    }
+
+    /** Every attempt handed in for a task, oldest first (anyone who can open the workspace). */
+    public synchronized Submission[] submissionsFor(Workspace ws, String taskId) throws TaskNotFoundException {
+        if (ws.getData().findTask(taskId) == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        return ws.getData().getSubmissionsFor(taskId.trim());
+    }
+
+    public synchronized Submission findSubmission(Workspace ws, String submissionId) throws SubmissionNotFoundException {
+        Submission sub = ws.getData().findSubmission(submissionId);
+        if (sub == null) throw new SubmissionNotFoundException(submissionId == null ? "(blank)" : submissionId);
+        return sub;
+    }
+
+    public synchronized Review[] reviewsOf(Workspace ws, String submissionId) {
+        return ws.getData().getReviewsFor(submissionId);
+    }
+
+    /** The newest submission of a task, or null. */
+    public synchronized Submission latestSubmission(Workspace ws, String taskId) {
+        return ws.getData().latestSubmissionFor(taskId);
+    }
+
+    /**
+     * Tasks the user can hand in work for: their own open tasks plus the
+     * unassigned open ones, most urgent first.
+     */
+    public synchronized Task[] submittableTasks(User user, Workspace ws) {
+        Task[] open = ws.getData().getOpenTasksByDueDate();
+        int n = 0;
+        for (int i = 0; i < open.length; i++) {
+            if (open[i].isAssignedTo(user.getUsername()) || open[i].getAssignee().isEmpty()) n++;
+        }
+        Task[] out = new Task[n];
+        int k = 0;
+        for (int i = 0; i < open.length; i++) {
+            if (open[i].isAssignedTo(user.getUsername()) || open[i].getAssignee().isEmpty()) out[k++] = open[i];
+        }
+        return out;
+    }
+
+    // ---------------- review criteria ----------------
+
+    /** ALL or the name of an existing department, else InvalidSubmissionException. */
+    private String checkScope(Workspace ws, String scope) throws InvalidSubmissionException {
+        String s = scope == null || scope.trim().isEmpty() ? ReviewCriteria.ALL : scope.trim();
+        if (ReviewCriteria.ALL.equalsIgnoreCase(s)) return ReviewCriteria.ALL;
+        Department d = ws.getData().resolveDepartment(s);
+        if (d == null) throw new InvalidSubmissionException("There is no department called '" + s + "'.");
+        return d.getName();
+    }
+
+    /** The saved criteria of the workspace (anyone who can open it). */
+    public synchronized ReviewCriteria[] reviewCriteria(Workspace ws) {
+        return ws.getData().getAllCriteria();
+    }
+
+    /**
+     * Drafts review criteria from the manager's references and what MinitAI
+     * knows about the company (managers). Only returned; saveReviewCriteria keeps it.
+     *
+     * @return { scope, criteria, aiSource, fallback message or null }
+     */
+    public String[] draftReviewCriteria(User user, Workspace ws, String scope, String references, String lang)
+            throws UnauthorizedActionException, InvalidSubmissionException {
+        String key;
+        synchronized (this) {
+            requireManager(user, ws, "set review criteria");
+            key = checkScope(ws, scope);
+            if (references != null && references.length() > ReviewCriteria.MAX_REFERENCES) {
+                throw new InvalidSubmissionException("The references are too long (" + ReviewCriteria.MAX_REFERENCES
+                        + " characters at most). Paste the most important rules.");
+            }
+        }
+        String[] r = reviewer.inferCriteria(ws.getData(), ws.getName(), key, references, lang);
+        return new String[] { key, r[0], r[1], r[2] };
+    }
+
+    /** Saves (or, with an empty checklist, removes) the criteria of one scope (managers). */
+    public synchronized ReviewCriteria saveReviewCriteria(User user, Workspace ws, String scope, String references,
+                                                          String criteria, String source)
+            throws UnauthorizedActionException, InvalidSubmissionException {
+        requireManager(user, ws, "set review criteria");
+        String key = checkScope(ws, scope);
+        String refs = references == null ? "" : references.trim();
+        String list = criteria == null ? "" : criteria.trim();
+        if (refs.length() > ReviewCriteria.MAX_REFERENCES) throw new InvalidSubmissionException("The references are too long.");
+        if (list.length() > ReviewCriteria.MAX_CRITERIA) {
+            throw new InvalidSubmissionException("The criteria are too long (" + ReviewCriteria.MAX_CRITERIA + " characters at most).");
+        }
+        if (list.isEmpty()) {
+            ws.getData().removeCriteria(key);
+            return null;
+        }
+        String src = IlmuAiService.SOURCE_LIVE.equals(source) || IlmuAiService.SOURCE_OFFLINE.equals(source) ? source : "MANUAL";
+        ReviewCriteria c = new ReviewCriteria(key, refs, list, src, user.getUsername(), now());
+        if (!ws.getData().putCriteria(c)) throw new InvalidSubmissionException("No room for more review criteria.");
+        return c;
     }
 
     // ---------------- people, owners and task history ----------------

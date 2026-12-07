@@ -60,6 +60,15 @@
       <button class="sp-userchip__logout" id="logoutBtn" title="Log out" data-sp-i18n-title="login.logout">Log out</button>
     </div>
 
+    <!-- Meeting / Workspace switch (shown once signed in) -->
+    <div class="sp-tabs" id="viewTabs" role="tablist" hidden>
+      <button type="button" class="sp-tab is-active" role="tab" id="tabMeeting" aria-selected="true" data-view="meeting" data-sp-i18n="tab.meeting">Meeting</button>
+      <button type="button" class="sp-tab" role="tab" id="tabWork" aria-selected="false" data-view="work">
+        <span data-sp-i18n="tab.work">Workspace</span> <span class="sp-pill" id="workBadge" hidden>0</span>
+      </button>
+    </div>
+
+    <div id="meetingView">
     <!-- Capture section -->
     <section class="sp-card">
       <div class="sp-card__title" data-sp-i18n="cap.title">Live Transcription</div>
@@ -147,8 +156,31 @@
     </a>
     <a class="sp-dashboard-link" href="http://localhost:8090" target="_blank" rel="noopener" data-sp-i18n="act.open">
       Open Full Kanban Dashboard ↗
-    </a>  </main>
+    </a>
+    </div>
+
+    <!-- Workspace: hand in work, AI review, then a manager approves it -->
+    <div id="workView" hidden>
+      <section class="sp-card">
+        <label class="sp-field-row">
+          <span class="sp-field-label" data-sp-i18n="work.ws">Workspace</span>
+          <select class="sp-select" id="workWs"></select>
+        </label>
+        <div class="sp-seg" role="tablist" id="workSeg">
+          <button type="button" class="sp-seg__btn is-active" data-pane="mine" data-sp-i18n="work.mine">My work</button>
+          <button type="button" class="sp-seg__btn" data-pane="queue" id="segQueue" hidden><span data-sp-i18n="work.queue">To review</span> <span class="sp-pill" id="queueBadge">0</span></button>
+          <button type="button" class="sp-seg__btn" data-pane="criteria" id="segCriteria" hidden data-sp-i18n="work.criteria">Review criteria</button>
+        </div>
+        <p class="sp-hint" id="workHint" data-sp-i18n="work.hint">Hand in the work for a task here. ILMU AI checks it first, then a manager approves it and the task is done.</p>
+      </section>
+
+      <div id="paneMine"></div>
+      <div id="paneQueue" hidden></div>
+      <div id="paneCriteria" hidden></div>
+    </div>
+  </main>
 
   <script src="sidepanel.js"></script>
+  <script src="workspace-panel.js"></script>
 </body>
 </html>

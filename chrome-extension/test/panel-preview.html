@@ -29,9 +29,14 @@
     const doc = new DOMParser().parseFromString(html, 'text/html');
     doc.querySelectorAll('script').forEach((s) => s.remove());
     document.body.insertAdjacentHTML('beforeend', doc.body.innerHTML);
-    const s = document.createElement('script');
-    s.src = '../sidepanel.js';
-    document.body.appendChild(s);
+    // load the panel scripts in order (workspace-panel.js uses sidepanel.js globals)
+    const load = (src) => new Promise((done) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = done;
+      document.body.appendChild(s);
+    });
+    load('../sidepanel.js').then(() => load('../workspace-panel.js'));
   });
 </script>
 </body>

@@ -21,7 +21,7 @@ java  -cp out minitai.server.AppServer                            # console menu
 | Classes & objects | 68 classes in `src/minitai/` (model / service / storage / server / console / exception) |
 | Inheritance & polymorphism | `Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`; `Workspace` → `PersonalWorkspace`/`TeamWorkspace`/`SampleWorkspace`; `Message` → `ChannelMessage`/`TaskComment` |
 | Custom exceptions | 20+ in `exception/`, thrown and caught — see the demo recipes below |
-| Text files | `users.txt`, `teams.txt`, `team_members.txt`; per workspace: `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt`, `task_history.txt`; reports in `reports/` |
+| Text files | `users.txt`, `teams.txt`, `team_members.txt`; per workspace: `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt`, `task_history.txt`, `submissions.txt`, `reviews.txt`, `review_criteria.txt`; reports in `reports/` |
 | Text menu (Scanner) | `console/ConsoleMenu.java` |
 | HTTP server | `server/AppServer.java` (`com.sun.net.httpserver`) |
 | AI through one class | `service/AIHelper.java` — `String ask(String prompt)` + `transcribe(...)`, `HttpURLConnection`, JSON with `indexOf`/`substring` |

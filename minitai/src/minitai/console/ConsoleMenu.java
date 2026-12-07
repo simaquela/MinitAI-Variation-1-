@@ -172,8 +172,14 @@ public class ConsoleMenu {
             System.out.println("22. Upcoming meetings" + (current.canManage(user) ? ": list, plan, draft an agenda or remove" : ""));
             System.out.println("23. Weekly progress report (saved to reports/)");
             System.out.println("24. Export the calendar (.ics) of planned meetings and due dates");
+            if (current.canEdit(user)) {
+                System.out.println("25. Submit work for a task (AI review, then a manager approves it)");
+            }
+            if (current.canManage(user)) {
+                System.out.println("26. Review submitted work / set review criteria");
+            }
             System.out.println(" 0. Logout");
-            Integer choice = readInt("Choose an option: ", 0, 24);
+            Integer choice = readInt("Choose an option: ", 0, 26);
             if (choice == null) return;
             try {
                 switch (choice) {
@@ -201,6 +207,8 @@ public class ConsoleMenu {
                     case 22: upcomingMeetings(user); break;
                     case 23: weeklyReport(user); break;
                     case 24: exportCalendar(user); break;
+                    case 25: submitWork(user); break;      // guests get UnauthorizedActionException
+                    case 26: reviewWork(user); break;      // members get UnauthorizedActionException
                     default:
                         System.out.println("Logged out.");
                         return;
@@ -643,6 +651,115 @@ public class ConsoleMenu {
         Task t = workspace.assignTask(user, current, id, who);
         System.out.println(t.getTaskId() + (t.getAssignee().isEmpty() ? " is now unassigned."
                 : " is now assigned to " + workspace.displayNameIn(current, t.getAssignee()) + "."));
+    }
+
+    // ---------------- work submissions ----------------
+
+    /** Prints one review stage (AI or human, polymorphic headline). */
+    private void printReview(minitai.model.Review r) {
+        System.out.println("   " + r.getHeadline() + "  [" + r.getTimestamp() + "]");
+        if (!r.getFeedback().isEmpty()) System.out.println("   Feedback: " + r.getFeedback());
+        if (r instanceof minitai.model.AIReview) {
+            String[] checks = ((minitai.model.AIReview) r).getCheckList();
+            for (int i = 0; i < checks.length; i++) System.out.println("     " + checks[i]);
+        }
+        String[] tips = r.getSuggestionList();
+        for (int i = 0; i < tips.length; i++) System.out.println("   * " + tips[i]);
+    }
+
+    /** Hands in work for one of the user's tasks; the AI reviews it at once. */
+    private void submitWork(User user) throws Exception {
+        WorkspaceService.requireEditor(user, current);
+        Task[] list = workspace.submittableTasks(user, current);
+        System.out.println(LINE);
+        System.out.println("TASKS YOU CAN SUBMIT WORK FOR - " + current.getName());
+        if (list.length == 0) System.out.println("(no open tasks assigned to you or unassigned)");
+        for (int i = 0; i < list.length; i++) {
+            minitai.model.Submission last = workspace.latestSubmission(current, list[i].getTaskId());
+            System.out.println(String.format(" %-6s %-12s %-15s %s", list[i].getTaskId(), list[i].getDepartmentName(),
+                    last == null ? "not submitted" : last.getStatus(), list[i].getTitle()));
+        }
+        System.out.println(LINE);
+        String id = readLine("Task ID (Enter to go back): ");
+        if (id == null || id.trim().isEmpty()) return;
+        minitai.model.Submission last = workspace.latestSubmission(current, id.trim());
+        if (last != null && "AI_RETURNED".equals(last.getStatus())) {
+            String send = readLine("The AI asked for changes on " + last.getId() + ". Send it to a reviewer anyway? (y/N): ");
+            if (send != null && send.trim().equalsIgnoreCase("y")) {
+                workspace.sendToReviewer(user, current, last.getId());
+                System.out.println(last.getId() + " is now waiting for a reviewer.");
+                return;
+            }
+        }
+        System.out.println("Describe the work you did. End with a line containing only a dot (.)");
+        StringBuilder sb = new StringBuilder();
+        while (true) {
+            String line = readLine("");
+            if (line == null || line.trim().equals(".")) break;
+            sb.append(line).append('\n');
+        }
+        String link = readLine("Link to the file or document (optional): ");
+        System.out.println("ILMU AI is reviewing your work...");
+        Object[] r = workspace.submitWork(user, current, id, sb.toString(), link, "en");
+        minitai.model.Submission sub = (minitai.model.Submission) r[0];
+        if (r[2] != null) System.out.println("Note: " + r[2]);
+        System.out.println(sub.getId() + " (attempt " + sub.getAttempt() + ") -> " + sub.getStatus());
+        printReview((minitai.model.Review) r[1]);
+    }
+
+    /** Managers: approve or return waiting work, or set the review criteria of a department. */
+    private void reviewWork(User user) throws Exception {
+        WorkspaceService.requireManager(user, current, "review submitted work");
+        minitai.model.Submission[] queue = workspace.reviewQueue(user, current);
+        System.out.println(LINE);
+        System.out.println("WORK WAITING FOR REVIEW - " + current.getName());
+        if (queue.length == 0) System.out.println("(nothing is waiting)");
+        for (int i = 0; i < queue.length; i++) {
+            System.out.println(String.format(" %-6s %-6s by %-14s attempt %d%s", queue[i].getId(), queue[i].getTaskId(),
+                    workspace.displayNameIn(current, queue[i].getUsername()), queue[i].getAttempt(),
+                    queue[i].isForced() ? "  (sent on despite the AI check)" : ""));
+        }
+        System.out.println(LINE);
+        String id = readLine("Submission ID to review, C for review criteria (Enter to go back): ");
+        if (id == null || id.trim().isEmpty()) return;
+        if (id.trim().equalsIgnoreCase("c")) {
+            reviewCriteria(user);
+            return;
+        }
+        minitai.model.Submission sub = workspace.findSubmission(current, id);
+        System.out.println("Work handed in by " + workspace.displayNameIn(current, sub.getUsername()) + ":");
+        System.out.println(sub.getContent());
+        if (!sub.getLink().isEmpty()) System.out.println("Link: " + sub.getLink());
+        minitai.model.Review[] reviews = workspace.reviewsOf(current, sub.getId());
+        for (int i = 0; i < reviews.length; i++) printReview(reviews[i]);
+        String decision = readLine("A = approve (task becomes done), R = return for changes: ");
+        if (decision == null || decision.trim().isEmpty()) return;
+        boolean approve = decision.trim().equalsIgnoreCase("a");
+        String feedback = readLine(approve ? "Feedback (optional): " : "Feedback (what is wrong): ");
+        String suggestions = approve ? "" : readLine("Suggestions (separate with ;): ");
+        workspace.reviewSubmission(user, current, sub.getId(), approve, feedback,
+                suggestions == null ? "" : suggestions.replace(";", "\n"));
+        System.out.println(sub.getId() + (approve ? " approved, the task is done." : " returned with your feedback."));
+    }
+
+    /** Managers: paste rules / references, let ILMU AI infer the criteria, then save them. */
+    private void reviewCriteria(User user) throws Exception {
+        String scope = readLine("Department (blank = every department): ");
+        System.out.println("Paste your references and rules. End with a line containing only a dot (.)");
+        StringBuilder refs = new StringBuilder();
+        while (true) {
+            String line = readLine("");
+            if (line == null || line.trim().equals(".")) break;
+            refs.append(line).append('\n');
+        }
+        String[] draft = workspace.draftReviewCriteria(user, current, scope, refs.toString(), "en");
+        if (draft[3] != null) System.out.println("Note: " + draft[3]);
+        System.out.println("Criteria for " + draft[0] + ":");
+        System.out.println(draft[1]);
+        String ok = readLine("Save these criteria? (y/N): ");
+        if (ok == null || !ok.trim().equalsIgnoreCase("y")) return;
+        workspace.saveReviewCriteria(user, current, draft[0], refs.toString(), draft[1], draft[2]);
+        System.out.println("Saved. New submissions in " + draft[0] + " are reviewed against them.");
     }
 
     /** Corrects a saved task; Enter keeps a value (managers only, checked in Java). */

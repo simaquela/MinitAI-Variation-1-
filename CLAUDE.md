@@ -62,7 +62,7 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   tasks, departments, messages). Every API call carries `?ws=`; `WorkspaceService.workspaceFor`
   checks membership. Permissions come from the Workspace subclass (`canView/canEdit/canManage`),
   not from the account role: Personal owner = everything; team MANAGER = meetings, delete,
-  rename, members; team MEMBER = toggle, comment, chat; guest = sample, read-only.
+  rename, members, review work; team MEMBER = submit work, re-open, comment, chat; guest = sample, read-only.
   `teams.txt` + `team_members.txt` are handled by `TeamStore`.
 - Only a Meeting Host can create a team (`canCreateTeams()`); anyone with an account joins
   with the 6-character invite code. The owner stays a manager and cannot leave.
@@ -105,6 +105,14 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   fallback; managers edit and save it), weekly progress report (Java counts, AI summary, saved to
   `reports/*_weekly_*.txt`) and an `.ics` calendar export. The task page has a Board / Timeline view
   (tasks grouped by the meeting they came from).
+- **Work review** (`Submission`, `Review` → `AIReview`/`HumanReview`, `ReviewCriteria`, `SubmissionReviewer`;
+  `submissions.txt`, `reviews.txt`, `review_criteria.txt` per workspace; extension Workspace tab in
+  `chrome-extension/workspace-panel.js`): the owner of a task (an unassigned task is taken on submit) hands in
+  work; ILMU AI scores it against the department's criteria, the task and its meeting minutes (offline: Java
+  keyword check); score >= `AIReview.PASS_SCORE` goes to a manager, else back with suggestions (the submitter
+  may send it on anyway, flagged `forced`). Managers approve (task COMPLETED) or return it (feedback required).
+  In a TEAM workspace members cannot mark a task done directly any more (`toggleTask` refuses). Managers set
+  criteria: references + company knowledge (departments, recent minutes) → AI draft → edit → save.
 - Languages: UI is EN / BM / 中文 (`lang.js` has `en`, `ms`, `zh`; the extension's `SP_I18N` too).
   ASR accepts `en`, `ms`, `manglish`, `zh`; minutes language follows the UI (`en`/`ms`/`zh`).
 - Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
