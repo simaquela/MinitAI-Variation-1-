@@ -2,6 +2,8 @@
 
 Turn Malay, English, Manglish and Chinese meetings into actionable department tasks, powered by ILMU AI.
 
+> **Personal workspace is back (2026-12-07).** Every account again has a private *Personal* workspace (`PersonalWorkspace`, `P-<username>`, `personal/<username>/`) where its owner can do everything: record, analyse with ILMU AI, assign and finish tasks. Employees, who cannot analyse meetings inside their company, use it for their own meetings; the record and review pages offer *Open my Personal workspace*. The switcher shows companies first, then Personal; a new account starts in Personal until it joins a company. The review page no longer asks ILMU AI to analyse when the person may not save the meeting.
+
 > **Company structure round (2026-12-07).** No more Personal workspace: every account works inside a company, in a department, with a position.
 > - **Three positions** (abstract `CompanyRole` with `ManagementRole`, `SupervisorRole`, `EmployeeRole`, stored in `team_members.txt`): **management** runs the company (places people in departments, invite code, every department); a **department supervisor** records meetings for, assigns, reviews and follows one department; an **employee** sees only their department.
 > - **Employees**: the sidebar shows *My tasks* with two tabs, *My tasks* (hand in work) and *<Department>* (everyone's tasks, view only). Work is handed in inside the task itself; there is no separate review page for them, and they never tick a task done.
