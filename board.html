@@ -21,10 +21,19 @@
       </div>
     </header>
 
-    <!-- Personal only: my own tasks here, or the tasks I own in my teams (each labelled with its team) -->
-    <div class="seg my-tabs" id="myTabs" role="tablist" hidden>
-      <button type="button" class="seg__btn" role="tab" data-scope="personal" id="tabPersonal"></button>
-      <button type="button" class="seg__btn" role="tab" data-scope="team" id="tabTeam"></button>
+    <div class="board-toolbar">
+      <!-- Personal only: my own tasks here, or the tasks I own in my teams (each labelled with its team) -->
+      <div class="seg my-tabs" id="myTabs" role="tablist" hidden>
+        <button type="button" class="seg__btn" role="tab" data-scope="personal" id="tabPersonal"></button>
+        <button type="button" class="seg__btn" role="tab" data-scope="team" id="tabTeam"></button>
+      </div>
+      <span class="board-toolbar__spacer"></span>
+      <!-- Board (lanes) or Timeline (one entry per meeting, its tasks under it) -->
+      <div class="seg" id="viewMode" role="group" data-i18n-title="view.label" aria-label="View">
+        <button type="button" class="seg__btn" data-view="board" data-i18n="view.board">Board</button>
+        <button type="button" class="seg__btn" data-view="timeline" data-i18n="view.timeline">Timeline</button>
+      </div>
+      <a class="btn btn--ghost btn--sm" id="calendarBtn" href="#" download="minitai-calendar.ics" data-i18n-title="cal.export.hint" title="Add the planned meetings and task due dates to Google Calendar or Outlook"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M3 11h18"/></svg><span data-i18n="cal.export">Calendar</span></a>
     </div>
 
     <!-- Full department board: every task card with its actions (data from the Java backend) -->
@@ -40,6 +49,7 @@
     const API = 'http://localhost:8090';
 
     let departments = []; // [{name, capacity, pendingCount, tasks:[...]}] straight from /api/dashboard
+    let meetings = [];    // [{meetingId, title, date, ...}] of this workspace, for the timeline
 
     function esc(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -51,6 +61,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         departments = data.departments || [];
+        meetings = data.meetings || [];
         if (MinitAI.isPersonal()) await loadTeamTasks();
         renderBoard();
         focusDepartmentFromHash();
@@ -212,7 +223,100 @@
       }).join('');
     }
 
+    /* ---------- Timeline: one entry per meeting (newest first), its tasks under it by due date ---------- */
+    let view = localStorage.getItem('minitai.boardView') === 'timeline' ? 'timeline' : 'board';
+    document.querySelectorAll('#viewMode [data-view]').forEach(b => b.addEventListener('click', () => {
+      view = b.dataset.view;
+      localStorage.setItem('minitai.boardView', view);
+      renderBoard();
+    }));
+
+    function timelineHtml(tasks, teamMode) {
+      // group by meeting (and team, in the team tab); tasks without a meeting go last
+      const groups = [];
+      tasks.forEach(task => {
+        const key = (teamMode ? task.workspaceId + '/' : '') + (task.meetingId || '');
+        let g = groups.find(x => x.key === key);
+        if (!g) {
+          const m = teamMode ? null : meetings.find(x => x.meetingId === task.meetingId);
+          g = {
+            key, id: task.meetingId || '',
+            title: teamMode ? (task.meetingTitle || '') : (m ? m.title : ''),
+            date: teamMode ? (task.meetingDate || '') : (m ? m.date : ''),
+            team: teamMode ? task.workspaceName : '', tasks: [],
+          };
+          groups.push(g);
+        }
+        g.tasks.push(task);
+      });
+      groups.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      if (!groups.length) return `<p class="lane__empty">${esc(t(teamMode ? 'my.team.none' : 'dash.noTasks'))}</p>`;
+      return `<ol class="tl">${groups.map(g => {
+        const done = g.tasks.filter(task => task.status === 'COMPLETED').length;
+        const pct = Math.round(done / g.tasks.length * 100);
+        g.tasks.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
+        return `<li class="tl__meeting">
+            <div class="tl__date">${g.date ? esc(MinitAI.fmtDate(g.date)) : ''}</div>
+            <div class="tl__body">
+              <div class="tl__head">
+                <h2 class="tl__title">${g.id
+                  ? `<a href="history.html?meeting=${encodeURIComponent(g.id)}">${esc(g.title || g.id)}</a>`
+                  : esc(t('tl.noMeeting'))}</h2>
+                ${g.team ? `<span class="team-tag">${ICONS.users}${esc(g.team)}</span>` : ''}
+                <span class="tl__progress" aria-label="${esc(t('ins.meet.count', { done, all: g.tasks.length }))}">
+                  <span class="tl__bar"><span class="tl__fill" style="width:${pct}%"></span></span>
+                  ${esc(t('ins.meet.count', { done, all: g.tasks.length }))}
+                </span>
+              </div>
+              <ul class="tl__tasks">${g.tasks.map(task => tlTaskHtml(task, teamMode)).join('')}</ul>
+            </div>
+          </li>`;
+      }).join('')}</ol>`;
+    }
+
+    function tlTaskHtml(task, teamMode) {
+      const done = task.status === 'COMPLETED';
+      const canEdit = teamMode ? task.canEdit : MinitAI.canEdit();
+      const toggle = teamMode ? `toggleTeamTask('${esc(task.workspaceId)}', '${esc(task.taskId)}')` : `toggleTask('${esc(task.taskId)}')`;
+      return `<li class="tl-task ${done ? 'is-done' : ''}">
+          ${canEdit
+            ? `<button type="button" class="check-btn ${done ? 'is-checked' : ''}" onclick="${toggle}"
+                aria-label="${esc(done ? t('task.reopen') : t('task.markDoneNamed', { title: task.title }))}" title="${esc(done ? t('task.reopen') : t('task.markDone'))}">${ICONS.check}</button>`
+            : '<span class="check-btn check-btn--static" aria-hidden="true"></span>'}
+          <span class="tl-task__main">
+            <span class="tl-task__title">${esc(task.title)}</span>
+            <span class="tl-task__meta">
+              <span>${esc(task.department || '')}</span>
+              <span>${esc(MinitAI.typeLabel(task))}</span>
+              ${task.assignee && !MinitAI.isPersonal() ? `<span>${esc(task.assigneeName || task.assignee)}</span>` : ''}
+            </span>
+          </span>
+          ${MinitAI.dueChip(task)}
+        </li>`;
+    }
+
+    /* My due dates (Personal) or the whole workspace's, as an .ics file written by Java. */
+    function updateCalendarLink() {
+      const mine = MinitAI.isPersonal() ? 'all' : 'mine';
+      document.getElementById('calendarBtn').href = `${API}/api/calendar.ics?username=${encodeURIComponent(MinitAI.username() || '')}`
+        + `&ws=${encodeURIComponent(MinitAI.workspaceId() || '')}&tasks=${mine}&lang=${encodeURIComponent(MinitAILang.lang)}`;
+    }
+
     function renderBoard() {
+      document.querySelectorAll('#viewMode [data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+      updateCalendarLink();
+      const boardEl = document.getElementById('board');
+      boardEl.classList.toggle('board--timeline', view === 'timeline');
+      if (view === 'timeline') {
+        renderTabs();
+        const teamMode = MinitAI.isPersonal() && scope === 'team';
+        const all = [];
+        if (teamMode) teamTasks.forEach(task => all.push(task));
+        else departments.forEach(dep => dep.tasks.forEach(task => all.push(task)));
+        boardEl.classList.remove('board--personal');
+        boardEl.innerHTML = timelineHtml(all, teamMode);
+        return;
+      }
       if (MinitAI.isPersonal()) { renderPersonalBoard(); return; }
       renderTabs();
       const board = document.getElementById('board');

@@ -1323,6 +1323,10 @@ public class AppServer {
             o.put("workspaceId", ws.getWorkspaceId());
             o.put("workspaceName", ws.getName());
             o.put("canEdit", Json.ofBool(ws.canEdit(user)));
+            // the meeting the task came from, for the timeline view
+            Meeting m = ws.getData().findMeeting(list.getTask(i).getMeetingId());
+            o.put("meetingTitle", m == null ? "" : m.getTitle());
+            o.put("meetingDate", m == null ? "" : m.getDate());
             arr.add(o);
         }
         Json res = Json.newObject();

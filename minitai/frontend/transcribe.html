@@ -184,10 +184,17 @@
         <section class="followup" id="upcomingPanel" aria-labelledby="upcomingTitle">
           <div class="up-head">
             <h2 class="followup__title" id="upcomingTitle" data-i18n="up.title">Upcoming meetings</h2>
+            <span class="up-head__actions">
+            <!-- .ics file from Java: planned meetings + open-task due dates, for Google / Outlook -->
+            <a class="link-btn" id="calendarBtn" href="#" download="minitai-calendar.ics" data-i18n-title="cal.export.hint" title="Add the planned meetings and task due dates to Google Calendar or Outlook">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M3 11h18"/></svg>
+              <span data-i18n="cal.export">Calendar</span>
+            </a>
             <button type="button" class="link-btn" id="planBtn" hidden>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
               <span data-i18n="up.plan">Plan</span>
             </button>
+            </span>
           </div>
           <form class="up-form" id="planForm" hidden novalidate>
             <div class="field">
@@ -1340,11 +1347,103 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
             ${m.agenda ? `<span class="up-item__agenda">${escHub(m.agenda)}</span>` : ''}
           </div>
           <div class="up-item__actions">
+            ${canPlan ? `<button type="button" class="link-btn up-item__agenda-btn" data-up-agenda="${escHub(m.id)}" aria-expanded="${agendaOpen === m.id}">${escHub(t(m.agenda ? 'agenda.edit' : 'agenda.draft'))}</button>` : ''}
             <button type="button" class="btn btn--subtle btn--sm" data-up-start="${escHub(m.id)}">${escHub(t('up.start'))}</button>
             ${canPlan ? `<button type="button" class="icon-btn up-item__remove" data-up-remove="${escHub(m.id)}" aria-label="${escHub(t('up.remove', { title: m.title }))}" title="${escHub(t('up.remove', { title: m.title }))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>` : ''}
           </div>
+          ${agendaOpen === m.id ? agendaEditorHtml(m) : ''}
         </li>`).join('');
     }
+
+    /* ---------- Agenda draft for a planned meeting (Java: MeetingPlanner, ILMU AI with a Java fallback) ---------- */
+    let agendaOpen = null;      // id of the plan whose editor is open
+    let agendaDraft = null;     // { id, text, aiSource, fallbackMessage } from the last draft
+    let agendaBusy = false;
+    function agendaEditorHtml(m) {
+      const d = agendaDraft && agendaDraft.id === m.id ? agendaDraft : null;
+      const text = d ? d.text : (m.agenda || '');
+      const note = agendaBusy ? t('agenda.drafting')
+        : d ? t(d.aiSource === 'ILMU_LIVE' ? 'agenda.byAi' : 'agenda.byJava') : t('agenda.hint');
+      return `<div class="up-agenda">
+          <label class="field__label" for="agendaText">${escHub(t('agenda.label', { title: m.title }))}</label>
+          <textarea class="textarea up-agenda__text" id="agendaText" rows="9" maxlength="2000" ${agendaBusy ? 'disabled' : ''}>${escHub(text)}</textarea>
+          <p class="up-agenda__note" role="status">${escHub(note)}</p>
+          <div class="up-agenda__actions">
+            <button type="button" class="link-btn" data-agenda-redraft="${escHub(m.id)}" ${agendaBusy ? 'disabled' : ''}>${escHub(t(text ? 'agenda.redraft' : 'agenda.draft'))}</button>
+            <span class="up-agenda__spacer"></span>
+            <button type="button" class="btn btn--ghost btn--sm" data-agenda-close>${escHub(t('common.cancel'))}</button>
+            <button type="button" class="btn btn--primary btn--sm" data-agenda-save="${escHub(m.id)}" ${agendaBusy ? 'disabled' : ''}>${escHub(t('agenda.save'))}</button>
+          </div>
+        </div>`;
+    }
+    async function draftAgenda(id) {
+      agendaBusy = true;
+      renderUpcoming();
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/upcoming/agenda`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: MinitAI.username(), ws: MinitAI.workspaceId(), id, lang: MinitAILang.lang }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw data;
+        agendaDraft = { id, text: data.agenda, aiSource: data.aiSource, fallbackMessage: data.fallbackMessage };
+      } catch (err) {
+        showToast({ title: err.exception || t('agenda.failed'), message: err.message || t('hub.serverDown') });
+      } finally {
+        agendaBusy = false;
+        renderUpcoming();
+        const box = document.getElementById('agendaText');
+        if (box) box.focus();
+      }
+    }
+    async function saveAgenda(id) {
+      const text = document.getElementById('agendaText').value;
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/upcoming/agenda/save`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: MinitAI.username(), ws: MinitAI.workspaceId(), id, agenda: text }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw data;
+        agendaOpen = null;
+        agendaDraft = null;
+        await loadUpcoming();
+      } catch (err) {
+        showToast({ title: err.exception || t('agenda.failed'), message: err.message || t('hub.serverDown') });
+      }
+    }
+    document.getElementById('upcomingList').addEventListener('click', (e) => {
+      const open = e.target.closest('[data-up-agenda]');
+      const redraft = e.target.closest('[data-agenda-redraft]');
+      const save = e.target.closest('[data-agenda-save]');
+      if (open) {
+        const id = open.dataset.upAgenda;
+        agendaOpen = agendaOpen === id ? null : id;
+        const m = upcoming.find(x => x.id === id);
+        renderUpcoming();
+        // nothing written yet: draft straight away
+        if (agendaOpen && m && !m.agenda && !(agendaDraft && agendaDraft.id === id)) draftAgenda(id);
+      } else if (redraft) {
+        draftAgenda(redraft.dataset.agendaRedraft);
+      } else if (save) {
+        saveAgenda(save.dataset.agendaSave);
+      } else if (e.target.closest('[data-agenda-close]')) {
+        agendaOpen = null;
+        renderUpcoming();
+      }
+    });
+
+    /* Calendar download link: Java writes the .ics (all open tasks' due dates + planned meetings). */
+    function updateCalendarLink() {
+      const a = document.getElementById('calendarBtn');
+      a.href = `${MinitAIDepts.API}/api/calendar.ics?username=${encodeURIComponent(MinitAI.username() || '')}`
+        + `&ws=${encodeURIComponent(MinitAI.workspaceId() || '')}&tasks=all&lang=${encodeURIComponent(MinitAILang.lang)}`;
+    }
+    updateCalendarLink();
+    window.addEventListener('minitai:langchange', updateCalendarLink);
+
     async function loadUpcoming() {
       try {
         const res = await fetch(`${MinitAIDepts.API}/api/upcoming?username=${encodeURIComponent(MinitAI.username() || '')}`);
@@ -1417,7 +1516,7 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            username: MinitAI.username(), ws: MinitAI.ws,
+            username: MinitAI.username(), ws: MinitAI.workspaceId(),
             title: document.getElementById('planTitle').value,
             date: document.getElementById('planDate').value,
             time: document.getElementById('planTime').value,

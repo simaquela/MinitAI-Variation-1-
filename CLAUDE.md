@@ -101,6 +101,10 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
 - **Upcoming meetings** (`UpcomingMeeting`, `upcoming_meetings.txt` per workspace): managers plan,
   everyone sees them; saving a meeting with the same title removes the plan. **Load demo meetings**
   (`DemoHistoryLoader`, `demo/preset_*.txt`, dates relative to today) adds sample history for managers.
+- **Planning tools** (`MeetingPlanner`): agenda draft for a plan (AI, unknown task ids dropped, Java
+  fallback; managers edit and save it), weekly progress report (Java counts, AI summary, saved to
+  `reports/*_weekly_*.txt`) and an `.ics` calendar export. The task page has a Board / Timeline view
+  (tasks grouped by the meeting they came from).
 - Languages: UI is EN / BM / 中文 (`lang.js` has `en`, `ms`, `zh`; the extension's `SP_I18N` too).
   ASR accepts `en`, `ms`, `manglish`, `zh`; minutes language follows the UI (`en`/`ms`/`zh`).
 - Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
@@ -116,6 +120,9 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   push the branch to `origin` (`simaquela/MinitAI-Variation-1-`).
 - Before pushing: compile with zero errors and grep that no `java.util` collection
   classes appear in `minitai/src` (`java.util.Scanner` for the console menu is allowed).
+- UI polish rules (hallmark / tasteskill pass): text ≥ 12px, no tracked caps, no pure white
+  (`--on-brand`), no `transition: all`, no em dashes in copy, focus outline, reduced motion;
+  the extension's side panel follows the same rules.
 - UI follows the impeccable design rules: OKLCH tokens in `styles.css` (`--brand-*`; legacy
   `--indigo-*` names are aliases), no gradients / hero-metric cards / nested cards, plain
   product language (never Java class names) in the GUI, every string in `lang.js` (EN + BM + 中文).
