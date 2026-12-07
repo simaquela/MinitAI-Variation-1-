@@ -1,5 +1,18 @@
 # MinitAI
 
+**[Open MinitAI on Render](https://minitai-variation-1.onrender.com/)** · **[Download the judging ZIP](docs/downloads/MinitAI-Judging.zip?raw=1)**
+
+Choose **Log in as guest** on Render to explore the sample workspace.
+
+## Enable the Chrome extension
+
+1. Extract the judging ZIP. Install **JDK 17 or newer**, run `start-minitai.bat` on Windows, and leave the server window open. The Chrome companion uses the local app at [http://localhost:8090](http://localhost:8090). On macOS or Linux, use the [terminal commands below](#start-the-app).
+2. Open `chrome://extensions` in desktop Chrome. Enable **Developer mode**, click **Load unpacked**, and select the extracted `MinitAI/minitai/chrome-extension` folder that contains `manifest.json`.
+3. Open **MinitAI Meeting Companion** from the Chrome Extensions menu and sign in with `admin` / `admin123` on the fresh local demo.
+4. In a Google Meet, Microsoft Teams or Zoom test meeting, turn on captions and enable **Sync live captions** in the side panel. Click **Send transcript to web app**, then review and save the draft locally. The caption demo works without an ILMU API key.
+
+For live audio, configure ILMU and enable **Share tab audio** when selecting the meeting tab to include remote speakers.
+
 MinitAI turns meeting transcripts into editable minutes and action items. It supports Bahasa Melayu, English, Manglish and Chinese. Review the draft before saving it to a private **Personal** workspace or a company workspace. Company tasks go to the Marketing, Finance, Engineering or Operations board.
 
 ## Evaluator walkthrough
@@ -57,12 +70,6 @@ The saved meeting opens in **Meeting history**, where you can see the minutes, s
 Open **Department board** to see company tasks by department. Choose **View details** on a card to see its owner, due date, notes and activity. Use **Mark done** where your role allows it. In **Personal**, the task view groups work by due date. Company employees can open an assigned task from **My tasks** and submit their work for review. Use **Ask MinitAI** for questions about workspace meetings and tasks, or **Insights** for a progress summary.
 
 ![Company task board with saved tasks grouped by Marketing, Finance, Engineering and Operations](docs/screenshots/05-board.png)
-
-## Chrome companion
-
-1. Keep the Java server running at `http://localhost:8090`. In Chrome, open `chrome://extensions`, enable **Developer mode** and choose **Load unpacked**. Select `minitai/chrome-extension/`.
-2. Open the MinitAI side panel from the Chrome toolbar and sign in. For captions, turn them on in the meeting tab and enable **Sync live captions** in the side panel. For audio, start recording and choose the meeting tab with **Share tab audio** enabled to include remote speakers.
-3. Choose **Send transcript to web app**, check what was captured, and follow the same review and save steps above.
 
 ## Drafts and saved data
 
