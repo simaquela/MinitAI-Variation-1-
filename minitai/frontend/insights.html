@@ -23,6 +23,26 @@
 
     <dl class="kpi-line" id="kpiLine" aria-label="Totals"></dl>
 
+    <!-- Weekly progress report (Java: MeetingPlanner; saved to reports/, AI summary with a Java fallback) -->
+    <section class="ins-section weekly" aria-labelledby="weeklyTitle">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title" id="weeklyTitle" data-i18n="weekly.title">Weekly progress report</h2>
+          <p class="section-sub" data-i18n="weekly.sub">The last 7 days in one message: what was finished, what is late and what is due next, with a short summary to send to your team.</p>
+        </div>
+        <button type="button" class="btn btn--primary" id="weeklyBtn" data-i18n="weekly.make">Write this week’s report</button>
+      </div>
+      <div class="weekly__result" id="weeklyResult" hidden>
+        <p class="weekly__note" id="weeklyNote" role="status"></p>
+        <pre class="weekly__text" id="weeklyText"></pre>
+        <div class="weekly__actions">
+          <button type="button" class="btn btn--subtle btn--sm" id="weeklyCopy" data-i18n="weekly.copy">Copy</button>
+          <a class="btn btn--ghost btn--sm" id="weeklyMail" href="#" data-i18n="share.email">E-mail</a>
+          <span class="weekly__path" id="weeklyPath"></span>
+        </div>
+      </div>
+    </section>
+
     <section class="ins-section" aria-labelledby="deptTitle">
       <div class="section-head">
         <div>
@@ -151,6 +171,42 @@
     }
 
     renderShell('insights');
+
+    /* Weekly report: Java writes it (and saves it to reports/); the page only shows and copies it. */
+    let weeklyText = '';
+    document.getElementById('weeklyBtn').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const note = document.getElementById('weeklyNote');
+      document.getElementById('weeklyResult').hidden = false;
+      document.getElementById('weeklyText').textContent = '';
+      note.textContent = t('weekly.writing');
+      btn.disabled = true;
+      try {
+        const res = await fetch(`${MinitAIDepts.API}/api/report/weekly`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: MinitAI.username(), ws: MinitAI.workspaceId(), lang: MinitAILang.lang }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw data;
+        weeklyText = data.text;
+        document.getElementById('weeklyText').textContent = data.text;
+        note.textContent = t(data.aiSource === 'ILMU_LIVE' ? 'weekly.byAi' : 'weekly.byJava');
+        document.getElementById('weeklyPath').textContent = data.path ? t('weekly.saved', { path: data.path }) : '';
+        const subject = t('weekly.title') + ' · ' + MinitAI.workspaceName();
+        document.getElementById('weeklyMail').href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(data.text)}`;
+      } catch (err) {
+        note.textContent = (err && err.message) || t('hub.serverDown');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    document.getElementById('weeklyCopy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(weeklyText);
+        showToast({ title: t('share.copied'), message: t('share.copiedMsg'), type: 'success', timeout: 3000 });
+      } catch { /* clipboard blocked: the text can still be selected by hand */ }
+    });
     load();
     window.addEventListener('minitai:langchange', render);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });

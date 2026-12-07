@@ -195,6 +195,11 @@ const ICONS = {
     return key ? t(key) : '';
   },
 
+  /** True in the private Personal workspace, where every task is the owner's own. */
+  isPersonal() {
+    return !!this.ws && this.ws.kind === 'PERSONAL';
+  },
+
   /** May create meetings, delete tasks and rename departments here (team managers, Personal owner). */
   canManage() {
     if (this.ws) return !!this.ws.canManage;
@@ -365,10 +370,6 @@ function renderShell(activeId) {
   document.body.insertAdjacentHTML('afterbegin', `
     <div class="app">
       <header class="topbar">
-        <div class="topbar__search">
-          ${ICONS.search}
-          <input type="search" id="globalSearch" data-i18n-placeholder="shell.search" placeholder="Search tasks, meetings, departments…" />
-        </div>
         <div class="topbar__spacer"></div>
         <div class="topbar__right">
           <span class="status-pill" id="aiStatusPill" title="ILMU AI status"><span class="status-pill__dot"></span> <span id="aiStatusText">ILMU AI…</span></span>
@@ -404,6 +405,9 @@ function renderShell(activeId) {
           </div>
           <div class="sidebar__nav">
             ${navLink('dashboard', 'dashboard', 'shell.nav.dashboard', 'Dashboard', 'dashboard.html')}
+            ${MinitAI.isPersonal()
+              ? navLink('board', 'check', 'shell.nav.myTasks', 'My tasks', 'board.html')
+              : navLink('board', 'departments', 'shell.nav.board', 'Department board', 'board.html')}
             ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
             ${navLink('ask', 'ask', 'shell.nav.ask', 'Ask MinitAI', 'ask.html')}
             ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}
@@ -424,22 +428,7 @@ function renderShell(activeId) {
     </div>
   `);
 
-  // The top search box searches the meeting archive (search itself runs in Java).
-  const searchBox = document.getElementById('globalSearch');
-  if (searchBox) {
-    searchBox.value = new URLSearchParams(location.search).get('q') || '';
-    searchBox.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      const q = searchBox.value.trim();
-      const historyInput = document.getElementById('historySearch');
-      if (historyInput) { // already on the history page: search in place
-        historyInput.value = q;
-        historyInput.dispatchEvent(new Event('input'));
-      } else {
-        window.location.href = `history.html?q=${encodeURIComponent(q)}`;
-      }
-    });
-  }
+  // (The top search box was removed: Meeting history and Ask MinitAI have their own search.)
 
   // Highlight the active EN/BM toggle for the current language.
   document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
@@ -1024,7 +1013,7 @@ const MinitAITour = {
       { title: 'tour.1.title', body: MinitAI.isGuest() ? 'tour.1.bodyGuest' : 'tour.1.body' },
       { target: '#newMeetingBtn', title: 'tour.2.title', body: 'tour.2.body' },
       { target: '#focusPanel', title: 'tour.3.title', body: 'tour.3.body' },
-      { target: '#board', title: 'tour.4.title', body: MinitAI.canEdit() ? 'tour.4.body' : 'tour.4.bodyGuest' },
+      { target: '#boardPreview', title: 'tour.4.title', body: MinitAI.canEdit() ? 'tour.4.body' : 'tour.4.bodyGuest' },
       { target: '[data-nav="ask"]', title: 'tour.5.title', body: 'tour.5.body' },
       { target: '[data-nav="history"]', title: 'tour.6.title', body: 'tour.6.body' },
       { target: '[data-nav="team"]', title: 'tour.team.title', body: MinitAI.isGuest() ? 'tour.team.bodyGuest' : 'tour.team.body' },

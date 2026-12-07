@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Department Board · MinitAI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="page" id="page">
+    <header class="page-head">
+      <div>
+        <h1 class="page__title" id="boardPageTitle">Department board</h1>
+        <p class="page__subtitle" id="boardPageSub">Each department can hold up to 5 open tasks, so nobody is overloaded.</p>
+      </div>
+      <div class="page-head__actions">
+        <button type="button" class="btn btn--ghost" id="renameDeptBtn" onclick="openDepartmentRenameModal()" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>
+          <span data-i18n="board.rename">Rename departments</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="board-toolbar">
+      <!-- Personal only: my own tasks here, or the tasks I own in my teams (each labelled with its team) -->
+      <div class="seg my-tabs" id="myTabs" role="tablist" hidden>
+        <button type="button" class="seg__btn" role="tab" data-scope="personal" id="tabPersonal"></button>
+        <button type="button" class="seg__btn" role="tab" data-scope="team" id="tabTeam"></button>
+      </div>
+      <span class="board-toolbar__spacer"></span>
+      <!-- Board (lanes) or Timeline (one entry per meeting, its tasks under it) -->
+      <div class="seg" id="viewMode" role="group" data-i18n-title="view.label" aria-label="View">
+        <button type="button" class="seg__btn" data-view="board" data-i18n="view.board">Board</button>
+        <button type="button" class="seg__btn" data-view="timeline" data-i18n="view.timeline">Timeline</button>
+      </div>
+      <a class="btn btn--ghost btn--sm" id="calendarBtn" href="#" download="minitai-calendar.ics" data-i18n-title="cal.export.hint" title="Add the planned meetings and task due dates to Google Calendar or Outlook"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M3 11h18"/></svg><span data-i18n="cal.export">Calendar</span></a>
+    </div>
+
+    <!-- Full department board: every task card with its actions (data from the Java backend) -->
+    <section class="board-section" aria-labelledby="boardHeading">
+      <h2 class="sr-only" id="boardHeading" data-i18n="board.title">Department board</h2>
+      <div class="board" id="board" aria-label="Department task board"><p class="muted" data-i18n="common.loading">Loading…</p></div>
+    </section>
+  </div>
+
+  <script src="lang.js"></script>
+  <script src="app.js"></script>
+  <script>
+    const API = 'http://localhost:8090';
+
+    let departments = []; // [{name, capacity, pendingCount, tasks:[...]}] straight from /api/dashboard
+    let meetings = [];    // [{meetingId, title, date, ...}] of this workspace, for the timeline
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    async function loadBoard() {
+      try {
+        const res = await fetch(`${API}/api/dashboard?username=${encodeURIComponent(MinitAI.username())}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        departments = data.departments || [];
+        meetings = data.meetings || [];
+        if (MinitAI.isPersonal()) await loadTeamTasks();
+        renderBoard();
+        focusDepartmentFromHash();
+      } catch (err) {
+        document.getElementById('board').innerHTML = `<div class="empty-state">${esc(t('dash.unreachable', { err: err.message }))}</div>`;
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.unreachable.msg') });
+      }
+    }
+
+    /* Plain-language explanation behind a card's numbers (Java polymorphic logic). */
+    function taskExplanation(task) {
+      const parts = [];
+      parts.push(t('dash.exp.origin', { id: task.meetingId || '—' }));
+      if (task.dueDate) parts.push(t('dash.exp.due', { date: MinitAI.fmtDate(task.dueDate), rel: MinitAI.dueLabel(task).text }));
+      const key = task.taskType === 'URGENT' ? 'dash.exp.urgent' : task.taskType === 'CLIENT' ? 'dash.exp.client' : 'dash.exp.routine';
+      parts.push(t(key, { n: task.priorityScore }));
+      parts.push(task.status === 'COMPLETED' ? t('dash.exp.done') : t('dash.exp.pending'));
+      return parts;
+    }
+
+    /* The dashboard preview links here with #dept-<key>: scroll that lane into view. */
+    function focusDepartmentFromHash() {
+      const id = decodeURIComponent(location.hash.slice(1)); // dept-<key> or lane-<bucket>
+      if (!id) return;
+      const lane = document.getElementById(id);
+      if (lane) {
+        // on a wide screen all lanes are visible: just highlight; on a phone they stack, so scroll
+        if (lane.getBoundingClientRect().top > window.innerHeight * 0.6) {
+          lane.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        lane.classList.add('is-target');
+      }
+    }
+
+    /* Personal workspace: everything is the owner's own, so lanes follow the due date
+     * (Java's dueBucket) instead of departments; the department is a tag on the card. */
+    const PERSONAL_LANES = [
+      { key: 'OVERDUE', label: 'focus.group.overdue' },
+      { key: 'TODAY', label: 'focus.group.today' },
+      { key: 'THIS_WEEK', label: 'focus.group.week' },
+      { key: 'LATER', label: 'focus.group.later' },
+      { key: 'DONE', label: 'my.lane.done' },
+    ];
+    const DONE_SHOWN = 6;
+    let showAllDone = false;
+
+    /* My tasks in all my teams (Java: GET /api/tasks/teams), each with workspaceId / workspaceName. */
+    let teamTasks = [];
+    let scope = sessionStorage.getItem('minitai.myScope') === 'team' ? 'team' : 'personal';
+    async function loadTeamTasks() {
+      try {
+        const res = await fetch(`${API}/api/tasks/teams?username=${encodeURIComponent(MinitAI.username())}`);
+        const data = await res.json();
+        teamTasks = res.ok ? (data.tasks || []) : [];
+      } catch {
+        teamTasks = [];
+      }
+    }
+
+    function renderTabs() {
+      const box = document.getElementById('myTabs');
+      box.hidden = !MinitAI.isPersonal();
+      if (box.hidden) return;
+      let mineOpen = 0;
+      departments.forEach(dep => dep.tasks.forEach(task => { if (task.status !== 'COMPLETED') mineOpen++; }));
+      const teamOpen = teamTasks.filter(task => task.status !== 'COMPLETED').length;
+      document.getElementById('tabPersonal').textContent = t('my.tab.personal', { n: mineOpen });
+      document.getElementById('tabTeam').textContent = t('my.tab.team', { n: teamOpen });
+      box.querySelectorAll('[data-scope]').forEach(b => {
+        b.setAttribute('aria-selected', String(b.dataset.scope === scope));
+        b.setAttribute('aria-pressed', String(b.dataset.scope === scope));
+      });
+      document.getElementById('boardPageSub').textContent = t(scope === 'team' ? 'my.sub.team' : 'my.sub');
+    }
+    document.querySelectorAll('#myTabs [data-scope]').forEach(b => b.addEventListener('click', () => {
+      scope = b.dataset.scope;
+      sessionStorage.setItem('minitai.myScope', scope);
+      renderBoard();
+    }));
+
+    /* A card for a task in one of my teams: the team is named, and Mark done acts in that team. */
+    function teamCardHtml(task) {
+      const done = task.status === 'COMPLETED';
+      return `
+        <article class="task-card ${done ? 'is-done' : ''}" data-id="${esc(task.taskId)}">
+          <div class="task-card__top">
+            <span class="type-tag type-tag--${esc((task.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task))}</span>
+            ${MinitAI.dueChip(task)}
+          </div>
+          <h3 class="task-card__title">${esc(task.title)}</h3>
+          <p class="task-card__dept"><span class="team-tag">${ICONS.users}${esc(task.workspaceName)}</span> · ${esc(task.department || '')}</p>
+          <div class="task-card__actions">
+            ${task.canEdit ? `<button type="button" class="link-btn" onclick="toggleTeamTask('${esc(task.workspaceId)}', '${esc(task.taskId)}')">
+                ${done ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
+            <button type="button" class="link-btn link-btn--muted" onclick="openInTeam('${esc(task.workspaceId)}')">${esc(t('my.openInTeam', { team: task.workspaceName }))}</button>
+          </div>
+        </article>`;
+    }
+
+    /* Mark done / reopen in the task's own team (?ws= names it; Java checks membership). */
+    async function toggleTeamTask(wsId, taskId) {
+      try {
+        const res = await fetch(`${API}/api/tasks/toggle?ws=${encodeURIComponent(wsId)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId, username: MinitAI.username(), ws: wsId }),
+        });
+        if (!res.ok) {
+          await MinitAI.showApiError(res, t('dash.toast.toggle.title'));
+          return;
+        }
+        await loadTeamTasks();
+        renderBoard();
+      } catch {
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
+      }
+    }
+
+    /* Switch to the task's team and open its department board there. */
+    async function openInTeam(wsId) {
+      try {
+        const res = await fetch(`${API}/api/workspaces?username=${encodeURIComponent(MinitAI.username())}`);
+        const data = await res.json();
+        const ws = (data.workspaces || []).find(w => w.id === wsId);
+        if (ws) MinitAI.switchWorkspace(ws, 'board.html');
+      } catch {
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
+      }
+    }
+
+    function renderPersonalBoard() {
+      renderTabs();
+      const teamMode = scope === 'team';
+      const all = [];
+      if (teamMode) teamTasks.forEach(task => all.push(task));
+      else departments.forEach(dep => dep.tasks.forEach(task => all.push(task)));
+      const board = document.getElementById('board');
+      board.classList.add('board--personal');
+      board.innerHTML = PERSONAL_LANES.map(lane => {
+        let tasks = all.filter(task => task.dueBucket === lane.key);
+        if (lane.key === 'DONE') {
+          tasks.sort((a, b) => String(b.completedDate || '').localeCompare(String(a.completedDate || '')));
+        } else {
+          tasks.sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
+        }
+        const total = tasks.length;
+        const hidden = lane.key === 'DONE' && !showAllDone ? Math.max(0, total - DONE_SHOWN) : 0;
+        if (hidden) tasks = tasks.slice(0, DONE_SHOWN);
+        return `
+          <section class="lane lane--${lane.key.toLowerCase()}" id="lane-${lane.key}" aria-label="${esc(t(lane.label))}">
+            <header class="lane__head">
+              <span class="lane__name">${esc(t(lane.label))}</span>
+              <span class="lane__count">${total}</span>
+            </header>
+            <div class="lane__list">${tasks.map(task => teamMode ? teamCardHtml(task) : cardHtml(task, true)).join('') || `<p class="lane__empty">${esc(t(teamMode && !teamTasks.length ? 'my.team.none' : 'my.lane.empty'))}</p>`}
+              ${hidden ? `<button type="button" class="link-btn lane__more" onclick="showAllDone = true; renderBoard();">${esc(t('my.lane.more', { n: hidden }))}</button>` : ''}
+            </div>
+          </section>`;
+      }).join('');
+    }
+
+    /* ---------- Timeline: one entry per meeting (newest first), its tasks under it by due date ---------- */
+    let view = localStorage.getItem('minitai.boardView') === 'timeline' ? 'timeline' : 'board';
+    document.querySelectorAll('#viewMode [data-view]').forEach(b => b.addEventListener('click', () => {
+      view = b.dataset.view;
+      localStorage.setItem('minitai.boardView', view);
+      renderBoard();
+    }));
+
+    function timelineHtml(tasks, teamMode) {
+      // group by meeting (and team, in the team tab); tasks without a meeting go last
+      const groups = [];
+      tasks.forEach(task => {
+        const key = (teamMode ? task.workspaceId + '/' : '') + (task.meetingId || '');
+        let g = groups.find(x => x.key === key);
+        if (!g) {
+          const m = teamMode ? null : meetings.find(x => x.meetingId === task.meetingId);
+          g = {
+            key, id: task.meetingId || '',
+            title: teamMode ? (task.meetingTitle || '') : (m ? m.title : ''),
+            date: teamMode ? (task.meetingDate || '') : (m ? m.date : ''),
+            team: teamMode ? task.workspaceName : '', tasks: [],
+          };
+          groups.push(g);
+        }
+        g.tasks.push(task);
+      });
+      groups.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      if (!groups.length) return `<p class="lane__empty">${esc(t(teamMode ? 'my.team.none' : 'dash.noTasks'))}</p>`;
+      return `<ol class="tl">${groups.map(g => {
+        const done = g.tasks.filter(task => task.status === 'COMPLETED').length;
+        const pct = Math.round(done / g.tasks.length * 100);
+        g.tasks.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
+        return `<li class="tl__meeting">
+            <div class="tl__date">${g.date ? esc(MinitAI.fmtDate(g.date)) : ''}</div>
+            <div class="tl__body">
+              <div class="tl__head">
+                <h2 class="tl__title">${g.id
+                  ? `<a href="history.html?meeting=${encodeURIComponent(g.id)}">${esc(g.title || g.id)}</a>`
+                  : esc(t('tl.noMeeting'))}</h2>
+                ${g.team ? `<span class="team-tag">${ICONS.users}${esc(g.team)}</span>` : ''}
+                <span class="tl__progress" aria-label="${esc(t('ins.meet.count', { done, all: g.tasks.length }))}">
+                  <span class="tl__bar"><span class="tl__fill" style="width:${pct}%"></span></span>
+                  ${esc(t('ins.meet.count', { done, all: g.tasks.length }))}
+                </span>
+              </div>
+              <ul class="tl__tasks">${g.tasks.map(task => tlTaskHtml(task, teamMode)).join('')}</ul>
+            </div>
+          </li>`;
+      }).join('')}</ol>`;
+    }
+
+    function tlTaskHtml(task, teamMode) {
+      const done = task.status === 'COMPLETED';
+      const canEdit = teamMode ? task.canEdit : MinitAI.canEdit();
+      const toggle = teamMode ? `toggleTeamTask('${esc(task.workspaceId)}', '${esc(task.taskId)}')` : `toggleTask('${esc(task.taskId)}')`;
+      return `<li class="tl-task ${done ? 'is-done' : ''}">
+          ${canEdit
+            ? `<button type="button" class="check-btn ${done ? 'is-checked' : ''}" onclick="${toggle}"
+                aria-label="${esc(done ? t('task.reopen') : t('task.markDoneNamed', { title: task.title }))}" title="${esc(done ? t('task.reopen') : t('task.markDone'))}">${ICONS.check}</button>`
+            : '<span class="check-btn check-btn--static" aria-hidden="true"></span>'}
+          <span class="tl-task__main">
+            <span class="tl-task__title">${esc(task.title)}</span>
+            <span class="tl-task__meta">
+              <span>${esc(task.department || '')}</span>
+              <span>${esc(MinitAI.typeLabel(task))}</span>
+              ${task.assignee && !MinitAI.isPersonal() ? `<span>${esc(task.assigneeName || task.assignee)}</span>` : ''}
+            </span>
+          </span>
+          ${MinitAI.dueChip(task)}
+        </li>`;
+    }
+
+    /* My due dates (Personal) or the whole workspace's, as an .ics file written by Java. */
+    function updateCalendarLink() {
+      const mine = MinitAI.isPersonal() ? 'all' : 'mine';
+      document.getElementById('calendarBtn').href = `${API}/api/calendar.ics?username=${encodeURIComponent(MinitAI.username() || '')}`
+        + `&ws=${encodeURIComponent(MinitAI.workspaceId() || '')}&tasks=${mine}&lang=${encodeURIComponent(MinitAILang.lang)}`;
+    }
+
+    function renderBoard() {
+      document.querySelectorAll('#viewMode [data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+      updateCalendarLink();
+      const boardEl = document.getElementById('board');
+      boardEl.classList.toggle('board--timeline', view === 'timeline');
+      if (view === 'timeline') {
+        renderTabs();
+        const teamMode = MinitAI.isPersonal() && scope === 'team';
+        const all = [];
+        if (teamMode) teamTasks.forEach(task => all.push(task));
+        else departments.forEach(dep => dep.tasks.forEach(task => all.push(task)));
+        boardEl.classList.remove('board--personal');
+        boardEl.innerHTML = timelineHtml(all, teamMode);
+        return;
+      }
+      if (MinitAI.isPersonal()) { renderPersonalBoard(); return; }
+      renderTabs();
+      const board = document.getElementById('board');
+      board.classList.remove('board--personal');
+      board.innerHTML = departments.map(dep => {
+        const active = dep.pendingCount; // counted by the Java backend
+        const isFull = active >= dep.capacity;
+        const pct = Math.min(100, Math.round((active / dep.capacity) * 100));
+        // open tasks first (most urgent first), then completed
+        const tasks = dep.tasks.slice().sort((a, b) => {
+          const da = a.status === 'COMPLETED' ? 1 : 0;
+          const db = b.status === 'COMPLETED' ? 1 : 0;
+          return da - db || (a.daysLeft ?? 0) - (b.daysLeft ?? 0);
+        });
+        const cards = tasks.map(task => cardHtml(task, false)).join('');
+
+        const key = dep.routingKey || dep.name;
+        return `
+          <section class="lane ${isFull ? 'is-full' : ''}" id="dept-${esc(key)}" aria-label="${esc(dep.name)}">
+            <header class="lane__head">
+              <a class="lane__name" href="department.html?dept=${encodeURIComponent(key)}" title="${esc(t('dash.col.viewDept', { name: dep.name }))}">${esc(dep.name)}</a>
+              <span class="lane__count ${isFull ? 'is-full' : ''}">${esc(t('board.count', { n: active, cap: dep.capacity }))}</span>
+            </header>
+            <div class="capacity-bar" role="img" aria-label="${esc(t('board.count', { n: active, cap: dep.capacity }))}"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
+            <div class="lane__list">${cards || `<p class="lane__empty">${esc(t('dash.noTasks'))}</p>`}</div>
+          </section>`;
+      }).join('');
+    }
+
+    /* One task card. showDept: the Personal view tags each card with its department.
+     * NOTE: task objects are named `task` — a `t` parameter would shadow t(). */
+    function cardHtml(task, showDept) {
+          const done = task.status === 'COMPLETED';
+          return `
+          <article class="task-card ${done ? 'is-done' : ''} ${MinitAI.isMine(task) && !done ? 'is-mine' : ''}" data-id="${esc(task.taskId)}">
+            <div class="task-card__top">
+              <span class="type-tag type-tag--${esc((task.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task))}</span>
+              ${MinitAI.dueChip(task)}
+            </div>
+            <h3 class="task-card__title">${esc(task.title)}</h3>
+            ${showDept ? `<p class="task-card__dept">${esc(task.department || '')}</p>` : ''}
+            ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
+            ${MinitAI.ownerChip(task) ? `<div class="task-card__owner">${MinitAI.ownerChip(task)}</div>` : ''}
+            <div class="task-card__actions">
+              ${MinitAI.canEdit() ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
+                  ${done ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
+              ${MinitAIComments.button(task)}
+              <button type="button" class="link-btn link-btn--muted task-card__expand" aria-expanded="false"
+                onclick="toggleCardDetail('${esc(task.taskId)}', this)">
+                <span>${esc(t('dash.expand.label'))}</span>${ICONS.chevron}
+              </button>
+              ${MinitAI.canManage() ? `<button type="button" class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}"
+                aria-label="${esc(t('dash.delete.named', { title: task.title }))}" onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
+            </div>
+            <div class="task-card__detail" id="detail-${esc(task.taskId)}" hidden>
+              <ul class="task-card__detail-list">
+                ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
+              </ul>
+              ${task.notes ? `<div class="task-card__detail-quote"><strong>${esc(t('task.notes'))}</strong> ${esc(task.notes)}</div>` : ''}
+            </div>
+          </article>`;
+    }
+
+    /* Expand / collapse a task card's detail explanation. */
+    function toggleCardDetail(taskId, btn) {
+      const detail = document.getElementById(`detail-${taskId}`);
+      if (!detail) return;
+      const open = !detail.hidden;
+      detail.hidden = open;
+      btn.setAttribute('aria-expanded', String(!open));
+      btn.closest('.task-card').classList.toggle('is-expanded', !open);
+    }
+
+    function findTask(taskId) {
+      for (const dep of departments) {
+        const hit = dep.tasks.find(task => task.taskId === taskId);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    async function toggleTask(taskId, isUndo = false) {
+      const before = findTask(taskId);
+      try {
+        const res = await fetch(`${API}/api/tasks/toggle`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId, username: MinitAI.username() }),
+        });
+        if (!res.ok) {
+          await MinitAI.showApiError(res, t('dash.toast.toggle.title'));
+          return;
+        }
+        await loadBoard();
+        // a mis-click is easy to undo
+        if (!isUndo && before) {
+          const nowDone = before.status !== 'COMPLETED';
+          showToast({
+            title: nowDone ? t('task.toast.done') : t('task.toast.reopened'),
+            message: esc(before.title),
+            type: 'success',
+            timeout: 6000,
+            action: { label: esc(t('task.undo')), onClick: () => toggleTask(taskId, true) },
+          });
+        }
+      } catch (err) {
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
+      }
+    }
+
+    async function deleteTask(taskId) {
+      const task = findTask(taskId);
+      if (!window.confirm(t('dash.delete.confirm', { title: task ? task.title : taskId }))) return;
+      try {
+        const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}&username=${encodeURIComponent(MinitAI.username())}`, { method: 'DELETE' });
+        if (!res.ok) {
+          await MinitAI.showApiError(res, t('dash.toast.delete.title'));
+          return;
+        }
+        showToast({ title: t('dash.toast.deleted.title'), message: t('dash.toast.deleted.msg'), type: 'success', timeout: 4000 });
+        await loadBoard();
+      } catch (err) {
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
+      }
+    }
+
+    // task cards' comment buttons (handled in app.js)
+    window.findTaskForComments = findTask;
+    window.onCommentsChanged = () => loadBoard();
+    window.addEventListener('minitai:datachanged', () => loadBoard());
+
+    /* ---------- Boot ---------- */
+    renderShell('board');
+    /* Personal: "My tasks" by due date; teams: the department board with its 5-task limit. */
+    function renderHeader() {
+      const personal = MinitAI.isPersonal();
+      document.getElementById('boardPageTitle').textContent = t(personal ? 'my.title' : 'board.title');
+      document.getElementById('boardPageSub').textContent = t(personal ? 'my.sub' : 'board.sub');
+      document.title = t(personal ? 'doc.myTasks' : 'doc.board');
+    }
+    renderHeader();
+    if (MinitAI.canManage() && !MinitAI.isPersonal()) document.getElementById('renameDeptBtn').hidden = false;
+    loadBoard();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) loadBoard(); });
+    window.addEventListener('minitai:langchange', () => { renderHeader(); if (departments.length) renderBoard(); });
+    window.addEventListener('minitai:deptschange', () => loadBoard());
+  </script>
+</body>
+</html>

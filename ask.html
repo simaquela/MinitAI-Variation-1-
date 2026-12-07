@@ -11,7 +11,7 @@
     <header class="page-head">
       <div>
         <h1 class="page__title" data-i18n="ask.title">Ask MinitAI</h1>
-        <p class="page__subtitle" data-i18n="ask.sub">Ask about past meetings and tasks in Bahasa Melayu or English. Answers come only from your recorded meetings, with sources.</p>
+        <p class="page__subtitle" data-i18n="ask.sub">Ask about past meetings and tasks. Answers come only from your recorded meetings, with the exact words that were said.</p>
       </div>
     </header>
 
@@ -58,7 +58,21 @@
 
     /* Highlights [M-1] / [T-3] citations inside the answer text. */
     function formatAnswer(text) {
-      return esc(text).replace(/\[([MT]-\d+)\]/g, '<span class="cite">[$1]</span>');
+      return esc(text)
+        .replace(/\[(M-\d+) #(\d+)\]/g, '<a class="cite cite--line" href="history.html?meeting=$1&line=$2">[$1 #$2]</a>')
+        .replace(/\[([MT]-\d+)\]/g, '<span class="cite">[$1]</span>');
+    }
+
+    /* The exact transcript lines behind the answer (copied by Java from meetings.txt). */
+    function quoteBlock(quotes) {
+      return `<div class="qa__quotes">
+        <span class="qa__sources-label">${esc(t('ask.quotes'))}</span>
+        ${quotes.map(q => `
+          <a class="quote" href="history.html?meeting=${encodeURIComponent(q.meetingId)}&line=${q.line}">
+            <span class="quote__text">“${esc(q.text)}”</span>
+            <span class="quote__meta">${q.speaker ? esc(q.speaker) + ' · ' : ''}${esc(q.meetingTitle)} · ${esc(t('ask.quoteLine', { id: q.meetingId, n: q.line }))}</span>
+          </a>`).join('')}
+      </div>`;
     }
 
     function sourceLink(s) {
@@ -82,7 +96,8 @@
         const res = await fetch(`${API}/api/ask`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: MinitAI.username(), question }),
+          // lang: the answer comes back in the interface language (EN / BM / 中文)
+          body: JSON.stringify({ username: MinitAI.username(), question, lang: MinitAILang.lang }),
         });
         const data = await res.json().catch(() => ({}));
         const answer = item.querySelector('.qa__a');
@@ -95,6 +110,10 @@
         if (data.fallbackMessage) {
           answer.insertAdjacentHTML('beforebegin', `<p class="qa__fallback">${ICONS.info}<span>${esc(t('ask.offline'))}</span></p>`);
         }
+        // cited lines first; with no AI (offline) the best matching lines are shown instead
+        const quotes = (data.quotes || []).filter(q => q.cited);
+        const quotesShown = quotes.length ? quotes : (data.fallbackMessage ? (data.quotes || []).slice(0, 3) : []);
+        if (quotesShown.length) item.insertAdjacentHTML('beforeend', quoteBlock(quotesShown));
         const sources = (data.sources || []).filter(s => s.cited);
         const shown = sources.length ? sources : (data.sources || []).slice(0, 4);
         if (shown.length) {

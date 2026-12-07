@@ -169,9 +169,11 @@ public class ConsoleMenu {
             if (current.canManage(user)) {
                 System.out.println("21. Load demo meetings (sample history to try the AI features)");
             }
-            System.out.println("22. Upcoming meetings" + (current.canManage(user) ? ": list, plan or remove" : ""));
+            System.out.println("22. Upcoming meetings" + (current.canManage(user) ? ": list, plan, draft an agenda or remove" : ""));
+            System.out.println("23. Weekly progress report (saved to reports/)");
+            System.out.println("24. Export the calendar (.ics) of planned meetings and due dates");
             System.out.println(" 0. Logout");
-            Integer choice = readInt("Choose an option: ", 0, 22);
+            Integer choice = readInt("Choose an option: ", 0, 24);
             if (choice == null) return;
             try {
                 switch (choice) {
@@ -197,6 +199,8 @@ public class ConsoleMenu {
                     case 20: chatWithAssistant(user); break;
                     case 21: loadDemoMeetings(user); break; // members get UnauthorizedActionException
                     case 22: upcomingMeetings(user); break;
+                    case 23: weeklyReport(user); break;
+                    case 24: exportCalendar(user); break;
                     default:
                         System.out.println("Logged out.");
                         return;
@@ -740,9 +744,26 @@ public class ConsoleMenu {
             if (!u.getAgenda().isEmpty()) System.out.println("        Agenda: " + u.getAgenda().replace("\n", "; "));
         }
         if (!current.canManage(user)) return;
-        String cmd = readLine("Type p to plan a meeting, an id (U-n) to remove it, or Enter to go back: ");
+        String cmd = readLine("Type p to plan a meeting, a U-n to draft its agenda (a U-n), r U-n to remove it, or Enter to go back: ");
         if (cmd == null || cmd.trim().isEmpty()) return;
-        if (cmd.trim().equalsIgnoreCase("p")) {
+        String c = cmd.trim();
+        if (c.toLowerCase().startsWith("a ")) {
+            String id = c.substring(2).trim();
+            System.out.println("Drafting the agenda...");
+            String[] draft = workspace.draftAgenda(user, current, id, "en");
+            if (draft[2] != null) System.out.println("*** " + draft[2]);
+            System.out.println(LINE);
+            System.out.println(draft[0]);
+            System.out.println(LINE);
+            String keep = readLine("Save this agenda on " + id.toUpperCase() + "? (Y/N): ");
+            if (keep != null && keep.trim().equalsIgnoreCase("Y")) {
+                workspace.saveAgenda(user, current, id, draft[0]);
+                System.out.println("Agenda saved.");
+            }
+            return;
+        }
+        if (c.toLowerCase().startsWith("r ")) c = c.substring(2).trim();
+        if (c.equalsIgnoreCase("p")) {
             String title = readLine("Title: ");
             String date = readLine("Date (yyyy-MM-dd): ");
             String time = readLine("Time (HH:mm, optional): ");
@@ -752,9 +773,36 @@ public class ConsoleMenu {
             minitai.model.UpcomingMeeting u = workspace.planMeeting(user, current, title, date, time, link, people, agenda);
             System.out.println("Planned " + u.getId() + ": " + u.getTitle() + " on " + u.getDate() + ".");
         } else {
-            workspace.cancelPlannedMeeting(user, current, cmd.trim());
-            System.out.println("Removed " + cmd.trim().toUpperCase() + ".");
+            workspace.cancelPlannedMeeting(user, current, c);
+            System.out.println("Removed " + c.toUpperCase() + ".");
         }
+    }
+
+    /** Option 23: the last 7 days in one report (AI summary with an offline fallback), saved to reports/. */
+    private void weeklyReport(User user) throws Exception {
+        System.out.println("Writing the weekly report...");
+        String[] r = workspace.weeklyReport(user, current, "en");
+        if (r[2] != null) System.out.println("*** " + r[2]);
+        System.out.println(LINE);
+        System.out.println(r[0]);
+        System.out.println(LINE);
+        if (!r[3].isEmpty()) System.out.println("Saved to " + r[3]);
+    }
+
+    /** Option 24: writes reports/calendar_<workspace>.ics for Google / Outlook calendars. */
+    private void exportCalendar(User user) throws Exception {
+        String which = readLine("Include task due dates? (a = all open tasks, m = only mine, n = none): ");
+        String tasks = which == null ? "all" : which.trim().equalsIgnoreCase("m") ? "mine"
+                : which.trim().equalsIgnoreCase("n") ? "none" : "all";
+        String ics = workspace.calendar(user, current, tasks, "en");
+        java.io.File dir = new java.io.File("reports");
+        if (!dir.exists()) dir.mkdirs();
+        java.io.File file = new java.io.File(dir, "calendar_" + current.getWorkspaceId() + ".ics");
+        try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(file),
+                java.nio.charset.StandardCharsets.UTF_8)) {
+            w.write(ics);
+        }
+        System.out.println("Saved " + file.getPath() + ". Import it in Google Calendar or Outlook.");
     }
 
     /** Option 21: adds the preset demo meeting history (managers only). */

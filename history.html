@@ -63,6 +63,7 @@
           full: m.formalMinutes || '',
         },
         transcript: m.rawTranscript || '',
+        transcriptLines: m.transcriptLines || [],
         tasks: (m.tasks || []).map(task => ({
           id: task.taskId,
           title: task.title,
@@ -79,6 +80,8 @@
     const params = new URLSearchParams(location.search);
     let linkMeeting = params.get('meeting');
     let linkTask = params.get('task');
+    // ?line=k (with ?meeting=) comes from an Ask MinitAI quote: open the transcript at that line
+    let linkLine = Number(params.get('line')) || 0;
     // ?q= from the top search box
     if (params.get('q')) document.getElementById('historySearch').value = params.get('q');
 
@@ -184,7 +187,11 @@
             ${t('hist.transcript')}
             <svg class="accordion__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           </div>
-          <div class="accordion__body"><p style="white-space: pre-wrap;">${esc(m.transcript)}</p></div>
+          <div class="accordion__body">
+            ${m.transcriptLines.length
+              ? `<ol class="tx-lines">${m.transcriptLines.map((line, i) => `<li id="tx-line-${i + 1}" class="tx-line ${linkLine === i + 1 ? 'is-target' : ''}"><span class="tx-line__no">${i + 1}</span><span class="tx-line__text">${esc(line)}</span></li>`).join('')}</ol>`
+              : `<p style="white-space: pre-wrap;">${esc(m.transcript)}</p>`}
+          </div>
         </div>
 
         <div class="history-tasks">
@@ -202,6 +209,15 @@
             </div>
             ${task.notes ? `<div class="history-task-notes"><strong>${t('hist.notes')}:</strong> ${esc(task.notes)}</div>` : ''}`).join('')}
         </div>`;
+      // opened from an Ask MinitAI quote: show the transcript at that line (once)
+      if (linkLine) {
+        const line = document.getElementById(`tx-line-${linkLine}`);
+        if (line) {
+          document.getElementById('transcriptAccordion').classList.add('is-open');
+          setTimeout(() => line.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400); // after the accordion opens
+        }
+        linkLine = 0;
+      }
     }
 
     /* WhatsApp / e-mail follow-up for the selected meeting (text written by Java). */
