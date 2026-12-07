@@ -624,6 +624,11 @@ public class AppServer {
         o.put("title", m.getTitle());
         o.put("date", m.getDate());
         o.put("rawTranscript", m.getRawTranscript());
+        // numbered the same way as the "[M-n #k]" evidence lines of Ask MinitAI
+        Json lines = Json.newArray();
+        String[] tl = minitai.service.MeetingAssistant.transcriptLines(m.getRawTranscript());
+        for (int i = 0; i < tl.length; i++) lines.add(Json.ofString(tl[i]));
+        o.put("transcriptLines", lines);
         o.put("formalMinutes", m.getFormalMinutes());
         Json parts = Json.newArray();
         String[] names = m.getParticipantList();
@@ -823,6 +828,21 @@ public class AppServer {
                 sources.add(s);
             }
             res.put("sources", sources);
+            // exact transcript lines behind the answer (copied from meetings.txt, not written by the AI)
+            Json quotes = Json.newArray();
+            for (int i = 0; i < result.getQuoteCount(); i++) {
+                minitai.model.TranscriptQuote q = result.getQuote(i);
+                Json o = Json.newObject();
+                o.put("ref", q.getRef());
+                o.put("meetingId", q.getMeetingId());
+                o.put("meetingTitle", q.getMeetingTitle());
+                o.put("line", q.getLineNo());
+                o.put("speaker", q.getSpeaker());
+                o.put("text", q.getText());
+                o.put("cited", Json.ofBool(q.isCited()));
+                quotes.add(o);
+            }
+            res.put("quotes", quotes);
             sendJson(exchange, 200, res);
         } catch (Exception e) {
             sendException(exchange, e);

@@ -2335,3 +2335,22 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
 
 /* board.html: the lane the preview linked to */
 .lane.is-target { box-shadow: 0 0 0 2px var(--brand-500); }
+
+/* ---- Ask MinitAI: the exact transcript lines behind an answer ---- */
+.cite--line { text-decoration: none; border-bottom: 1px dotted currentColor; }
+.qa__quotes { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
+.quote {
+  display: flex; flex-direction: column; gap: 3px; padding: 8px 12px;
+  border-left: 3px solid var(--brand-500); background: var(--surface-sunken);
+  border-radius: 0 var(--radius-s) var(--radius-s) 0; color: var(--ink); text-decoration: none;
+}
+.quote:hover { background: var(--brand-050); }
+.quote__text { font-size: 14px; line-height: 1.5; }
+.quote__meta { font-size: 12.5px; color: var(--ink-muted); }
+
+/* ---- Meeting history: numbered transcript lines ---- */
+.tx-lines { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.6; }
+.tx-line { display: flex; gap: 10px; padding: 2px 6px; border-radius: var(--radius-s); }
+.tx-line__no { flex: none; width: 2.2em; text-align: right; color: var(--ink-muted); font-variant-numeric: tabular-nums; user-select: none; }
+.tx-line__text { white-space: pre-wrap; min-width: 0; overflow-wrap: anywhere; }
+.tx-line.is-target { background: var(--amber-100); }

@@ -4,6 +4,7 @@ import minitai.exception.AIServiceException;
 import minitai.exception.InvalidQuestionException;
 import minitai.model.Meeting;
 import minitai.model.Task;
+import minitai.model.TranscriptQuote;
 import minitai.storage.FileManager;
 
 /**
@@ -132,7 +133,19 @@ public class MeetingAssistant {
         for (int i = 0; i < pm; i++) {
             Meeting m = pickedMeetings[i];
             result.addSource(m.getMeetingId(), m.getTitle(), "MEETING");
-            records.append(describeMeeting(m)).append("\n\n");
+            records.append(describeMeeting(m)).append("\n");
+            // the exact words said, so the answer can point at them instead of paraphrasing
+            TranscriptQuote[] lines = matchingLines(m, keywords, QUOTES_PER_MEETING);
+            if (lines.length > 0) {
+                records.append("TRANSCRIPT LINES of ").append(m.getMeetingId()).append(" (exact words):\n");
+                for (int k = 0; k < lines.length; k++) {
+                    result.addQuote(lines[k]);
+                    records.append("[").append(lines[k].getRef()).append("] ")
+                           .append(lines[k].getSpeaker().isEmpty() ? "" : lines[k].getSpeaker() + ": ")
+                           .append(lines[k].getText()).append("\n");
+                }
+            }
+            records.append("\n");
         }
         for (int i = 0; i < pt; i++) {
             Task t = pickedTasks[i];
@@ -153,12 +166,15 @@ public class MeetingAssistant {
         String prompt = "You are MinitAI, the meeting assistant of a Malaysian company. Today is "
                 + withWeekday(Task.today().toString()) + ". Answer the user's question using ONLY the records below. "
                 + "Cite every record you rely on with its id in square brackets, e.g. [M-2] or [T-7]. "
+                + "When you say what someone said, promised or decided, cite the transcript line it comes from, "
+                + "e.g. [M-2 #4], and stay with those words; never invent a quote or a line number. "
                 + "If the records do not contain the answer, say so plainly and suggest what to check. "
                 + replyLanguage(lang)
                 + "Be concise: at most 120 words, plain text, short bullet lines allowed.\n\n"
                 + "RECORDS:\n" + records + "\nQUESTION: " + q;
         try {
-            result.setAnswer(aiHelper.ask(prompt)); // AIHelper logs the reply to ai_log.txt
+            // AIHelper logs the reply to ai_log.txt; line references that were never sent are removed
+            result.setAnswer(dropUnknownLineRefs(aiHelper.ask(prompt), result));
             result.setAiSource(IlmuAiService.SOURCE_LIVE);
         } catch (AIServiceException e) {
             String message = "ILMU AI is unavailable (" + e.getMessage() + "). "
@@ -166,7 +182,7 @@ public class MeetingAssistant {
             AIHelper.logFallback("Ask MinitAI", message);
             result.setFallbackMessage(message);
             result.setAiSource(IlmuAiService.SOURCE_OFFLINE);
-            result.setAnswer(offlineAnswer(pickedMeetings, pm, pickedTasks, pt, zh));
+            result.setAnswer(offlineAnswer(pickedMeetings, pm, pickedTasks, pt, zh, result));
         }
         result.markCitations();
         return result;
@@ -324,7 +340,7 @@ public class MeetingAssistant {
     }
 
     /** Plain list of the matching records, used when the AI is unavailable. */
-    private static String offlineAnswer(Meeting[] meetings, int pm, Task[] tasks, int pt, boolean zh) {
+    private static String offlineAnswer(Meeting[] meetings, int pm, Task[] tasks, int pt, boolean zh, AskResult result) {
         StringBuilder sb = new StringBuilder(zh ? "与你的问题最相关的记录：" : "Records that match your question:");
         for (int i = 0; i < pm; i++) {
             sb.append("\n- [").append(meetings[i].getMeetingId()).append("] ").append(meetings[i].getTitle())
@@ -337,7 +353,130 @@ public class MeetingAssistant {
               .append(zh ? (t.isCompleted() ? "已完成" : (t.isOverdue() ? "逾期" : t.getDueDate() + " 截止"))
                          : (t.isCompleted() ? "completed" : (t.isOverdue() ? "OVERDUE" : "due " + t.getDueDate())));
         }
+        // the best matching words from the transcripts, word for word
+        int shown = 0;
+        for (int i = 0; i < result.getQuoteCount() && shown < 4; i++) {
+            TranscriptQuote q = result.getQuote(i);
+            if (shown == 0) sb.append(zh ? "\n\n会议中的原话：" : "\n\nWhat was said:");
+            sb.append("\n- \"").append(q.getText()).append("\"")
+              .append(q.getSpeaker().isEmpty() ? "" : " - " + q.getSpeaker())
+              .append(" [").append(q.getRef()).append("]");
+            shown++;
+        }
         return sb.toString();
+    }
+
+    // ---------------- transcript evidence ----------------
+
+    /** Transcript lines sent per meeting as evidence. */
+    private static final int QUOTES_PER_MEETING = 4;
+
+    /**
+     * The transcript lines of a meeting that share the most words with the
+     * question, in their original order, with 1-based line numbers. A line
+     * "Siti: I will do it" is split into speaker and words. Long lines without
+     * line breaks are cut at sentence ends first.
+     */
+    public static TranscriptQuote[] matchingLines(Meeting m, String[] keywords, int max) {
+        String[] lines = transcriptLines(m.getRawTranscript());
+        int[] score = new int[lines.length];
+        for (int i = 0; i < lines.length; i++) {
+            String lower = lines[i].toLowerCase();
+            for (int k = 0; k < keywords.length; k++) {
+                if (lower.contains(keywords[k])) score[i]++;
+            }
+        }
+        boolean[] keep = new boolean[lines.length];
+        int kept = 0;
+        while (kept < max) {
+            int best = bestIndex(score, score.length);
+            if (best < 0) break;
+            keep[best] = true;
+            score[best] = 0;
+            kept++;
+        }
+        TranscriptQuote[] out = new TranscriptQuote[kept];
+        int n = 0;
+        for (int i = 0; i < lines.length && n < kept; i++) {
+            if (!keep[i]) continue;
+            String line = lines[i];
+            String speaker = "";
+            int colon = firstColon(line);
+            if (colon > 0 && colon <= 40) {
+                speaker = line.substring(0, colon).trim();
+                line = line.substring(colon + 1).trim();
+            }
+            out[n++] = new TranscriptQuote(m.getMeetingId(), m.getTitle(), i + 1, speaker, line);
+        }
+        return out;
+    }
+
+    /** Splits a transcript into its lines (non-empty), cutting very long lines at sentence ends. */
+    public static String[] transcriptLines(String transcript) {
+        if (transcript == null) return new String[0];
+        String[] raw = transcript.replace("\r", "").split("\n");
+        String[] out = new String[raw.length * 8 + 1];
+        int n = 0;
+        for (int i = 0; i < raw.length; i++) {
+            String line = raw[i].trim();
+            if (line.isEmpty()) continue;
+            if (line.length() <= 300) {
+                if (n < out.length) out[n++] = line;
+                continue;
+            }
+            int start = 0;
+            for (int c = 0; c < line.length(); c++) {
+                char ch = line.charAt(c);
+                boolean end = ch == '.' || ch == '!' || ch == '?' || ch == '\u3002' || ch == '\uff01' || ch == '\uff1f';
+                if (end && c - start >= 40) {
+                    if (n < out.length) out[n++] = line.substring(start, c + 1).trim();
+                    start = c + 1;
+                }
+            }
+            if (start < line.length() && !line.substring(start).trim().isEmpty() && n < out.length) {
+                out[n++] = line.substring(start).trim();
+            }
+        }
+        String[] result = new String[n];
+        for (int i = 0; i < n; i++) result[i] = out[i];
+        return result;
+    }
+
+    /** Index of the first ':' or full-width '\uff1a' (the "Name:" label), or -1. */
+    private static int firstColon(String line) {
+        int a = line.indexOf(':');
+        int b = line.indexOf('\uff1a');
+        if (a < 0) return b;
+        if (b < 0) return a;
+        return Math.min(a, b);
+    }
+
+    /**
+     * Removes "[M-n #k]" references the AI made up (lines that were never
+     * sent to it), so every line reference in an answer can be opened.
+     */
+    static String dropUnknownLineRefs(String answer, AskResult result) {
+        if (answer == null) return "";
+        StringBuilder sb = new StringBuilder();
+        int from = 0;
+        while (true) {
+            int open = answer.indexOf("[M-", from);
+            if (open < 0) break;
+            int close = answer.indexOf(']', open);
+            if (close < 0) break;
+            String inside = answer.substring(open + 1, close);
+            sb.append(answer, from, open);
+            boolean lineRef = inside.matches("M-\\d+ #\\d+");
+            if (!lineRef || result.findQuote(inside) != null) {
+                sb.append(answer, open, close + 1);
+            } else {
+                // drop the space left before the removed reference
+                while (sb.length() > 0 && sb.charAt(sb.length() - 1) == ' ') sb.setLength(sb.length() - 1);
+            }
+            from = close + 1;
+        }
+        sb.append(answer.substring(from));
+        return sb.toString().trim();
     }
 
     // ---------------- helpers ----------------
