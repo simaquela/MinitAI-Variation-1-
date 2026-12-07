@@ -45,6 +45,7 @@ import minitai.service.CapacityAdvisor;
 import minitai.service.CapacityCheck;
 import minitai.service.InsightsReport;
 import minitai.service.MeetingAssistant;
+import minitai.service.MeetingPlanner;
 import minitai.service.IlmuAiService;
 import minitai.service.IlmuAsrService;
 import minitai.service.Json;
@@ -74,7 +75,7 @@ public class AppServer {
     private final WorkspaceService workspace =
             new WorkspaceService(fileManager, demoFileManager, aiService, new ReportGenerator(),
                     new MeetingAssistant(aiHelper), teamStore, new CapacityAdvisor(aiHelper),
-                    new AssistantAgent(aiHelper));
+                    new AssistantAgent(aiHelper), new MeetingPlanner(aiHelper));
 
     /** Starts the web server, then the console menu on the same data. */
     public static void main(String[] args) {
@@ -228,6 +229,14 @@ public class AppServer {
             handleUpcomingPlan(exchange);
         } else if ("/api/upcoming".equals(path) && "DELETE".equals(method)) {
             handleUpcomingCancel(exchange);
+        } else if ("/api/upcoming/agenda".equals(path) && "POST".equals(method)) {
+            handleAgendaDraft(exchange);
+        } else if ("/api/upcoming/agenda/save".equals(path) && "POST".equals(method)) {
+            handleAgendaSave(exchange);
+        } else if ("/api/report/weekly".equals(path) && "POST".equals(method)) {
+            handleWeeklyReport(exchange);
+        } else if ("/api/calendar.ics".equals(path) && "GET".equals(method)) {
+            handleCalendar(exchange);
         } else if ("/api/demo/load".equals(path) && "POST".equals(method)) {
             handleDemoLoad(exchange);
         } else {
@@ -297,6 +306,80 @@ public class AppServer {
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
             sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    // ---------------- planning tools ----------------
+
+    /** POST /api/upcoming/agenda {username, ws, id, lang}: an agenda draft for a planned meeting (managers). */
+    private void handleAgendaDraft(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            String[] r = workspace.draftAgenda(user, ws, body.getString("id"), body.getString("lang"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("agenda", r[0]);
+            res.put("aiSource", r[1]);
+            if (r[2] != null) res.put("fallbackMessage", r[2]);
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST /api/upcoming/agenda/save {username, ws, id, agenda} (managers). */
+    private void handleAgendaSave(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            UpcomingMeeting u = workspace.saveAgenda(user, ws, body.getString("id"), body.getString("agenda"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("upcoming", upcomingToJson(u));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST /api/report/weekly {username, ws, lang}: the last 7 days, also saved to reports/. */
+    private void handleWeeklyReport(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            String[] r = workspace.weeklyReport(user, ws, body == null ? null : body.getString("lang"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("text", r[0]);
+            res.put("aiSource", r[1]);
+            if (r[2] != null) res.put("fallbackMessage", r[2]);
+            res.put("path", r[3]);
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** GET /api/calendar.ics?username=&ws=&tasks=all|mine|none&lang= : an iCalendar download. */
+    private void handleCalendar(HttpExchange exchange) throws IOException {
+        try {
+            User user = workspace.requireUser(queryParam(exchange, "username"));
+            Workspace ws = requestWorkspace(exchange, user, null);
+            String ics = workspace.calendar(user, ws, queryParam(exchange, "tasks"), queryParam(exchange, "lang"));
+            byte[] bytes = ics.getBytes(StandardCharsets.UTF_8);
+            sendCorsHeaders(exchange);
+            exchange.getResponseHeaders().set("Content-Type", "text/calendar; charset=utf-8");
+            exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"minitai-calendar.ics\"");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
         } catch (Exception e) {
             sendException(exchange, e);
         }

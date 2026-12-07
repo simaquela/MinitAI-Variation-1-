@@ -187,6 +187,16 @@ public class ReportGenerator {
         return -1;
     }
 
+    /**
+     * Saves a finished text report as reports/<prefix><name>_<timestamp>.txt
+     * (used by the weekly progress report).
+     */
+    public Report writeTextReport(String filePrefix, String name, String content) throws IOException {
+        String path = REPORT_DIR + File.separator + filePrefix + name + "_" + LocalDateTime.now().format(FILE_STAMP) + ".txt";
+        save(path, content);
+        return new Report(path, content);
+    }
+
     /** Creates reports/ if needed and writes the text file. */
     private static void save(String path, String content) throws IOException {
         File dir = new File(REPORT_DIR);

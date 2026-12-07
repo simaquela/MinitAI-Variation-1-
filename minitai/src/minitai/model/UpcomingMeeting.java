@@ -39,6 +39,8 @@ public class UpcomingMeeting {
     public String getLink() { return link; }
     public String getParticipants() { return participants; }
     public String getAgenda() { return agenda; }
+    /** The planner keeps (and may edit) an agenda draft. */
+    public void setAgenda(String agenda) { this.agenda = agenda == null ? "" : agenda.trim(); }
     public String getCreatedBy() { return createdBy; }
 
     /** Days from today until the meeting: 0 = today, negative = the date has passed. */

@@ -71,11 +71,12 @@ public class WorkspaceService {
     private final MeetingAssistant assistant;
     private final CapacityAdvisor capacityAdvisor;
     private final AssistantAgent assistantAgent;   // Lambtae, the in-app assistant
+    private final MeetingPlanner planner;          // agenda drafts, weekly report, calendar
 
     public WorkspaceService(FileManager fileManager, FileManager demoFileManager,
                             IlmuAiService aiService, ReportGenerator reportGenerator,
                             MeetingAssistant assistant, TeamStore teams, CapacityAdvisor capacityAdvisor,
-                            AssistantAgent assistantAgent) {
+                            AssistantAgent assistantAgent, MeetingPlanner planner) {
         this.fileManager = fileManager;
         this.demoFileManager = demoFileManager;
         this.aiService = aiService;
@@ -84,6 +85,7 @@ public class WorkspaceService {
         this.teams = teams;
         this.capacityAdvisor = capacityAdvisor;
         this.assistantAgent = assistantAgent;
+        this.planner = planner;
         this.sample = new SampleWorkspace(demoFileManager);
         // first start after the upgrade: the shared data becomes "Default team"
         teams.ensureDefaultTeam(fileManager.getUsers(), fileManager.getUserCount());
@@ -788,6 +790,69 @@ public class WorkspaceService {
         UpcomingMeeting u = ws.getData().findUpcoming(id);
         if (u == null || !ws.getData().removeUpcoming(id)) throw new MeetingNotFoundException(id == null ? "" : id);
         postSystemNote(ws, user.getFullName() + " removed the planned meeting \"" + u.getTitle() + "\".");
+    }
+
+    // ---------------- planning tools: agenda, weekly report, calendar ----------------
+
+    /**
+     * Drafts the agenda of a planned meeting (managers). The draft is only
+     * returned; saveAgenda keeps it after the manager has checked it.
+     *
+     * @return { agenda, aiSource, fallback message or null }
+     */
+    public String[] draftAgenda(User user, Workspace ws, String planId, String lang)
+            throws UnauthorizedActionException, MeetingNotFoundException {
+        UpcomingMeeting plan;
+        String[][] people;
+        synchronized (this) {
+            requireManager(user, ws, "draft agendas");
+            plan = ws.getData().findUpcoming(planId);
+            if (plan == null) throw new MeetingNotFoundException(planId == null ? "" : planId);
+            people = peopleOf(ws);
+        }
+        // the AI call runs outside the lock, like the other AI features
+        return planner.draftAgenda(ws.getData(), plan, lang, people);
+    }
+
+    /** Saves the (edited) agenda on a planned meeting (managers). */
+    public synchronized UpcomingMeeting saveAgenda(User user, Workspace ws, String planId, String agenda)
+            throws UnauthorizedActionException, MeetingNotFoundException, InvalidMeetingException {
+        requireManager(user, ws, "edit agendas");
+        UpcomingMeeting plan = ws.getData().findUpcoming(planId);
+        if (plan == null) throw new MeetingNotFoundException(planId == null ? "" : planId);
+        if (agenda != null && agenda.length() > 2000) {
+            throw new InvalidMeetingException("The agenda is too long (2000 characters at most).");
+        }
+        plan.setAgenda(agenda);
+        ws.getData().saveUpcoming();
+        return plan;
+    }
+
+    /**
+     * The weekly progress report of a workspace, also saved to reports/
+     * (anyone who can open the workspace; guests get the sample's report, not saved).
+     *
+     * @return { text, aiSource, fallback message or null, saved path or "" }
+     */
+    public String[] weeklyReport(User user, Workspace ws, String lang) throws IOException {
+        String[][] people;
+        synchronized (this) {
+            people = peopleOf(ws);
+        }
+        String[] r = planner.weeklyReport(ws.getData(), ws.getName(), people, lang);
+        String path = "";
+        if (!user.isGuest()) {
+            synchronized (this) {
+                path = reportGenerator.writeTextReport(ws.getReportPrefix(), "weekly", r[0]).getFilePath();
+            }
+        }
+        return new String[] { r[0], r[1], r[2], path };
+    }
+
+    /** The planned meetings and open-task due dates as an .ics calendar. */
+    public synchronized String calendar(User user, Workspace ws, String tasks, String lang) {
+        String scope = "mine".equals(tasks) || "none".equals(tasks) ? tasks : "all";
+        return MeetingPlanner.calendar(ws.getData(), ws.getName(), user.getUsername(), scope, lang);
     }
 
     // ---------------- demo meeting history ----------------
