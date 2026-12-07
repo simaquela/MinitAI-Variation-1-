@@ -97,6 +97,10 @@ const SP_I18N = {
     'st.stopped': 'Recording stopped, {n} words transcribed. Edit the transcript, then Analyze.',
     'st.stoppedEmpty': 'Recording stopped, no speech transcribed. Check the mic / audio share and try again.',
     'st.chunkFail': 'Chunk {n} failed, {err}',
+    "st.shareEnded": "mic only (meeting audio sharing ended)",
+    "st.captureEnded": "The microphone or audio capture stopped.",
+    "st.finishing": "Finishing transcription of recorded audio…",
+    "st.missed": "{n} audio chunks could not be transcribed",
     'st.notShared': 'Meeting audio not shared, capturing your mic only. Re-start and enable "Share tab audio" to capture remote participants.',
     'st.shareCancelled': 'Meeting audio share cancelled, capturing your mic only.',
     'st.silence': 'Mic is live but no sound detected yet, check the input device and keep speaking. If you wear headphones, remote voices need "All participants" tab audio.',
@@ -185,6 +189,10 @@ const SP_I18N = {
     'st.stopped': 'Rakaman dihentikan, {n} perkataan ditranskrip. Sunting transkrip, kemudian Analisis.',
     'st.stoppedEmpty': 'Rakaman dihentikan, tiada ucapan ditranskrip. Semak mic / perkongsian audio dan cuba lagi.',
     'st.chunkFail': 'Cebisan {n} gagal, {err}',
+    "st.shareEnded": "mikrofon sahaja (perkongsian audio mesyuarat tamat)",
+    "st.captureEnded": "Mikrofon atau rakaman audio telah terhenti.",
+    "st.finishing": "Menyelesaikan transkripsi audio yang dirakam…",
+    "st.missed": "{n} bahagian audio tidak dapat ditranskrip",
     'st.notShared': 'Audio mesyuarat tidak dikongsi, merakam mic anda sahaja. Mulakan semula dan aktifkan "Kongsi Audio Tab" untuk merakam peserta jauh.',
     'st.shareCancelled': 'Perkongsian audio mesyuarat dibatalkan, merakam mic anda sahaja.',
     'st.silence': 'Mic aktif tetapi tiada bunyi dikesan lagi, semak peranti input dan teruskan bercakap. Jika anda memakai fon kepala, suara jauh memerlukan audio tab "Semua peserta".',
@@ -273,6 +281,10 @@ const SP_I18N = {
     "st.stopped": "录音已停止，已转录 {n} 个词。修改会议记录后再分析。",
     "st.stoppedEmpty": "录音已停止，没有转录到任何内容。请检查麦克风或音频分享后再试。",
     "st.chunkFail": "第 {n} 段失败，{err}",
+    "st.shareEnded": "仅麦克风（会议音频共享已结束）",
+    "st.captureEnded": "麦克风或音频采集已停止。",
+    "st.finishing": "正在完成已录音频的转录…",
+    "st.missed": "{n} 段音频未能转录",
     "st.notShared": "没有分享会议声音，只记录你的麦克风。要记录远程参与者，请重新开始并开启“分享分页音频”。",
     "st.shareCancelled": "已取消分享会议声音，只记录你的麦克风。",
     "st.silence": "麦克风已开启，但还没检测到声音，请检查输入设备并继续说话。如果你戴着耳机，远程的声音需要“所有参与者”分页音频。",
@@ -866,6 +878,7 @@ function restoreSession() {
 restoreSession();
 
 function sourceLabel() {
+  if (meetingAudioEnded) return tt('st.shareEnded');
   return tt(displayStream ? 'src.micMeeting' : 'src.micOnly');
 }
 
@@ -904,20 +917,20 @@ els.transcript.addEventListener('input', updateCount);
 updateCount();
 
 /* ---------- ILMU ASR engine probe ---------- */
-let asrLive = false;
+let asrLive = null;
 let asrFailures = 0; // consecutive rejected chunks → switch to Web Speech
 
 (async () => {
   try {
     const res = await fetch(`${API_BASE}/api/asr/status`);
     const data = await res.json();
-    asrLive = !!data.live;
+    asrLive = res.ok && typeof data.live === 'boolean' ? data.live : null;
     if (els.engineStatus) {
       els.engineStatus.innerHTML = asrLive
         ? '<span class="sp-dot sp-dot--live"></span> ILMU ASR v4.2 + LLM Live'
         : '<span class="sp-dot sp-dot--warn"></span> ILMU ASR offline, type or paste the transcript';
     }
-  } catch { /* server down — mic falls back to Web Speech */ }
+  } catch { /* The recorder can still try the backend when started. */ }
 })();
 
 function showMicStatus(text, kind) {
@@ -928,7 +941,7 @@ function showMicStatus(text, kind) {
   else if (kind === 'transcribing') els.micStatus.classList.add('sp-status--transcribing');
   else if (kind === 'off') els.micStatus.classList.add('sp-status--off');
   else els.micStatus.classList.add('sp-status--warn');
-  els.micStatusText.textContent = text;
+  els.micStatusText.textContent = text + (asrQueue?.missed ? ' · ' + tt('st.missed', { n: asrQueue.missed }) : '');
 }
 
 /* ---------- Mic permission pre-flight ----------
@@ -963,10 +976,8 @@ let audioContext = null;
 let mediaStream = null;
 let workletNode = null;
 let pcmBuffer = [];
-let chunkSeq = 0;
-// One id per recording: the Java server uses it to remember the previous
-// chunk's raw text and strip the re-heard 1s overlap from each new chunk.
-let recSessionId = '';
+let asrQueue = null;
+let meetingAudioEnded = false;
 
 function encodeWav(samples, sampleRate) {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -993,70 +1004,24 @@ function encodeWav(samples, sampleRate) {
   return new Blob([view], { type: 'audio/wav' });
 }
 
-async function transcribeChunkWithIlmu(blob, seq) {
-  if (recording) {
-    showMicStatus(tt('st.transcribing', { n: seq }), 'transcribing');
-  }
-  const attempt = async () => {
-    const lang = els.asrLang ? els.asrLang.value : 'ms';
-    // "manglish" tells the server to omit the language hint so ILMU ASR
-    // auto-detects and transcribes mixed BM + EN in one pass.
-    let query = lang === 'manglish'
-      ? 'language=manglish'
-      : `language=${encodeURIComponent(lang)}`;
-    // The session id lets the server strip the rolling 1s overlap each
-    // chunk carries: it remembers the previous chunk's raw text and removes
-    // the re-heard words at the head of this chunk.
-    if (recSessionId) query += `&session=${encodeURIComponent(recSessionId)}`;
-    // The attendee list lets the server's accuracy pipeline snap ASR name
-    // drift ("amir faris") back to the exact participant spelling.
-    if (participants.length) {
-      for (const p of participants.slice(0, 12)) {
-        query += `&participants=${encodeURIComponent(p)}`;
+function createAsrQueue() {
+  return new LiveAsrQueue(API_BASE,
+    n => {
+      if (recording) showMicStatus(tt('st.transcribing', { n }), 'transcribing');
+    },
+    (text, pitch) => {
+      if (text) {
+        updateSpeakerFromVoice(pitch);
+        updateSpeakerFromText(text);
+        transcribedWords += text.split(/\s+/).length;
+        appendTranscript(text);
       }
-    }
-    const res = await fetch(
-      `${API_BASE}/api/asr/transcribe?${query}&filename=chunk.wav`,
-      { method: 'POST', body: blob }
-    );
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.text && data.text.trim()) return data.text.trim();
-    if (res.ok) return ''; // silent chunk (nobody spoke)
-    if (data && data.exception === 'InvalidAudioException') {
-      return ''; // server-side silence gate: near-silent chunk, nothing said
-    }
-    throw new Error(data.message || `HTTP ${res.status}`);
-  };
-  try {
-    let text = '';
-    try {
-      text = await attempt();
-    } catch {
-      text = await attempt(); // one retry for transient network hiccups
-    }
-    if (text) {
-      asrFailures = 0;
-      // The text may identify the speaker ("Saya Ahmad Fariz…") — the
-      // server already snapped ASR name drift to the attendee list.
-      updateSpeakerFromText(text);
-      transcribedWords += text.split(/\s+/).length;
-      appendTranscript(text);
-      // Guard on `recording`: a chunk can resolve after the user pressed
-      // Stop, and it must not overwrite the "Recording stopped" summary.
       if (recording) {
-        showMicStatus(tt('st.rec', { src: sourceLabel(), n: transcribedWords }), 'live');
-      } else {
-        showMicStatus(tt('st.stopped', { n: transcribedWords }), 'warn');
+        showMicStatus(tt(text ? 'st.rec' : 'st.recWait', { src: sourceLabel(), n: transcribedWords }), 'live');
       }
-    } else if (recording) {
-      showMicStatus(tt('st.recWait', { src: sourceLabel() }), 'live');
-    }
-    return true;
-  } catch (err) {
-    asrFailures++;
-    showMicStatus(tt('st.chunkFail', { n: seq, err: err.message }), 'off');
-    return false;
-  }
+    },
+    (n, err) => showMicStatus(tt('st.chunkFail', { n, err: err.message }), 'warn')
+  );
 }
 
 els.micBtn.addEventListener('click', async () => {
@@ -1064,30 +1029,32 @@ els.micBtn.addEventListener('click', async () => {
     stopMicCapture();
     return;
   }
-  if (!navigator.mediaDevices?.getUserMedia) {
+  if (els.micBtn.disabled) return;
+  if (asrLive === false || !navigator.mediaDevices?.getUserMedia) {
     startWebSpeechCapture();
     return;
   }
-  // ILMU ASR (through the Java backend) is the only speech engine.
-  // (Previously one failed chunk permanently pushed the session to Web
-  // Speech — now only two consecutive failures switch mid-capture.)
+  els.micBtn.disabled = true;
   try {
     await startIlmuWavCapture();
-    return;
   } catch (err) {
-    const reason = `${(err && err.name) || ''} ${(err && err.message) || ''}`;
+    stopRecorderOnly();
+    asrQueue = null;
+    const reason = `${err?.name || ''} ${err?.message || ''}`;
     if (/NotAllowed|Permission|denied|dismissed/i.test(reason)) {
       showMicStatus(tt('mic.blockedRetry'), 'off');
-      return; // Web Speech needs the same permission — no point falling back
+      return;
     }
-    showMicStatus(tt('st.micUnavailable', { err: (err && (err.name || err.message)) || 'error' }), 'warn');
+    startWebSpeechCapture();
+  } finally {
+    els.micBtn.disabled = false;
   }
-  startWebSpeechCapture();
 });
 
 let silenceWatchdog = null;
 
 async function startIlmuWavCapture() {
+  meetingAudioEnded = false;
   mediaStream = await navigator.mediaDevices.getUserMedia({
     // echoCancellation / noiseSuppression stay OFF on purpose: they strip
     // the meeting audio coming out of the speakers, which is exactly the
@@ -1110,8 +1077,14 @@ async function startIlmuWavCapture() {
         t.stop(); // video is unused — drop it immediately
         displayStream.removeTrack(t);
       });
-      displayStream.getAudioTracks().forEach((t) => {
-        t.addEventListener('ended', () => { if (recording) stopMicCapture(); });
+      const shared = displayStream;
+      shared.getAudioTracks().forEach(track => {
+        track.addEventListener('ended', () => {
+          if (displayStream !== shared) return;
+          displayStream = null;
+          meetingAudioEnded = true;
+          if (recording) showMicStatus(tt('st.rec', { src: sourceLabel(), n: transcribedWords }), 'warn');
+        });
       });
       if (!displayStream.getAudioTracks().length) {
         displayStream.getTracks().forEach((t) => t.stop());
@@ -1133,7 +1106,16 @@ async function startIlmuWavCapture() {
     mediaStream = null;
     throw new Error('AudioContext would not start');
   }
-  const source = audioContext.createMediaStreamSource(mediaStream);
+  const mic = mediaStream;
+  mic.getAudioTracks().forEach(track => {
+    track.addEventListener('ended', () => {
+      if (mediaStream === mic && recording) stopMicCapture(tt('st.captureEnded'));
+    });
+  });
+  if (!mic.getAudioTracks().some(track => track.readyState === 'live')) {
+    throw new Error(tt('st.captureEnded'));
+  }
+  const source = audioContext.createMediaStreamSource(mic);
   // AudioWorklet capture (ScriptProcessorNode is deprecated — Chrome warned
   // on every recording session). The worklet file is a separate extension
   // resource, so the page's CSP is respected.
@@ -1151,19 +1133,20 @@ async function startIlmuWavCapture() {
   if (displayStream) {
     try {
       audioContext.createMediaStreamSource(displayStream).connect(workletNode);
-    } catch { /* keep mic-only path if display wiring fails */ }
+    } catch {
+      displayStream.getTracks().forEach(track => track.stop());
+      displayStream = null;
+    }
   }
   pcmBuffer = [];
-  chunkSeq = 0;
   transcribedWords = 0;
-  // fresh stream id: the server chains each chunk's overlap dedup to the
-  // previous chunk of THIS recording only
-  recSessionId = 'rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  asrQueue = createAsrQueue();
   session.startedAt = Date.now();
   resetVoiceProfiles();
   renderAutoSpeakerUi();
   let chunkSamples = 0;
-  let soundSamples = 0;
+  let heardSound = false;
+  let hasSpeech = false;
   let firstChunk = true;
   // Rolling 1-second tail kept from the previous chunk and PREPENDED to the
   // next one: words straddling a 5s chunk boundary used to be lost entirely
@@ -1182,21 +1165,24 @@ async function startIlmuWavCapture() {
       const v = Math.abs(input[i]);
       if (v > peak) peak = v;
     }
-    if (peak > 0.005) {
-      pcmBuffer.push(input);
-      chunkSamples += input.length;
-      soundSamples += input.length;
-    }
+    pcmBuffer.push(input);
+    chunkSamples += input.length;
+    hasSpeech ||= peak > 0.005;
+    heardSound ||= hasSpeech;
     const sampleRate = audioContext.sampleRate;
     const target = firstChunk ? sampleRate * 3 : sampleRate * 5; // first chunk lands fast
     if (chunkSamples >= target) {
+      if (!hasSpeech) {
+        pcmBuffer = [];
+        chunkSamples = 0;
+        overlapTail = null;
+        return;
+      }
       firstChunk = false;
+      hasSpeech = false;
       const merged = new Float32Array(chunkSamples);
       let off = 0;
       for (const b of pcmBuffer) { merged.set(b, off); off += b.length; }
-      // Voice-print pass on this chunk's own audio so the label switches
-      // before the incoming text is written as a new line.
-      updateSpeakerFromVoice(estimatePitch(merged, sampleRate));
       // send THIS chunk prefixed with the PREVIOUS chunk's tail, then keep
       // this chunk's last 1s as the tail for the next one
       const wav = encodeWavWithOverlap(merged, sampleRate, overlapTail);
@@ -1204,22 +1190,17 @@ async function startIlmuWavCapture() {
       overlapTail = merged.slice(merged.length - tailLen);
       pcmBuffer = [];
       chunkSamples = 0;
-      const seq = ++chunkSeq;
-      transcribeChunkWithIlmu(wav, seq).then((ok) => {
-        if (!ok && asrFailures >= 2 && recording) {
-          // ILMU ASR keeps failing (AIServiceException) — stop and show the fallback message
-          stopRecorderOnly();
-          startWebSpeechCapture();
-        }
-      });
+      asrQueue.enqueue(wav, els.asrLang.value, participants, estimatePitch(merged, sampleRate));
     }
   };
   // used by stopMicCapture to flush the final buffered speech
-  const flushState = () => ({ tail: overlapTail, buffer: pcmBuffer.slice(), samples: chunkSamples, sampleRate: audioContext.sampleRate });
+  const flushState = () => ({ tail: overlapTail, buffer: pcmBuffer.slice(), samples: chunkSamples, hasSpeech, sampleRate: audioContext.sampleRate });
   workletNode.__getFlushState = flushState;
+  workletNode.onprocessorerror = () => stopMicCapture(tt('st.captureEnded'));
   source.connect(workletNode);
 
   recording = true;
+  els.browserSpeechBtn.classList.add('sp-btn--hidden');
   els.micBtn.classList.add('is-recording');
   els.micLabel.textContent = tt('cap.stop');
   // Auto-populate the attendee list the moment recording starts — the
@@ -1228,7 +1209,7 @@ async function startIlmuWavCapture() {
   showMicStatus(tt('st.rec', { src: sourceLabel(), n: 0 }), 'live');
 
   silenceWatchdog = setTimeout(() => {
-    if (recording && soundSamples === 0) {
+    if (recording && !heardSound) {
       showMicStatus(tt('st.silence'), 'warn');
     }
   }, 7000);
@@ -1268,38 +1249,33 @@ function stopRecorderOnly() {
   pcmBuffer = [];
 }
 
-function stopMicCapture() {
-  // Flush whatever speech was buffered after the last 5s boundary: without
-  // this, the final sentence of a meeting was lost whenever recording
-  // stopped mid-chunk.
-  try {
-    if (workletNode && workletNode.__getFlushState) {
-      const state = workletNode.__getFlushState();
-      if (state && state.samples > state.sampleRate * 0.7) {
-        const merged = new Float32Array(state.samples);
-        let off = 0;
-        for (const b of state.buffer) { merged.set(b, off); off += b.length; }
-        const seq = ++chunkSeq;
-        transcribeChunkWithIlmu(encodeWavWithOverlap(merged, state.sampleRate, state.tail), seq);
-      }
-    }
-  } catch { /* flushing is best-effort; the recorder is closing anyway */ }
-  stopRecorderOnly();
-  // release the server's overlap-dedup state for this stream (best-effort)
-  if (recSessionId) {
-    fetch(`${API_BASE}/api/asr/session-end?session=${encodeURIComponent(recSessionId)}`, { method: 'POST' }).catch(() => {});
-    recSessionId = '';
-  }
-  window.__minitaiRecognition?.stop();
+async function stopMicCapture(reason = '') {
+  if (!recording) return;
   recording = false;
+  const state = workletNode?.__getFlushState();
+  if (state?.hasSpeech) {
+    const merged = new Float32Array(state.samples);
+    let offset = 0;
+    for (const block of state.buffer) {
+      merged.set(block, offset);
+      offset += block.length;
+    }
+    asrQueue.enqueue(encodeWavWithOverlap(merged, state.sampleRate, state.tail),
+      els.asrLang.value, participants, estimatePitch(merged, state.sampleRate));
+  }
+  stopRecorderOnly();
+  window.__minitaiRecognition?.stop();
   els.micBtn.classList.remove('is-recording');
   els.micLabel.textContent = tt('cap.record');
-  showMicStatus(
-    transcribedWords > 0
-      ? tt('st.stopped', { n: transcribedWords })
-      : tt('st.stoppedEmpty'),
-    'warn'
-  );
+  if (asrQueue) {
+    els.micBtn.disabled = true;
+    showMicStatus(tt('st.finishing'), 'transcribing');
+    await asrQueue.finish();
+    els.micBtn.disabled = false;
+  }
+  const summary = tt(transcribedWords ? 'st.stopped' : 'st.stoppedEmpty', { n: transcribedWords });
+  showMicStatus(reason ? reason + ' ' + summary : summary, 'warn');
+  asrQueue = null;
 }
 
 /**
@@ -1321,6 +1297,7 @@ function startWebSpeechCapture() {
  * It is Chrome's Web Speech engine (not ILMU AI); every recognized line is
  * sent to the Java backend so it is still recorded in ai_log.txt. */
 els.browserSpeechBtn.addEventListener('click', () => {
+  if (els.micBtn.disabled || asrQueue) return;
   if (window.__minitaiRecognition) {
     stopMicCapture();
     window.__minitaiRecognition = null;
@@ -1517,6 +1494,7 @@ chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status =
 
 /* ---------- Analyze with ILMU AI ---------- */
 els.analyzeBtn.addEventListener('click', async () => {
+  if (els.micBtn.disabled) return;
   const transcript = els.transcript.value.trim();
   els.analyzeBtn.disabled = true;
   els.analyzeBtn.textContent = tt('act.analyzing');
