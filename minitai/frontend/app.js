@@ -481,7 +481,11 @@ try {
     return response;
   };
 })();
-MinitAIDepts.refresh(); // needs MinitAI.username() for guest sample data
+// The companion's public landing page may still have an older web session.
+// Let the session relay finish before any authenticated requests.
+if (location.pathname !== '/index.html' || !new URLSearchParams(location.search).has('companion')) {
+  MinitAIDepts.refresh();
+}
 try {
   const broadcast = JSON.parse(localStorage.getItem('minitai.userBroadcast') || 'null');
   MinitAI.lastSessionAt = broadcast && typeof broadcast.at === 'number' ? broadcast.at : 0;
@@ -775,7 +779,16 @@ const MinitAIWorkspaces = {
       if (!MinitAI.onJoinPage() && !MinitAI.onAccountPage()) location.replace('team.html#join');
       return;
     }
-    let current = this.list.find(w => before && w.id === before.id);
+    // Companion links can select a workspace only if Java lists it for this user.
+    const url = new URL(location.href);
+    const requested = url.searchParams.get('workspace');
+    const fromCompanion = requested && /\/(board|dashboard)\.html$/.test(url.pathname);
+    let current = fromCompanion ? this.list.find(w => w.id === requested) : null;
+    if (fromCompanion) {
+      url.searchParams.delete('workspace');
+      history.replaceState(history.state, '', url);
+    }
+    if (!current) current = this.list.find(w => before && w.id === before.id);
     if (!current) current = this.list.find(w => w.id === data.defaultWorkspace) || this.list[0];
     if (!current) return;
     MinitAI.setWorkspace(current);

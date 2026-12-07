@@ -152,7 +152,7 @@
             <select class="input" id="asrLang">
               <option value="ms" selected data-i18n="trans.lang.ms">Bahasa Malaysia (ms)</option>
               <option value="en" data-i18n="trans.lang.en">English (en)</option>
-              <option value="manglish" data-i18n="trans.lang.manglish">Manglish (BM + EN mix)</option>
+              <option value="manglish" data-i18n="trans.lang.manglish">Manglish</option>
               <option value="zh" data-i18n="trans.lang.zh">中文 Chinese (zh)</option>
             </select>
           </div>
@@ -1152,7 +1152,7 @@
           timeout: 12000,
         });
       }
-      const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish (BM + EN)', zh: '中文 Chinese' };
+      const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish', zh: '中文 Chinese' };
       showAsrStatus(
         t('trans.status.rec', { src: sourceLabel(), n: 0 }) + ` · ILMU ASR v4.2 (${langNames[asrLangEl.value] || 'BM'})`,
         displayStream ? 'live' : 'transcribing'

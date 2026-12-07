@@ -120,6 +120,34 @@
   });
 
   const params = new URLSearchParams(location.search);
+  // Start on the public page so the existing session relay can sign the website
+  // in before a protected page checks its session.
+  const launchPage = new Map([
+    ['capture', '/transcribe.html'],
+    ['board', '/board.html'],
+    ['dashboard', '/dashboard.html'],
+  ]).get(params.get('companion'));
+  if (launchPage && location.pathname === '/index.html') {
+    whenPageReady(async () => {
+      const store = await chrome.storage.local.get([USER_KEY, HANDOFF_KEY]).catch(() => ({}));
+      const user = signedIn();
+      const owner = store[USER_KEY]?.user;
+      if (!user?.sessionToken || user.username !== owner?.username) return;
+
+      const target = new URL(launchPage, location.origin);
+      if (launchPage === '/transcribe.html') {
+        const id = params.get('fromExtension');
+        const handoff = store[HANDOFF_KEY];
+        if (!id || handoff?.id !== id || handoff.owner !== user.username
+            || Date.now() - handoff.at >= 10 * 60 * 1000) return;
+        target.searchParams.set('fromExtension', id);
+      } else if (params.has('workspace')) {
+        target.searchParams.set('workspace', params.get('workspace'));
+      }
+      location.replace(target.href);
+    });
+    return;
+  }
   if (!params.get('fromExtension')) return;
 
   whenPageReady(() => {

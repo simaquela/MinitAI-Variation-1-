@@ -5,28 +5,77 @@ const API_BASE = 'http://localhost:8090';
 // user-renamed departments appear in the panel's task dropdowns too.
 // Falls back to the canonical four when the server is unreachable.
 const DEPTS = {
-  list: ['Marketing', 'Finance', 'Engineering', 'Operations'],
-  refresh() {
-    fetch(`${API_BASE}/api/departments`)
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (data && Array.isArray(data.departments) && data.departments.length) {
-          this.list = data.departments.map(d => d.name || d.routingKey);
-        }
-      })
-      .catch(() => { /* keep cached/defaults */ });
+  defaults: ['Marketing', 'Finance', 'Engineering', 'Operations'],
+  list: [],
+  async refresh() {
+    const key = draftScope();
+    const workspace = panelUser.workspace;
+    try {
+      const res = await fetch(`${API_BASE}/api/departments`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (draftScope() !== key || panelUser.workspace !== workspace) return;
+      const departments = workspace.role === 'SUPERVISOR'
+        ? data.departments.filter(d => d.routingKey === workspace.department)
+        : data.departments;
+      if (departments.length) this.list = departments.map(d => d.name || d.routingKey);
+      if (tasks.length) renderTasks();
+    } catch { /* Keep the current workspace's department labels. */ }
   },
   includes(name) { return this.list.includes(name); },
 };
 const TYPES = ['UrgentTask', 'RoutineTask', 'ClientDeliverable'];
 // Panel row value → backend taskType enum.
 const TYPE_TO_API = { UrgentTask: 'URGENT', ClientDeliverable: 'CLIENT', RoutineTask: 'ROUTINE' };
+const TYPE_LABEL = { UrgentTask: 'ui.taskUrgent', ClientDeliverable: 'ui.taskClient', RoutineTask: 'ui.taskRoutine' };
+const ROLE_LABEL = { ADMIN: 'ui.roleAdmin', SUPERVISOR: 'ui.roleSupervisor', EMPLOYEE: 'ui.roleEmployee', VIEWER: 'ui.roleViewer', OWNER: 'ui.roleOwner' };
 
 /* ============================================================
    UI language switch (English ⇄ Bahasa Malaysia ⇄ 中文)
    ============================================================ */
 const SP_I18N = {
   en: {
+    'ui.interface': "Interface language",
+    'ui.themeDark': 'Switch to dark mode',
+    'ui.themeLight': 'Switch to light mode',
+    'ui.workspace': "Workspace",
+    'ui.capture': "Capture",
+    'ui.settings': "Capture settings",
+    'ui.transcript': "Transcript",
+    'ui.transcriptPlaceholder': "Record a meeting, sync captions, or paste a transcript here.",
+    'ui.review': "Review",
+    'ui.viewReview': "View review",
+    'ui.backToTranscript': "Back to transcript",
+    'ui.destination': "Save to {workspace}",
+    'ui.web': "MinitAI web app",
+    'ui.webReview': "Review transcript in web app",
+    'ui.tasksLink': "Open My Tasks",
+    'ui.limitedTitle': "Meeting capture",
+    'ui.limited': "Meeting capture is available in your Personal workspace.",
+    'ui.readOnly': "This workspace has read-only access. Open the web app to view its board.",
+    'ui.personalAction': "Open Personal workspace",
+    'ui.personal': "Personal",
+    'ui.sample': "Sample workspace",
+    'ui.roleAdmin': "Management · All departments",
+    'ui.roleSupervisor': "Supervisor",
+    'ui.roleEmployee': "Employee",
+    'ui.roleViewer': "Viewer",
+    'ui.roleOwner': "Private workspace",
+    'ui.roleDepartment': "{role} · {department}",
+    'ui.live': "ILMU ASR available",
+    'ui.offline': "ILMU ASR offline",
+    'ui.unknown': "ILMU ASR status unavailable",
+    'ui.taskTitle': "Task title",
+    'ui.taskDepartment': "Department",
+    'ui.pickDepartment': "Select a department",
+    'ui.taskType': "Task type",
+    'ui.taskUrgent': "Urgent",
+    'ui.taskRoutine': "Routine",
+    'ui.taskClient': "Client deliverable",
+    'ui.taskDays': "Deadline in days",
+    'ui.taskNotes': "Task notes",
+    'ui.handoffError': "Could not send the transcript. Keep this panel open and try again.",
+    'ui.addTranscript': "Add a transcript before continuing.",
     'login.title': 'Sign in to MinitAI',
     'login.user': 'Email or Username',
     'login.pass': 'Password',
@@ -41,16 +90,16 @@ const SP_I18N = {
     'cap.reviewOwner': 'Confirm the owner.',
     'cap.reviewDate': 'Confirm the due date.',
     'cap.evidence': 'Transcript line {n}',
-    'login.hint': 'Same account as the web app, tasks you commit here land on your board.',
+    'login.hint': 'Use your MinitAI web account to capture meetings and save tasks.',
     'login.err.failed': 'Sign-in failed, is the MinitAI Java server running on localhost:8090?',
     'login.err.invalid': 'Invalid username or password.',
     'login.err.empty': 'Enter a username and password.',
     'login.toast.welcome': 'Welcome back, {name}! You are signed in on the extension and the web app.',
-    'login.toast.bye': 'Signed out. The transcript captured in this panel is kept.',
+    'login.toast.bye': 'Signed out.',
     'cap.title': 'Live Transcription',
-    'cap.record': 'Record Mic → ILMU ASR',
-    'cap.stop': 'Stop Mic Capture',
-    'cap.lang': 'Language',
+    'cap.record': 'Start recording',
+    'cap.stop': 'Stop recording',
+    'cap.lang': 'Transcription language',
     'cap.participants': 'Participants',
     'cap.participantsPh': 'e.g. Ahmad Fariz, Nurul Aina',
     'cap.allVoices': 'All participants, also capture meeting audio (share the meeting tab when Chrome asks, with "Share tab audio" ON)',
@@ -58,31 +107,31 @@ const SP_I18N = {
     'cap.allVoicesTitle': 'Capture all participants',
     'cap.allVoicesDesc': 'Also records the meeting tab’s audio. When Chrome asks, pick the meeting tab with "Share tab audio" on.',
     'det.found': '{platform} detected',
-    'det.foundSub': 'Ready to record. Press Record below, or turn on caption sync to keep each speaker’s name.',
+    'det.foundSub': 'You can capture tab audio or sync visible captions.',
     'det.reading': 'Recording captions from {platform}',
     'det.readingSub': 'Each line arrives with the name of the person speaking.',
     'det.none': 'No meeting app in this tab',
     'det.noneSub': 'Open Teams, Google Meet or Zoom in this tab, or just record with the mic.',
     'cap.syncing': 'Syncing captions already shown in the meeting tab…',
-    'cap.hint': 'Mic recording works anywhere, no captions needed. Caption sync is optional: it reads the captions already shown in Teams, Google Meet or Zoom, with the name of each speaker.',
+    'cap.hint': 'Reads captions already visible in Teams, Google Meet, or Zoom.',
     'cap.chars': 'characters',
     'cap.speaking': 'Now speaking (click to switch):',
     'cap.autoSpeaker.on': 'Auto-identify speakers: ON',
     'cap.autoSpeaker.off': 'Auto-identify speakers: OFF',
-    'cap.autoSpeaker.hint': 'Voice-based switching + name detection, chips always win.',
-    'act.analyze': '✦ Analyze with ILMU AI',
+    'cap.autoSpeaker.hint': 'Uses voice and name cues. Selecting a speaker overrides the suggestion.',
+    'act.analyze': 'Analyze with ILMU AI',
     'act.analyzing': 'Analyzing with ILMU AI…',
     'act.analyzeLive': '✦ Analyze with ILMU AI (LIVE)',
     'act.analyzeOffline': '✦ Analyze with ILMU AI (offline)',
-    'act.tasks': 'AI-Recommended Tasks',
+    'act.tasks': 'AI-suggested tasks',
     'act.notesPh': 'How should this task be done? Add notes for the team…',
-    'act.commit': '✓ Commit to Dashboard',
-    'act.committing': 'Committing…',
+    'act.commit': 'Save to dashboard',
+    'act.committing': 'Saving…',
     'act.committed': '✓ Committed to Dashboard',
-    'act.send': 'Send Transcript to Web App & Open ↗',
-    'act.open': 'Open Full Kanban Dashboard ↗',
+    'act.send': 'Send transcript to web app',
+    'act.open': 'Open dashboard',
     'act.noTasks': 'No tasks detected. Edit the transcript and re-analyze.',
-    'clear.btn': '🗑 Clear Transcript (start new session)',
+    'clear.btn': 'Clear transcript',
     'clear.confirm': 'Clear the captured transcript and start a new session?',
     'err.emptyTranscript': 'Capture or paste a transcript before running ILMU AI analysis.',
     'err.nothing': 'Nothing to commit, run ILMU AI analysis first.',
@@ -127,6 +176,47 @@ const SP_I18N = {
     'hint.detected': 'Detected {platform}. Mic recording needs no captions, caption sync is optional.',
   },
   ms: {
+    'ui.interface': "Bahasa antara muka",
+    'ui.themeDark': 'Tukar kepada mod gelap',
+    'ui.themeLight': 'Tukar kepada mod cerah',
+    'ui.workspace': "Ruang kerja",
+    'ui.capture': "Rakaman",
+    'ui.settings': "Tetapan rakaman",
+    'ui.transcript': "Transkrip",
+    'ui.transcriptPlaceholder': "Rakam mesyuarat, segerakkan sari kata atau tampal transkrip di sini.",
+    'ui.review': "Semakan",
+    'ui.viewReview': "Lihat semakan",
+    'ui.backToTranscript': "Kembali ke transkrip",
+    'ui.destination': "Simpan ke {workspace}",
+    'ui.web': "Aplikasi web MinitAI",
+    'ui.webReview': "Semak transkrip dalam aplikasi web",
+    'ui.tasksLink': "Buka Tugasan Saya",
+    'ui.limitedTitle': "Rakaman mesyuarat",
+    'ui.limited': "Rakaman mesyuarat tersedia dalam ruang kerja Peribadi anda.",
+    'ui.readOnly': "Ruang kerja ini hanya boleh dilihat. Buka aplikasi web untuk melihat papan tugas.",
+    'ui.personalAction': "Buka ruang kerja Peribadi",
+    'ui.personal': "Peribadi",
+    'ui.sample': "Ruang kerja contoh",
+    'ui.roleAdmin': "Pengurusan · Semua jabatan",
+    'ui.roleSupervisor': "Penyelia",
+    'ui.roleEmployee': "Pekerja",
+    'ui.roleViewer': "Pelawat",
+    'ui.roleOwner': "Ruang kerja peribadi",
+    'ui.roleDepartment': "{role} · {department}",
+    'ui.live': "ILMU ASR tersedia",
+    'ui.offline': "ILMU ASR luar talian",
+    'ui.unknown': "Status ILMU ASR tidak tersedia",
+    'ui.taskTitle': "Tajuk tugasan",
+    'ui.taskDepartment': "Jabatan",
+    'ui.pickDepartment': "Pilih jabatan",
+    'ui.taskType': "Jenis tugasan",
+    'ui.taskUrgent': "Segera",
+    'ui.taskRoutine': "Rutin",
+    'ui.taskClient': "Hasil kerja pelanggan",
+    'ui.taskDays': "Tempoh dalam hari",
+    'ui.taskNotes': "Nota tugasan",
+    'ui.handoffError': "Transkrip tidak dapat dihantar. Biarkan panel ini terbuka dan cuba lagi.",
+    'ui.addTranscript': "Masukkan transkrip sebelum meneruskan.",
     'login.title': 'Log masuk ke MinitAI',
     'login.user': 'E-mel atau Nama Pengguna',
     'login.pass': 'Kata Laluan',
@@ -141,16 +231,16 @@ const SP_I18N = {
     'cap.reviewOwner': 'Sahkan pemilik tugasan.',
     'cap.reviewDate': 'Sahkan tarikh akhir.',
     'cap.evidence': 'Baris transkrip {n}',
-    'login.hint': 'Akaun yang sama dengan aplikasi web, tugas yang dikomit di sini masuk ke papan anda.',
+    'login.hint': 'Gunakan akaun web MinitAI untuk merakam mesyuarat dan menyimpan tugasan.',
     'login.err.failed': 'Log masuk gagal, adakah pelayan Java MinitAI berjalan di localhost:8090?',
     'login.err.invalid': 'Nama pengguna atau kata laluan tidak sah.',
     'login.err.empty': 'Masukkan nama pengguna dan kata laluan.',
     'login.toast.welcome': 'Selamat kembali, {name}! Anda telah log masuk di ekstensi dan aplikasi web.',
-    'login.toast.bye': 'Telah log keluar. Transkrip yang dirakam dalam panel ini dikekalkan.',
+    'login.toast.bye': 'Telah log keluar.',
     'cap.title': 'Transkripsi Langsung',
-    'cap.record': 'Rakam Mic → ILMU ASR',
-    'cap.stop': 'Hentikan Rakaman Mic',
-    'cap.lang': 'Bahasa',
+    'cap.record': 'Mula merakam',
+    'cap.stop': 'Henti merakam',
+    'cap.lang': 'Bahasa transkripsi',
     'cap.participants': 'Peserta',
     'cap.participantsPh': 'cth. Ahmad Fariz, Nurul Aina',
     'cap.allVoices': 'Semua peserta, rakam juga audio mesyuarat (kongsi tab mesyuarat apabila Chrome bertanya, dengan "Kongsi Audio Tab" AKTIF)',
@@ -158,31 +248,31 @@ const SP_I18N = {
     'cap.allVoicesTitle': 'Rakam semua peserta',
     'cap.allVoicesDesc': 'Turut merakam audio tab mesyuarat. Apabila Chrome bertanya, pilih tab mesyuarat dengan "Kongsi audio tab" dihidupkan.',
     'det.found': '{platform} dikesan',
-    'det.foundSub': 'Sedia untuk merakam. Tekan Rakam di bawah, atau hidupkan segerak sarikata untuk mengekalkan nama setiap penutur.',
+    'det.foundSub': 'Anda boleh merakam audio tab atau menyegerakkan sari kata yang dipaparkan.',
     'det.reading': 'Merakam sarikata daripada {platform}',
     'det.readingSub': 'Setiap baris disertakan nama orang yang bercakap.',
     'det.none': 'Tiada aplikasi mesyuarat dalam tab ini',
     'det.noneSub': 'Buka Teams, Google Meet atau Zoom dalam tab ini, atau rakam sahaja dengan mic.',
     'cap.syncing': 'Menyegerakkan sarikata yang dipaparkan dalam tab mesyuarat…',
-    'cap.hint': 'Rakaman mic berfungsi di mana-mana, tiada sarikata diperlukan. Penyegerakan sarikata adalah pilihan: ia membaca sarikata yang sudah dipaparkan dalam Teams, Google Meet atau Zoom, bersama nama setiap penutur.',
+    'cap.hint': 'Membaca sari kata yang dipaparkan dalam Teams, Google Meet atau Zoom.',
     'cap.chars': 'aksara',
     'cap.speaking': 'Sedang bercakap (klik untuk bertukar):',
     'cap.autoSpeaker.on': 'Pengecaman pembicara automatik: AKTIF',
     'cap.autoSpeaker.off': 'Pengecaman pembicara automatik: MATI',
-    'cap.autoSpeaker.hint': 'Penukaran berasaskan suara + pengesanan nama, cip sentiasa diutamakan.',
-    'act.analyze': '✦ Analisis dengan ILMU AI',
+    'cap.autoSpeaker.hint': 'Menggunakan suara dan nama. Pemilihan penutur mengatasi cadangan automatik.',
+    'act.analyze': 'Analisis dengan ILMU AI',
     'act.analyzing': 'Menganalisis dengan ILMU AI…',
     'act.analyzeLive': '✦ Analisis dengan ILMU AI (LANGSUNG)',
     'act.analyzeOffline': '✦ Analisis dengan ILMU AI (luar talian)',
-    'act.tasks': 'Tugas Disyorkan AI',
+    'act.tasks': 'Tugasan cadangan AI',
     'act.notesPh': 'Bagaimana tugas ini perlu dilaksanakan? Tambah nota untuk pasukan…',
-    'act.commit': '✓ Komit ke Papan Pemuka',
-    'act.committing': 'Sedang komit…',
+    'act.commit': 'Simpan ke papan pemuka',
+    'act.committing': 'Sedang menyimpan…',
     'act.committed': '✓ Dikomit ke Papan Pemuka',
-    'act.send': 'Hantar Transkrip ke Aplikasi Web & Buka ↗',
-    'act.open': 'Buka Papan Pemuka Kanban Penuh ↗',
+    'act.send': 'Hantar transkrip ke aplikasi web',
+    'act.open': 'Buka papan pemuka',
     'act.noTasks': 'Tiada tugas dikesan. Sunting transkrip dan analisis semula.',
-    'clear.btn': '🗑 Kosongkan Transkrip (mula sesi baharu)',
+    'clear.btn': 'Kosongkan transkrip',
     'clear.confirm': 'Kosongkan transkrip yang dirakam dan mulakan sesi baharu?',
     'err.emptyTranscript': 'Rakam atau tampal transkrip sebelum menjalankan analisis ILMU AI.',
     'err.nothing': 'Tiada apa-apa untuk dikomit, jalankan analisis ILMU AI dahulu.',
@@ -227,6 +317,47 @@ const SP_I18N = {
     'hint.detected': '{platform} dikesan. Rakaman mic tidak memerlukan sarikata, penyegerakan sarikata adalah pilihan.',
   },
   zh: {
+    'ui.interface': "界面语言",
+    'ui.themeDark': '切换到深色模式',
+    'ui.themeLight': '切换到浅色模式',
+    'ui.workspace': "工作区",
+    'ui.capture': "会议记录",
+    'ui.settings': "记录设置",
+    'ui.transcript': "转录文本",
+    'ui.transcriptPlaceholder': "录制会议、同步字幕，或在此粘贴转录文本。",
+    'ui.review': "审阅",
+    'ui.viewReview': "查看审阅",
+    'ui.backToTranscript': "返回转录文本",
+    'ui.destination': "保存到{workspace}",
+    'ui.web': "MinitAI 网页应用",
+    'ui.webReview': "在网页应用中审阅转录文本",
+    'ui.tasksLink': "打开我的任务",
+    'ui.limitedTitle': "会议记录",
+    'ui.limited': "你可以在个人工作区记录会议。",
+    'ui.readOnly': "此工作区为只读。打开网页应用即可查看任务看板。",
+    'ui.personalAction': "打开个人工作区",
+    'ui.personal': "个人",
+    'ui.sample': "示例工作区",
+    'ui.roleAdmin': "管理层 · 所有部门",
+    'ui.roleSupervisor': "主管",
+    'ui.roleEmployee': "员工",
+    'ui.roleViewer': "访客",
+    'ui.roleOwner': "私人工作区",
+    'ui.roleDepartment': "{role} · {department}",
+    'ui.live': "ILMU ASR 可用",
+    'ui.offline': "ILMU ASR 离线",
+    'ui.unknown': "无法获取 ILMU ASR 状态",
+    'ui.taskTitle': "任务标题",
+    'ui.taskDepartment': "部门",
+    'ui.pickDepartment': "选择部门",
+    'ui.taskType': "任务类型",
+    'ui.taskUrgent': "紧急任务",
+    'ui.taskRoutine': "常规任务",
+    'ui.taskClient': "客户交付任务",
+    'ui.taskDays': "截止期限（天）",
+    'ui.taskNotes': "任务备注",
+    'ui.handoffError': "无法发送转录文本。请保持此面板打开并重试。",
+    'ui.addTranscript': "请先添加转录文本。",
     "login.title": "登录 MinitAI",
     "login.user": "电邮或用户名",
     "login.pass": "密码",
@@ -241,16 +372,16 @@ const SP_I18N = {
     'cap.reviewOwner': '请确认负责人。',
     'cap.reviewDate': '请确认截止日期。',
     'cap.evidence': '转录第 {n} 行',
-    "login.hint": "和网页应用同一个账号，在这里保存的任务会出现在你的看板上。",
+    "login.hint": "使用 MinitAI 网页账号记录会议并保存任务。",
     "login.err.failed": "登录失败，MinitAI Java 服务器在 localhost:8090 上运行吗？",
     "login.err.invalid": "用户名或密码错误。",
     "login.err.empty": "请输入用户名和密码。",
     "login.toast.welcome": "欢迎回来，{name}！你已在扩展和网页应用上登录。",
-    "login.toast.bye": "已登出。这个侧边栏记录的会议内容会保留。",
+    "login.toast.bye": "已登出。",
     "cap.title": "实时转录",
-    "cap.record": "录制麦克风 → ILMU ASR",
-    "cap.stop": "停止麦克风录音",
-    "cap.lang": "语言",
+    "cap.record": "开始录制",
+    "cap.stop": "停止录制",
+    "cap.lang": "转录语言",
     "cap.participants": "参与者",
     "cap.participantsPh": "例如：Ahmad Fariz, Nurul Aina",
     "cap.allVoices": "所有参与者，同时记录会议声音（Chrome 询问时分享会议分页，并开启“分享分页音频”）",
@@ -258,31 +389,31 @@ const SP_I18N = {
     "cap.allVoicesTitle": "记录所有参与者",
     "cap.allVoicesDesc": "同时录下会议分页的声音。Chrome 询问时，选择会议分页并开启“分享分页音频”。",
     "det.found": "已检测到 {platform}",
-    "det.foundSub": "可以开始记录。按下面的“录制”，或开启字幕同步来保留每位发言者的名字。",
+    "det.foundSub": "可录制标签页音频或同步已显示的字幕。",
     "det.reading": "正在记录 {platform} 的字幕",
     "det.readingSub": "每一行都会附上说话人的名字。",
     "det.none": "这个分页没有会议软件",
     "det.noneSub": "在这个分页打开 Teams、Google Meet 或 Zoom，或直接用麦克风录音。",
     "cap.syncing": "正在同步会议分页上已显示的字幕…",
-    "cap.hint": "麦克风录音在任何地方都能用，不需要字幕。字幕同步是可选的：它读取 Teams、Google Meet 或 Zoom 已显示的字幕，并附上每位发言者的名字。",
+    "cap.hint": "读取 Teams、Google Meet 或 Zoom 已显示的字幕。",
     "cap.chars": "个字符",
     "cap.speaking": "正在说话（点击切换）：",
     "cap.autoSpeaker.on": "自动识别说话人：开",
     "cap.autoSpeaker.off": "自动识别说话人：关",
-    "cap.autoSpeaker.hint": "根据声音切换并识别名字，名字标签永远优先。",
-    "act.analyze": "✦ 用 ILMU AI 分析",
+    "cap.autoSpeaker.hint": "通过声音和姓名判断，手动选择优先。",
+    "act.analyze": "用 ILMU AI 分析",
     "act.analyzing": "ILMU AI 正在分析…",
     "act.analyzeLive": "✦ 用 ILMU AI 分析（实时）",
     "act.analyzeOffline": "✦ 用 ILMU AI 分析（离线）",
     "act.tasks": "AI 建议的任务",
     "act.notesPh": "这项任务应该怎么做？给团队写下备注…",
-    "act.commit": "✓ 保存到仪表板",
+    "act.commit": "保存到仪表板",
     "act.committing": "正在保存…",
     "act.committed": "✓ 已保存到仪表板",
-    "act.send": "把会议记录发送到网页应用并打开 ↗",
-    "act.open": "打开完整看板 ↗",
+    "act.send": "发送转录文本到网页应用",
+    "act.open": "打开仪表板",
     "act.noTasks": "没有找到任务。修改会议记录后重新分析。",
-    "clear.btn": "🗑 清除会议记录（开始新的一场）",
+    "clear.btn": "清除转录文本",
     "clear.confirm": "要清除已记录的内容并开始新的一场吗？",
     "err.emptyTranscript": "在进行 ILMU AI 分析前，请先记录或粘贴会议记录。",
     "err.nothing": "没有可保存的内容，请先进行 ILMU AI 分析。",
@@ -338,8 +469,34 @@ function tt(key, params) {
   return s;
 }
 
+const themeToggle = document.getElementById('themeToggle');
+
+function renderThemeToggle() {
+  const label = tt(document.documentElement.dataset.theme === 'dark' ? 'ui.themeLight' : 'ui.themeDark');
+  themeToggle.title = label;
+  themeToggle.setAttribute('aria-label', label);
+}
+
+function applyPanelTheme(theme) {
+  document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+  renderThemeToggle();
+}
+
+renderThemeToggle();
+themeToggle.addEventListener('click', () => {
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyPanelTheme(theme);
+  try {
+    localStorage.setItem(PANEL_THEME_KEY, theme);
+  } catch { /* The selected theme still applies to this panel. */ }
+});
+window.addEventListener('storage', (event) => {
+  if (event.key === PANEL_THEME_KEY) applyPanelTheme(event.newValue);
+});
+
 function applyPanelLang() {
   document.documentElement.lang = panelLang === 'zh' ? 'zh-Hans' : panelLang;
+  renderThemeToggle();
   document.querySelectorAll('[data-sp-i18n]').forEach((el) => {
     el.textContent = tt(el.getAttribute('data-sp-i18n'));
   });
@@ -351,18 +508,21 @@ function applyPanelLang() {
     el.setAttribute('aria-label', el.title);
   });
   document.querySelectorAll('.sp-lang-btn').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.getAttribute('data-sp-lang') === panelLang);
+    const active = btn.dataset.spLang === panelLang;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
   });
-  if (typeof els !== 'undefined' && els.micLabel) {
-    els.micLabel.textContent = recording ? tt('cap.stop') : tt('cap.record');
-  }
-  if (typeof els !== 'undefined' && els.syncLabel && !els.syncToggle.checked) {
-    els.syncLabel.textContent = tt('cap.sync');
-  }
-  if (typeof els !== 'undefined' && els.loginBtn) {
-    els.loginBtn.textContent = els.loginBtn.disabled ? tt('login.submitting') : tt('login.submit');
-  }
-  if (typeof renderMeetingBanner === 'function') renderMeetingBanner();
+  els.micLabel.textContent = tt(recording ? 'cap.stop' : 'cap.record');
+  els.syncLabel.textContent = tt(els.syncToggle.checked ? 'cap.syncing' : 'cap.sync');
+  els.browserSpeechBtn.textContent = tt(window.__minitaiRecognition ? 'act.browserSpeechStop' : 'act.browserSpeech');
+  els.loginBtn.textContent = tt(els.loginBtn.disabled ? 'login.submitting' : 'login.submit');
+  els.analyzeBtn.textContent = tt(els.analyzeBtn.disabled ? 'act.analyzing' : 'act.analyze');
+  els.commitBtn.textContent = tt(els.commitBtn.disabled ? 'act.committing' : 'act.commit');
+  renderMeetingBanner();
+  renderUser();
+  renderEngineStatus();
+  renderSpeakerChips();
+  if (!els.resultsCard.classList.contains('sp-card--hidden')) renderTasks();
 }
 
 chrome.storage.local.get(SP_LANG_KEY).then((store) => {
@@ -378,9 +538,6 @@ document.querySelectorAll('.sp-lang-btn').forEach((btn) => {
     panelLang = picked === 'ms' || picked === 'zh' ? picked : 'en';
     chrome.storage.local.set({ [SP_LANG_KEY]: panelLang }).catch(() => {});
     applyPanelLang();
-    // Notify bits that translate themselves outside applyPanelLang
-    // (the Clear Transcript button label).
-    window.dispatchEvent(new CustomEvent('minitai:panellangchange', { detail: { lang: panelLang } }));
   });
 });
 
@@ -401,8 +558,9 @@ const els = {
   browserSpeechBtn: document.getElementById('browserSpeechBtn'),
   micLabel: document.getElementById('micLabel'),
   allVoicesToggle: document.getElementById('allVoicesToggle'),
-  pasteBtn: document.getElementById('pasteBtn'),
   analyzeBtn: document.getElementById('analyzeBtn'),
+  analysisError: document.getElementById('analysisError'),
+  analysisNotice: document.getElementById('analysisNotice'),
   resultsCard: document.getElementById('resultsCard'),
   taskList: document.getElementById('taskList'),
   taskCount: document.getElementById('taskCount'),
@@ -416,10 +574,25 @@ const els = {
   loginBtn: document.getElementById('loginBtn'),
   loginError: document.getElementById('loginError'),
   userChip: document.getElementById('userChip'),
-  userAvatar: document.getElementById('userAvatar'),
   userName: document.getElementById('userName'),
   userRole: document.getElementById('userRole'),
   logoutBtn: document.getElementById('logoutBtn'),
+  workspaceField: document.getElementById('workspaceField'),
+  workspaceSelect: document.getElementById('workspaceSelect'),
+  captureFlow: document.getElementById('captureFlow'),
+  capturePrivacy: document.getElementById('capturePrivacy'),
+  limitedSection: document.getElementById('limitedSection'),
+  limitedHint: document.getElementById('limitedHint'),
+  personalBtn: document.getElementById('personalBtn'),
+  reviewTitle: document.getElementById('reviewTitle'),
+  reviewLink: document.getElementById('reviewLink'),
+  reviewDestination: document.getElementById('reviewDestination'),
+  dashboardLink: document.getElementById('dashboardLink'),
+  dashboardLabel: document.getElementById('dashboardLabel'),
+  clearBtn: document.getElementById('clearBtn'),
+  handoffActions: document.getElementById('handoffActions'),
+  sendLink: document.getElementById('sendLink'),
+  webReviewLink: document.getElementById('webReviewLink'),
 };
 
 /* ---------- Extension login (shares users.txt with the web app) ----------
@@ -432,6 +605,7 @@ const els = {
  * registered in storage is pulled INTO the extension, keeping both sides
  * in step. */
 const USER_KEY = 'minitai.panelUser';
+const PANEL_WORKSPACE_PREFIX = 'minitai.panelWorkspace.';
 let sessionSyncedAt = 0; // timestamp of the newest login/logout across both surfaces
 
 function showLoginError(message) {
@@ -444,17 +618,46 @@ function hideLoginError() {
   if (els.loginError) els.loginError.classList.add('sp-error--hidden');
 }
 
+function workspaceName(workspace) {
+  if (workspace?.kind === 'PERSONAL') return tt('ui.personal');
+  if (workspace?.kind === 'SAMPLE') return tt('ui.sample');
+  return workspace?.name || '';
+}
+
+function personalWorkspace() {
+  return panelWorkspaces.find(ws => ws.kind === 'PERSONAL' && ws.canManage);
+}
+
 function renderUser() {
-  const signedIn = !!panelUser;
-  if (els.loginCard) els.loginCard.classList.toggle('sp-card--hidden', signedIn);
-  if (els.userChip) els.userChip.hidden = !signedIn;
-  if (signedIn) {
-    const initials = String(panelUser.name || panelUser.username || '?')
-      .split(' ').map(p => p[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
-    els.userAvatar.textContent = initials || '?';
-    els.userName.textContent = panelUser.name || panelUser.username;
-    els.userRole.textContent = panelUser.workspace?.name || panelUser.role || '';
+  const workspace = panelUser?.workspace;
+  const canCapture = Boolean(workspace?.canManage);
+  const isEmployee = workspace?.role === 'EMPLOYEE';
+  const available = panelWorkspaces.length ? panelWorkspaces : workspace ? [workspace] : [];
+  els.loginCard.hidden = Boolean(panelUser);
+  els.userChip.hidden = !panelUser;
+  els.workspaceField.hidden = !available.length;
+  els.captureFlow.hidden = !canCapture;
+  els.capturePrivacy.hidden = !canCapture;
+  els.limitedSection.hidden = !workspace || canCapture;
+  els.personalBtn.hidden = !personalWorkspace();
+  updateTranscriptActions();
+  els.dashboardLabel.textContent = tt(isEmployee ? 'ui.tasksLink' : 'act.open');
+  if (panelUser && workspace) {
+    const params = new URLSearchParams({ companion: isEmployee ? 'board' : 'dashboard', workspace: workspace.id });
+    els.dashboardLink.href = API_BASE + '/index.html?' + params;
+  } else {
+    els.dashboardLink.href = API_BASE + '/dashboard.html';
   }
+  els.workspaceSelect.replaceChildren(...available.map(ws => new Option(workspaceName(ws), ws.id)));
+  els.workspaceSelect.value = workspace?.id || '';
+  if (!panelUser) return;
+
+  els.userName.textContent = panelUser.name || panelUser.username;
+  const role = ROLE_LABEL[workspace?.role] ? tt(ROLE_LABEL[workspace.role]) : panelUser.role || '';
+  const department = workspace?.departmentName || workspace?.department;
+  els.userRole.textContent = department ? tt('ui.roleDepartment', { role, department }) : role;
+  els.limitedHint.textContent = tt(personalWorkspace() ? 'ui.limited' : 'ui.readOnly');
+  els.reviewDestination.textContent = tt('ui.destination', { workspace: workspaceName(workspace) });
 }
 
 async function savePanelUser(preserveDrafts) {
@@ -480,20 +683,31 @@ async function savePanelUser(preserveDrafts) {
 function setPanelUser(user, { persist = true, preserveDrafts = false } = {}) {
   const previous = panelUser;
   panelUser = user?.sessionToken ? user : null;
-  if (previous && draftScope(previous) !== draftScope(panelUser)) {
+  const changedAccount = previous?.sessionToken !== panelUser?.sessionToken;
+  const changedScope = draftScope(previous) !== draftScope(panelUser);
+  if (changedAccount) panelWorkspaces = [];
+  if (previous && (changedScope || (previous.workspace?.canManage && !panelUser?.workspace?.canManage))) {
+    if (els.syncToggle.checked) {
+      els.syncToggle.checked = false;
+      els.syncToggle.dispatchEvent(new Event('change'));
+    }
     resetCapture();
     if (!preserveDrafts && previous.username !== panelUser?.username) clearPanelAccount(previous.username).catch(() => {});
   }
+  const workspace = panelUser?.workspace;
+  if (previous?.workspace !== workspace) {
+    panelPeople = [];
+    DEPTS.list = workspace?.role === 'SUPERVISOR'
+      ? [workspace.departmentName || workspace.department].filter(Boolean)
+      : [...DEPTS.defaults];
+  }
   renderUser();
-  if (draftScope(previous) !== draftScope(panelUser)) panelPeople = [];
-  if (panelUser) {
+  if (workspace?.canManage && previous?.workspace !== workspace) {
     DEPTS.refresh();
     refreshPeople();
-    if (draftScope(previous) !== draftScope(panelUser)) restoreSession();
-    if (previous?.sessionToken !== panelUser.sessionToken) loadPanelWorkspaces();
-  } else {
-    document.getElementById('workspaceField').hidden = true;
+    if (changedScope) restoreSession();
   }
+  if (changedAccount && panelUser) loadPanelWorkspaces();
   if (persist) savePanelUser(preserveDrafts);
 }
 
@@ -504,38 +718,55 @@ let panelWorkspaces = [];
 async function loadPanelWorkspaces() {
   const token = panelUser?.sessionToken;
   if (!token) return;
+  const preferenceKey = PANEL_WORKSPACE_PREFIX + panelUser.username;
   try {
-    const response = await fetch(API_BASE + '/api/workspaces');
+    const [response, preferences] = await Promise.all([
+      fetch(API_BASE + '/api/workspaces'),
+      chrome.storage.session.get(preferenceKey).catch(() => ({})),
+    ]);
     if (!response.ok || token !== panelUser?.sessionToken) return;
     const data = await response.json();
     if (token !== panelUser?.sessionToken) return;
-    panelWorkspaces = data.workspaces.filter(ws => ws.canManage);
-    const select = document.getElementById('workspaceSelect');
-    const selected = panelWorkspaces.find(ws => ws.id === panelUser.workspace?.id) || panelWorkspaces[0];
-    if (!selected) {
-      document.getElementById('workspaceField').hidden = true;
-      return;
-    }
-    select.replaceChildren(...panelWorkspaces.map(ws => new Option(ws.name, ws.id)));
-    select.value = selected.id;
-    document.getElementById('workspaceField').hidden = false;
-    if (selected.id !== panelUser.workspace?.id) setPanelUser({ ...panelUser, workspace: selected }, { persist: false });
+    panelWorkspaces = data.workspaces;
+    const selected = panelWorkspaces.find(ws => ws.id === preferences[preferenceKey])
+      || panelWorkspaces.find(ws => ws.id === panelUser.workspace?.id)
+      || panelWorkspaces.find(ws => ws.id === data.defaultWorkspace) || panelWorkspaces[0];
+    setPanelUser({ ...panelUser, workspace: selected }, { persist: false });
   } catch { /* Keep the sign-in response's destination if the list cannot be loaded. */ }
+  finally {
+    if (token === panelUser?.sessionToken && panelUser.workspace?.canManage) restoreCaptionSync();
+  }
 }
 
-document.getElementById('workspaceSelect').addEventListener('change', event => {
+function switchPanelWorkspace(workspace) {
+  const preferenceKey = PANEL_WORKSPACE_PREFIX + panelUser.username;
+  setPanelUser({ ...panelUser, workspace }, { persist: false });
+  chrome.storage.session.set({ [preferenceKey]: workspace.id }).catch(() => {});
+}
+
+els.workspaceSelect.addEventListener('change', event => {
   const selected = panelWorkspaces.find(ws => ws.id === event.target.value);
-  if (panelUser && selected) setPanelUser({ ...panelUser, workspace: selected }, { persist: false });
+  if (panelUser && selected) switchPanelWorkspace(selected);
+});
+
+els.personalBtn.addEventListener('click', () => {
+  const personal = personalWorkspace();
+  if (!panelUser || !personal) return;
+  switchPanelWorkspace(personal);
+  document.getElementById('captureTitle').focus();
 });
 
 async function refreshPeople() {
   const key = draftScope();
-  if (!key) return;
+  const workspace = panelUser?.workspace;
+  if (!key || !workspace?.canManage) return;
   try {
-    const response = await fetch(API_BASE + '/api/people');
+    const department = workspace.role === 'SUPERVISOR' ? workspace.departmentName || workspace.department : '';
+    const query = department ? '?department=' + encodeURIComponent(department) : '';
+    const response = await fetch(API_BASE + '/api/people' + query);
     if (!response.ok) return;
     const data = await response.json();
-    if (draftScope() !== key) return;
+    if (draftScope() !== key || panelUser.workspace !== workspace) return;
     panelPeople = data.people || [];
     if (tasks.length) renderTasks();
   } catch { /* The web review can also assign tasks. */ }
@@ -557,7 +788,9 @@ window.fetch = async (input, init) => {
   return response;
 };
 
-els.loginBtn?.addEventListener('click', async () => {
+document.getElementById('loginForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (els.loginBtn.disabled) return;
   const username = els.loginUsername.value.trim();
   const password = els.loginPassword.value;
   hideLoginError();
@@ -587,6 +820,8 @@ els.loginBtn?.addEventListener('click', async () => {
       role: data.role || '',
       profilePhoto: data.profilePhoto || '',
     });
+    els.loginPassword.value = '';
+    (els.workspaceField.hidden ? els.logoutBtn : els.workspaceSelect).focus();
     showToastPanel(tt('login.toast.welcome', { name: panelUser.name }));
   } catch {
     showLoginError(tt('login.err.failed'));
@@ -594,10 +829,6 @@ els.loginBtn?.addEventListener('click', async () => {
     els.loginBtn.disabled = false;
     els.loginBtn.textContent = tt('login.submit');
   }
-});
-
-els.loginPassword?.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') els.loginBtn.click();
 });
 
 els.logoutBtn?.addEventListener('click', async () => {
@@ -608,6 +839,7 @@ els.logoutBtn?.addEventListener('click', async () => {
     return;
   }
   setPanelUser(null);
+  els.loginUsername.focus();
   showToastPanel(tt('login.toast.bye'));
 });
 
@@ -634,7 +866,10 @@ chrome.runtime.onMessage.addListener((message) => {
     const at = message.at || 0;
     if (at >= (sessionSyncedAt || 0)) {
       sessionSyncedAt = at;
-      setPanelUser(message.user, { persist: false, preserveDrafts: !!message.preserveDrafts });
+      const user = message.user?.sessionToken && message.user.sessionToken === panelUser?.sessionToken
+        ? { ...message.user, workspace: panelUser.workspace }
+        : message.user;
+      setPanelUser(user, { persist: false, preserveDrafts: !!message.preserveDrafts });
     }
   }
 });
@@ -979,6 +1214,7 @@ async function restoreSession() {
     els.transcript.value = saved.transcript || '';
     transcribedWords = saved.words || 0;
     els.charCount.textContent = els.transcript.value.length;
+    updateTranscriptActions();
     participants = saved.participants || [];
     speakingIdx = saved.speakingIdx ?? -1;
     els.participantsInput.value = participants.join(', ');
@@ -990,10 +1226,15 @@ async function restoreSession() {
 
 function resetCapture() {
   recording = false;
-  window.__minitaiRecognition?.abort();
+  const recognition = window.__minitaiRecognition;
+  window.__minitaiRecognition = null;
+  recognition?.abort();
   stopRecorderOnly();
+  asrQueue = null;
   els.micBtn.classList.remove('is-recording');
   els.micLabel.textContent = tt('cap.record');
+  els.micStatus.classList.add('sp-status--hidden');
+  els.browserSpeechBtn.classList.add('sp-btn--hidden');
   session = newCapture();
   tasks = [];
   transcribedWords = 0;
@@ -1002,9 +1243,16 @@ function resetCapture() {
   els.transcript.value = '';
   els.participantsInput.value = '';
   els.charCount.textContent = '0';
+  els.analyzeBtn.disabled = false;
+  els.analyzeBtn.textContent = tt('act.analyze');
+  els.analysisError.classList.add('sp-error--hidden');
+  els.analysisNotice.hidden = true;
   els.commitBtn.disabled = false;
   els.commitBtn.textContent = tt('act.commit');
+  els.commitError.classList.add('sp-error--hidden');
   els.resultsCard.classList.add('sp-card--hidden');
+  els.reviewLink.hidden = true;
+  updateTranscriptActions();
   renderSpeakerChips();
 }
 
@@ -1046,7 +1294,13 @@ function sourceLabel() {
 /* ---------- Transcript bookkeeping ---------- */
 function updateCount() {
   els.charCount.textContent = els.transcript.value.length;
+  updateTranscriptActions();
   saveSession();
+}
+
+function updateTranscriptActions() {
+  const hasTranscript = Boolean(els.transcript.value.trim());
+  els.handoffActions.hidden = !panelUser?.workspace?.canManage || !hasTranscript;
 }
 /* Each transcribed chunk lands on its OWN line, prefixed with the current
  * speaker ("Name:") — the running transcript reads as a clean
@@ -1075,23 +1329,29 @@ function appendTranscript(text) {
   updateCount();
 }
 els.transcript.addEventListener('input', updateCount);
+els.asrLang.addEventListener('change', () => {
+  document.getElementById('captureLanguage').textContent = els.asrLang.selectedOptions[0].textContent;
+});
 updateCount();
 
 /* ---------- ILMU ASR engine probe ---------- */
 let asrLive = null;
 let asrFailures = 0; // consecutive rejected chunks → switch to Web Speech
 
+function renderEngineStatus() {
+  const dot = document.createElement('span');
+  dot.className = 'sp-dot' + (asrLive === true ? ' sp-dot--live' : asrLive === false ? ' sp-dot--warn' : '');
+  dot.setAttribute('aria-hidden', 'true');
+  els.engineStatus.replaceChildren(dot, tt(asrLive === true ? 'ui.live' : asrLive === false ? 'ui.offline' : 'ui.unknown'));
+}
+
 (async () => {
   try {
     const res = await fetch(`${API_BASE}/api/asr/status`);
     const data = await res.json();
     asrLive = res.ok && typeof data.live === 'boolean' ? data.live : null;
-    if (els.engineStatus) {
-      els.engineStatus.innerHTML = asrLive
-        ? '<span class="sp-dot sp-dot--live"></span> ILMU ASR v4.2 + LLM Live'
-        : '<span class="sp-dot sp-dot--warn"></span> ILMU ASR offline, type or paste the transcript';
-    }
   } catch { /* The recorder can still try the backend when started. */ }
+  renderEngineStatus();
 })();
 
 function showMicStatus(text, kind) {
@@ -1104,23 +1364,6 @@ function showMicStatus(text, kind) {
   else els.micStatus.classList.add('sp-status--warn');
   els.micStatusText.textContent = text + (asrQueue?.missed ? ' · ' + tt('st.missed', { n: asrQueue.missed }) : '');
 }
-
-/* ---------- Mic permission pre-flight ----------
- * Chrome ties getUserMedia permission to the extension's own origin, so the
- * panel asks for it as soon as it opens. Once granted the choice persists
- * and Record works immediately for every later meeting. */
-let micPermissionGranted = false;
-(async () => {
-  if (!navigator.mediaDevices?.getUserMedia) return;
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((t) => t.stop()); // probe only — release immediately
-    micPermissionGranted = true;
-    showMicStatus(tt('mic.ready'), 'live');
-  } catch {
-    showMicStatus(tt('mic.blocked'), 'off');
-  }
-})();
 
 /* ---------- Mic capture via ILMU ASR v4.2 (ms / en / Manglish) ----------
  *
@@ -1178,7 +1421,7 @@ function createAsrQueue() {
   };
   return new LiveAsrQueue(API_BASE,
     n => {
-      if (recording) showMicStatus(tt('st.transcribing', { n }), 'transcribing');
+      if (draftId === session.id && recording) showMicStatus(tt('st.transcribing', { n }), 'transcribing');
     },
     (text, pitch) => {
       if (draftId !== session.id) return;
@@ -1192,12 +1435,15 @@ function createAsrQueue() {
         showMicStatus(tt(text ? 'st.rec' : 'st.recWait', { src: sourceLabel(), n: transcribedWords }), 'live');
       }
     },
-    (n, err) => showMicStatus(tt('st.chunkFail', { n, err: err.message }), 'warn')
+    (n, err) => {
+      if (draftId === session.id) showMicStatus(tt('st.chunkFail', { n, err: err.message }), 'warn');
+    },
+    draftFetch
   );
 }
 
 els.micBtn.addEventListener('click', async () => {
-  if (!panelUser) { els.loginUsername.focus(); return; }
+  if (!panelUser?.workspace?.canManage) return;
   if (recording) {
     stopMicCapture();
     return;
@@ -1208,11 +1454,13 @@ els.micBtn.addEventListener('click', async () => {
     return;
   }
   els.micBtn.disabled = true;
+  const draftId = session.id;
   try {
-    await startIlmuWavCapture();
+    await startIlmuWavCapture(draftId);
   } catch (err) {
     stopRecorderOnly();
     asrQueue = null;
+    if (draftId !== session.id) return;
     const reason = `${err?.name || ''} ${err?.message || ''}`;
     if (/NotAllowed|Permission|denied|dismissed/i.test(reason)) {
       showMicStatus(tt('mic.blockedRetry'), 'off');
@@ -1226,9 +1474,9 @@ els.micBtn.addEventListener('click', async () => {
 
 let silenceWatchdog = null;
 
-async function startIlmuWavCapture() {
+async function startIlmuWavCapture(draftId) {
   meetingAudioEnded = false;
-  mediaStream = await navigator.mediaDevices.getUserMedia({
+  const mic = await navigator.mediaDevices.getUserMedia({
     // echoCancellation / noiseSuppression stay OFF on purpose: they strip
     // the meeting audio coming out of the speakers, which is exactly the
     // remote participants' speech we want transcribed alongside the local
@@ -1236,21 +1484,30 @@ async function startIlmuWavCapture() {
     // is what the all-participants tab-share capture below is for.)
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
   });
+  if (draftId !== session.id) {
+    mic.getTracks().forEach(track => track.stop());
+    return;
+  }
+  mediaStream = mic;
 
   // "All participants": capture the meeting tab’s audio (remote speakers)
   // with getDisplayMedia and mix it with the mic so everyone is
   // transcribed — including when the user wears headphones.
   if (els.allVoicesToggle && els.allVoicesToggle.checked) {
     try {
-      displayStream = await navigator.mediaDevices.getDisplayMedia({
+      const shared = await navigator.mediaDevices.getDisplayMedia({
         video: true, // Chrome requires a video track for tab sharing
         audio: true,
       });
+      if (draftId !== session.id) {
+        shared.getTracks().forEach(track => track.stop());
+        return;
+      }
+      displayStream = shared;
       displayStream.getVideoTracks().forEach((t) => {
         t.stop(); // video is unused — drop it immediately
         displayStream.removeTrack(t);
       });
-      const shared = displayStream;
       shared.getAudioTracks().forEach(track => {
         track.addEventListener('ended', () => {
           if (displayStream !== shared) return;
@@ -1265,6 +1522,7 @@ async function startIlmuWavCapture() {
         showMicStatus(tt('st.notShared'), 'warn');
       }
     } catch {
+      if (draftId !== session.id) return;
       displayStream = null;
       showMicStatus(tt('st.shareCancelled'), 'warn');
     }
@@ -1274,16 +1532,16 @@ async function startIlmuWavCapture() {
   if (audioContext.state === 'suspended') {
     await audioContext.resume(); // autoplay policy can start contexts suspended
   }
+  if (draftId !== session.id) return;
   if (audioContext.state !== 'running') {
     mediaStream.getTracks().forEach((t) => t.stop());
     mediaStream = null;
     throw new Error('AudioContext would not start');
   }
-  const mic = mediaStream;
   mic.getAudioTracks().forEach(track => {
     track.addEventListener('ended', () => {
       if (mediaStream === mic && recording) stopMicCapture(tt('st.captureEnded'));
-    }, draftFetch);
+    });
   });
   if (!mic.getAudioTracks().some(track => track.readyState === 'live')) {
     throw new Error(tt('st.captureEnded'));
@@ -1293,6 +1551,7 @@ async function startIlmuWavCapture() {
   // on every recording session). The worklet file is a separate extension
   // resource, so the page's CSP is respected.
   await audioContext.audioWorklet.addModule('pcm-worklet.js');
+  if (draftId !== session.id) return;
   workletNode = new AudioWorkletNode(audioContext, 'pcm-capture-processor', {
     numberOfInputs: 1,
     numberOfOutputs: 0, // capture-only: nothing is played back
@@ -1424,6 +1683,7 @@ function stopRecorderOnly() {
 
 async function stopMicCapture(reason = '') {
   if (!recording) return;
+  const draftId = session.id;
   recording = false;
   const state = workletNode?.__getFlushState();
   if (state?.hasSpeech) {
@@ -1446,6 +1706,7 @@ async function stopMicCapture(reason = '') {
     await asrQueue.finish();
     els.micBtn.disabled = false;
   }
+  if (draftId !== session.id) return;
   const summary = tt(transcribedWords ? 'st.stopped' : 'st.stoppedEmpty', { n: transcribedWords });
   showMicStatus(reason ? reason + ' ' + summary : summary, 'warn');
   asrQueue = null;
@@ -1470,7 +1731,7 @@ function startWebSpeechCapture() {
  * It is Chrome's Web Speech engine (not ILMU AI); every recognized line is
  * sent to the Java backend so it is still recorded in ai_log.txt. */
 els.browserSpeechBtn.addEventListener('click', () => {
-  if (!panelUser) { els.loginUsername.focus(); return; }
+  if (!panelUser?.workspace?.canManage) return;
   if (els.micBtn.disabled || asrQueue) return;
   if (window.__minitaiRecognition) {
     stopMicCapture();
@@ -1496,12 +1757,14 @@ function startBrowserSpeech() {
     return;
   }
   const recognition = new SR();
+  const draftId = session.id;
   const srLang = els.asrLang ? els.asrLang.value : 'ms';
   // Manglish has no Web Speech locale — ms-MY handles the Malay half.
   recognition.lang = srLang === 'en' ? 'en-MY' : srLang === 'zh' ? 'zh-CN' : 'ms-MY';
   recognition.continuous = true;
   recognition.interimResults = false;
   recognition.onresult = (event) => {
+    if (draftId !== session.id) return;
     let chunk = '';
     for (let i = event.resultIndex; i < event.results.length; i++) {
       if (event.results[i].isFinal) chunk += event.results[i][0].transcript + ' ';
@@ -1514,6 +1777,7 @@ function startBrowserSpeech() {
     }
   };
   recognition.onend = () => {
+    if (draftId !== session.id) return;
     if (recording) { try { recognition.start(); } catch { /* restart race */ } }
     else {
       els.micBtn.classList.remove('is-recording');
@@ -1533,33 +1797,67 @@ function startBrowserSpeech() {
 }
 
 /* ---------- Optional: passive caption sync (never enables captions) ---------- */
-els.syncToggle.addEventListener('change', async () => {
-  const enabled = els.syncToggle.checked;
-  els.syncLabel.textContent = enabled ? tt('cap.syncing') : tt('cap.sync');
+const CAPTION_TAB_KEY = 'minitai.syncTab';
+const CAPTION_SCOPE_KEY = 'minitai.syncScope';
+let captionSyncChange = Promise.resolve();
 
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) return;
-
+async function restoreCaptionSync() {
+  const scope = draftScope();
   try {
-    // every frame: Teams can show the meeting (and its captions) inside a frame
+    const stored = await chrome.storage.session.get([CAPTION_TAB_KEY, CAPTION_SCOPE_KEY]);
+    if (scope !== draftScope() || stored[CAPTION_SCOPE_KEY] !== scope || !stored[CAPTION_TAB_KEY]) return;
+    els.syncToggle.checked = true;
+    els.syncLabel.textContent = tt('cap.syncing');
+  } catch { /* The toggle can still be turned on manually. */ }
+}
+
+els.syncToggle.addEventListener('change', () => {
+  const enabled = els.syncToggle.checked;
+  const scope = draftScope();
+  if (enabled && !panelUser?.workspace?.canManage) {
+    els.syncToggle.checked = false;
+    return;
+  }
+  els.syncLabel.textContent = tt(enabled ? 'cap.syncing' : 'cap.sync');
+  if (!enabled) {
+    els.platformHint.textContent = tt('cap.hint');
+    els.captionsStatus.classList.add('sp-status--hidden');
+    meetingReading = false;
+    renderMeetingBanner();
+  }
+  captionSyncChange = captionSyncChange.then(() => changeCaptionSync(enabled, scope));
+});
+
+async function changeCaptionSync(enabled, scope) {
+  try {
+    if (!enabled) {
+      const saved = await chrome.storage.session.get(CAPTION_TAB_KEY);
+      await chrome.storage.session.remove([CAPTION_TAB_KEY, CAPTION_SCOPE_KEY]);
+      if (saved[CAPTION_TAB_KEY]) {
+        await chrome.tabs.sendMessage(saved[CAPTION_TAB_KEY], { type: 'TOGGLE_SYNC', enabled: false });
+      }
+      return;
+    }
+    if (scope !== draftScope() || !els.syncToggle.checked) return;
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id) throw new Error('No active tab');
+    // Teams can show the captions inside a frame.
     await chrome.scripting.executeScript({
       target: { tabId: tab.id, allFrames: true },
       files: ['content.js'],
     });
-    const res = await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_SYNC', enabled });
-    // remembered so the background can re-attach the reader if the meeting page reloads
-    if (enabled) await chrome.storage.session.set({ 'minitai.syncTab': tab.id });
-    else await chrome.storage.session.remove('minitai.syncTab');
-    if (!enabled) { meetingReading = false; renderMeetingBanner(); }
-    if (res?.platform && enabled) {
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_SYNC', enabled: true });
+    await chrome.storage.session.set({ [CAPTION_TAB_KEY]: tab.id, [CAPTION_SCOPE_KEY]: scope });
+    if (res?.platform && scope === draftScope() && els.syncToggle.checked) {
       els.platformHint.textContent = tt('hint.reading', { platform: res.platform });
     }
-  } catch (err) {
+  } catch {
+    if (!enabled || scope !== draftScope() || !els.syncToggle.checked) return;
     els.platformHint.textContent = tt('hint.noAccess');
     els.syncToggle.checked = false;
     els.syncLabel.textContent = tt('cap.sync');
   }
-});
+}
 
 // Finished caption lines { who, text } relayed via the background service worker.
 // The meeting app's own speaker label becomes the line's "Name: " prefix (the
@@ -1568,6 +1866,7 @@ els.syncToggle.addEventListener('change', async () => {
 // cannot add the lines still on its screen a second time.
 const recentCaptionLines = [];
 chrome.runtime.onMessage.addListener((message) => {
+  if (!panelUser?.workspace?.canManage || !els.syncToggle.checked) return;
   if (message?.type === 'CAPTION_LINE_RELAY' && message.text) {
     let who = String(message.who || '').trim().slice(0, 60);
     // Meet / Teams call the person at this computer "You" (BM: "Anda")
@@ -1667,12 +1966,23 @@ chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status =
 })();
 
 /* ---------- Analyze with ILMU AI ---------- */
+let analyzingDraft = null;
+let committingDraft = null;
+
 els.analyzeBtn.addEventListener('click', async () => {
-  if (els.micBtn.disabled) return;
+  if (!panelUser?.workspace?.canManage || els.micBtn.disabled || committingDraft === session.id) return;
   const transcript = els.transcript.value.trim();
+  if (!transcript) {
+    els.analysisError.textContent = tt('ui.addTranscript');
+    els.analysisError.classList.remove('sp-error--hidden');
+    els.transcript.focus();
+    return;
+  }
   const currentDraft = session.id;
+  analyzingDraft = currentDraft;
   els.analyzeBtn.disabled = true;
   els.analyzeBtn.textContent = tt('act.analyzing');
+  els.analysisError.classList.add('sp-error--hidden');
   els.commitError.classList.add('sp-error--hidden');
 
   // All analysis runs in the Java backend (AIHelper → ILMU AI, or the Java
@@ -1693,32 +2003,28 @@ els.analyzeBtn.addEventListener('click', async () => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(`${data.exception || 'Error'}: ${data.message || res.status}`);
-    if (session.id !== currentDraft) {
-      els.analyzeBtn.disabled = false;
-      return;
-    }
+    if (session.id !== currentDraft) return;
     // Response: { aiSource, formalMinutes, fallbackMessage?, tasks: [...] }
     const rawTasks = data.tasks || [];
     tasks = rawTasks.map(normalizeTask);
     session.formalMinutes = data.formalMinutes || '';
-    els.analyzeBtn.textContent = data.aiSource === 'ILMU_LIVE'
-      ? tt('act.analyzeLive')
-      : tt('act.analyzeOffline');
     session.taskRows = tasks;
+    session.analysisNotice = data.fallbackMessage || '';
     saveSession();
     renderTasks();
-    if (data.fallbackMessage) {
-      // ILMU AI unavailable: the Java backend's clear fallback message.
-      els.commitError.textContent = `AIServiceException: ${data.fallbackMessage}`;
-      els.commitError.classList.remove('sp-error--hidden');
-    }
+    els.reviewTitle.focus();
+    els.reviewTitle.scrollIntoView({ block: 'start' });
   } catch (err) {
-    els.resultsCard.classList.remove('sp-card--hidden');
-    els.commitError.textContent = err.message === 'Failed to fetch' ? tt('err.serverDown') : err.message;
-    els.commitError.classList.remove('sp-error--hidden');
+    if (session.id !== currentDraft) return;
+    els.analysisError.textContent = err.message === 'Failed to fetch' ? tt('err.serverDown') : err.message;
+    els.analysisError.classList.remove('sp-error--hidden');
+  } finally {
+    if (analyzingDraft === currentDraft) analyzingDraft = null;
+    if (session.id === currentDraft) {
+      els.analyzeBtn.disabled = false;
+      els.analyzeBtn.textContent = tt('act.analyze');
+    }
   }
-  els.analyzeBtn.disabled = false;
-  els.analyzeBtn.textContent = tt('act.analyze');
 });
 
 function normalizeTask(t) {
@@ -1733,7 +2039,7 @@ function normalizeTask(t) {
   const rawTitle = t.title || t.taskTitle || 'Untitled task';
   return {
     title: String(rawTitle).replace(/_/g, ' ').trim(),
-    department: DEPTS.includes(department) ? department : DEPTS.list[DEPTS.list.length - 1] || 'Operations',
+    department: department || '',
     type: TYPES.includes(mappedType) ? mappedType : 'RoutineTask',
     deadlineDays,
     dueDate: t.dueDate || '',
@@ -1747,8 +2053,11 @@ function normalizeTask(t) {
 
 function renderTasks() {
   els.resultsCard.classList.remove('sp-card--hidden');
-  els.commitError.classList.add('sp-error--hidden');
+  els.reviewLink.hidden = false;
+  els.commitBtn.hidden = !tasks.length;
   els.taskCount.textContent = tasks.length;
+  els.analysisNotice.hidden = !session.analysisNotice;
+  els.analysisNotice.textContent = session.analysisNotice || '';
 
   // NOTE: no inline onchange/onclick handlers here — extension pages enforce
   // a Content Security Policy that BLOCKS inline event handlers (they were
@@ -1757,31 +2066,49 @@ function renderTasks() {
   els.taskList.innerHTML = tasks.length
     ? tasks.map((t, i) => `
       <div class="sp-task-row" data-index="${i}">
-        ${t.evidence ? `<p class="sp-login-hint"><strong>${escapeHtml(tt('cap.evidence', { n: t.evidenceLine }))}</strong> ${escapeHtml(t.evidence)}</p>` : ''}
-        <input class="sp-task-row__title" data-field="title" value="${escapeHtml(t.title)}" />
-        <div class="sp-task-row__fields">
-          <select data-field="department">
-            ${DEPTS.list.map(d => `<option ${d === t.department ? 'selected' : ''}>${escapeHtml(d)}</option>`).join('')}
-          </select>
-          <select data-field="type">
-            ${TYPES.map(y => `<option ${y === t.type ? 'selected' : ''}>${y}</option>`).join('')}
-          </select>
-          <input type="number" min="1" max="60" data-field="deadlineDays" value="${t.deadlineDays}" title="Deadline (days)" />
-        </div>
-        <label class="sp-field-label">${tt('cap.dueDate')}
-          <input class="sp-input" type="date" data-field="dueDate" value="${escapeHtml(t.dueDate || '')}" />
+        <label class="sp-field-row">
+          <span class="sp-field-label">${tt('ui.taskTitle')}</span>
+          <input class="sp-input sp-task-row__title" data-field="title" value="${escapeHtml(t.title)}" />
         </label>
-        <p class="sp-login-hint" data-draft-date ${t.dueDate ? 'hidden' : ''}>${tt('cap.reviewDate')}</p>
-        <label class="sp-field-label">${tt('cap.owner')}
+        ${t.evidence ? `<p class="sp-help"><strong>${escapeHtml(tt('cap.evidence', { n: t.evidenceLine }))}</strong> ${escapeHtml(t.evidence)}</p>` : ''}
+        <div class="sp-task-row__fields">
+          <label class="sp-field-row">
+            <span class="sp-field-label">${tt('ui.taskDepartment')}</span>
+            <select class="sp-select" data-field="department" required>
+              <option value="" ${DEPTS.includes(t.department) ? '' : 'selected'}>${tt('ui.pickDepartment')}</option>
+              ${DEPTS.list.map(d => `<option ${d === t.department ? 'selected' : ''}>${escapeHtml(d)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="sp-field-row">
+            <span class="sp-field-label">${tt('ui.taskType')}</span>
+            <select class="sp-select" data-field="type">
+              ${TYPES.map(type => `<option value="${type}" ${type === t.type ? 'selected' : ''}>${tt(TYPE_LABEL[type])}</option>`).join('')}
+            </select>
+          </label>
+          <label class="sp-field-row">
+            <span class="sp-field-label">${tt('ui.taskDays')}</span>
+            <input class="sp-input" type="number" min="1" max="60" data-field="deadlineDays" value="${escapeHtml(t.deadlineDays)}" />
+          </label>
+          <label class="sp-field-row">
+            <span class="sp-field-label">${tt('cap.dueDate')}</span>
+            <input class="sp-input" type="date" data-field="dueDate" value="${escapeHtml(t.dueDate || '')}" />
+            <span class="sp-help" data-draft-date ${t.dueDate ? 'hidden' : ''}>${tt('cap.reviewDate')}</span>
+          </label>
+        </div>
+        <label class="sp-field-row">
+          <span class="sp-field-label">${tt('cap.owner')}</span>
           <select class="sp-input" data-field="assignee">
             <option value="">${tt('cap.unassigned')}</option>
             ${panelPeople.map(p => `<option value="${escapeHtml(p.username)}" ${p.username === t.assignee ? 'selected' : ''}>${escapeHtml(p.fullName)}</option>`).join('')}
           </select>
+          <span class="sp-help" data-draft-owner ${t.assignee ? 'hidden' : ''}>${tt('cap.reviewOwner')}</span>
         </label>
-        <p class="sp-login-hint" data-draft-owner ${t.assignee ? 'hidden' : ''}>${tt('cap.reviewOwner')}</p>
-        <textarea class="sp-task-row__notes" rows="2" data-field="notes" placeholder="${tt('act.notesPh')}">${escapeHtml(t.notes || '')}</textarea>
+        <label class="sp-field-row">
+          <span class="sp-field-label">${tt('ui.taskNotes')}</span>
+          <textarea class="sp-input sp-task-row__notes" rows="2" data-field="notes" placeholder="${escapeHtml(tt('act.notesPh'))}">${escapeHtml(t.notes || '')}</textarea>
+        </label>
       </div>`).join('')
-    : `<div class="sp-empty">${tt('act.noTasks')}</div>`;
+    : `<p class="sp-help">${tt('act.noTasks')}</p>`;
 }
 
 /* Delegated edit handling: one listener covers all current and future rows.
@@ -1816,6 +2143,13 @@ els.taskList.addEventListener('input', (e) => {
 /* ---------- Commit to Dashboard ---------- */
 els.commitBtn.addEventListener('click', async () => {
   // Commit rules (tasks present, capacity, role, unique title) are checked by the Java backend.
+  if (!panelUser?.workspace?.canManage || analyzingDraft === session.id) return;
+  const missingDepartment = els.taskList.querySelector('select[data-field="department"]:invalid');
+  if (missingDepartment) {
+    missingDepartment.reportValidity();
+    return;
+  }
+  committingDraft = session.id;
   els.commitBtn.disabled = true;
   els.commitBtn.textContent = tt('act.committing');
   const owner = panelUser?.username;
@@ -1857,9 +2191,13 @@ els.commitBtn.addEventListener('click', async () => {
       // show the Java exception name + message (e.g. UnauthorizedActionException)
       throw new Error(`${data.exception || 'Error'}: ${data.message || res.status}`);
     }
-    if (session.id === currentDraft) await discardCapture().catch(() => {});
-    els.commitError.classList.add('sp-error--hidden');
-    showToastPanel(tt('toast.committed'));
+    if (session.id === currentDraft) {
+      await discardCapture().catch(() => {});
+      if (panelUser?.username === owner && panelUser?.workspace?.id === workspace) {
+        document.getElementById('transcriptTitle').focus();
+        showToastPanel(tt('toast.committed'));
+      }
+    }
     // Tell any already-open localhost tab that tasks landed on the board —
     // the dashboard reloads itself and shows a success banner. sessionStorage
     // on the website cannot be written cross-origin, so the banner state is
@@ -1877,12 +2215,15 @@ els.commitBtn.addEventListener('click', async () => {
       }
     } catch { /* tabs API unavailable — dashboard still refreshes on focus */ }
   } catch (err) {
+    if (session.id !== currentDraft) return;
     // network failure -> generic hint; otherwise the Java exception text as-is
     const message = err.message === "Failed to fetch" ? tt("err.commitFailed") : err.message;
     els.commitBtn.disabled = false;
     els.commitBtn.textContent = tt('act.commit');
     els.commitError.textContent = message;
     els.commitError.classList.remove('sp-error--hidden');
+  } finally {
+    if (committingDraft === currentDraft) committingDraft = null;
   }
 });
 
@@ -1892,36 +2233,23 @@ function showToastPanel(message) {
   if (existing) existing.remove();
   const toast = document.createElement('div');
   toast.className = 'sp-toast';
+  toast.setAttribute('role', 'status');
   toast.textContent = message;
   document.body.appendChild(toast);
   setTimeout(() => toast.remove(), 5000);
 }
 
 /* ---------- Clear transcript (starts a fresh capture session) ---------- */
-const clearBtn = document.createElement('button');
-clearBtn.className = 'sp-btn sp-btn--ghost sp-btn--block';
-clearBtn.textContent = tt('clear.btn');
-window.addEventListener('minitai:panellangchange', () => {
-  clearBtn.textContent = tt('clear.btn');
-});
-clearBtn.addEventListener('click', async () => {
+els.clearBtn.addEventListener('click', async () => {
   if (!window.confirm(tt('clear.confirm'))) return;
   await discardCapture().catch(() => {});
   showMicStatus(tt('st.newSession'), 'live');
 });
 
-const sendLink = document.getElementById('sendLink');
-if (sendLink) sendLink.parentElement.insertBefore(clearBtn, sendLink);
-
 /* ---------- Send to Web App ----------
- * Both links ("Send Transcript to Web App" and "Open Full Kanban Dashboard")
- * stage the panel's content into chrome.storage.local BEFORE navigating — the
- * write is awaited so the page load can never beat it (the old fire-and-forget
- * set() could lose the transcript to the navigation race). The dashboard link
- * carries a flag telling the website to open the review flow immediately, so
- * the captured minutes become board tasks in one click. */
-async function stageHandoff(dest) {
-  if (!draftScope() || !els.transcript.value.trim()) return null;
+ * Await storage before opening the web app so the handoff is ready on page load. */
+async function stageHandoff(openReview) {
+  if (!draftScope() || !panelUser.workspace.canManage || !els.transcript.value.trim()) return null;
   session.participants = participants;
   session.speakingIdx = speakingIdx;
   saveSession();
@@ -1930,7 +2258,7 @@ async function stageHandoff(dest) {
     [HANDOFF_KEY]: {
       id, owner: panelUser.username, workspace: panelUser.workspace.id,
       transcript: els.transcript.value, at: Date.now(), participants,
-      title: sessionTitle(), openReview: dest === 'dashboard',
+      title: sessionTitle(), openReview,
     },
   });
   return id;
@@ -1944,16 +2272,16 @@ function sessionTitle() {
   return 'Side Panel Capture ' + new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-sendLink?.addEventListener('click', async (e) => {
-  e.preventDefault();
-  const id = await stageHandoff('transcribe').catch(() => null);
-  if (!id) { showToastPanel(tt(panelUser ? 'err.serverDown' : 'login.err.failed')); return; }
-  window.open(API_BASE + '/transcribe.html?fromExtension=' + encodeURIComponent(id), '_blank', 'noopener');
-});
-
-const openLink = document.querySelector('a[href="http://localhost:8090"]');
-openLink?.addEventListener('click', async (e) => {
-  e.preventDefault();
-  const id = await stageHandoff('dashboard').catch(() => null);
-  window.open(API_BASE + '/transcribe.html' + (id ? '?fromExtension=' + encodeURIComponent(id) : ''), '_blank', 'noopener');
-});
+for (const link of [els.sendLink, els.webReviewLink]) {
+  link.addEventListener('click', async event => {
+    event.preventDefault();
+    const id = await stageHandoff(link === els.webReviewLink).catch(() => null);
+    if (!id) {
+      showToastPanel(tt('ui.handoffError'));
+      return;
+    }
+    const params = new URLSearchParams({ companion: 'capture', fromExtension: id });
+    await chrome.tabs.create({ url: API_BASE + '/index.html?' + params })
+      .catch(() => showToastPanel(tt('ui.handoffError')));
+  });
+}
