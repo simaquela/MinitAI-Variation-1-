@@ -208,8 +208,13 @@ a:hover { text-decoration: underline; }
   border-color: var(--indigo-600);
   background: var(--surface);
 }
-.topbar__spacer { flex: 1; }
-.topbar__right { display: flex; align-items: center; gap: 12px; }
+.topbar__brand {
+  display: flex; align-items: center; gap: 10px; flex: none;
+  color: var(--ink); font-size: 17px; font-weight: 700; text-decoration: none;
+}
+.topbar__brand:hover { text-decoration: none; }
+.topbar__mark { display: block; flex: none; }
+.topbar__right { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
 
 .workspace-badge {
   display: inline-flex; align-items: center; gap: 7px;
@@ -1320,22 +1325,6 @@ p { text-wrap: pretty; }
   gap: var(--space-2);
   z-index: 40;
 }
-.sidebar__brand {
-  display: flex; align-items: center; gap: 10px;
-  padding: 4px 8px 16px;
-  color: var(--ink);
-  font-weight: 700; font-size: 17px;
-  text-decoration: none;
-}
-.sidebar__brand:hover { text-decoration: none; }
-.sidebar__mark {
-  width: 30px; height: 30px;
-  border-radius: var(--radius-m);
-  background: var(--brand-800);
-  color: oklch(0.97 0.01 195);
-  display: grid; place-items: center;
-  font-size: 15px; font-weight: 700;
-}
 .sidebar__nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .sidebar__foot { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: var(--space-2); }
 .sidebar__link {
@@ -1620,9 +1609,8 @@ p { text-wrap: pretty; }
 }
 @media (max-width: 900px) {
   .sidebar { width: 64px; padding: var(--space-3) var(--space-2); }
-  .sidebar__name, .sidebar__link span { display: none; }
+  .sidebar__link span { display: none; }
   .sidebar__link { justify-content: center; padding: 10px; }
-  .sidebar__brand { justify-content: center; padding: 4px 0 12px; }
   .workspace-badge, .user-chip__meta { display: none; }
   .page { padding: var(--space-5) var(--space-4) var(--space-8); }
 }
@@ -1631,7 +1619,12 @@ p { text-wrap: pretty; }
   .focus { padding: var(--space-4); }
   /* phone top bar: the AI status keeps its dot (the words stay in its tooltip) so the
      language switch and the avatar fit on the screen */
-  .topbar__right { gap: 8px; }
+  .topbar { padding-inline: 12px; gap: 8px; }
+  .topbar__brand { gap: 6px; font-size: 15px; }
+  .topbar__mark { width: 26px; height: 26px; }
+  .topbar__right { gap: 6px; }
+  .lang-switch__btn { padding-inline: 6px; }
+  .profile-menu__button > svg { display: none; }
   .status-pill { padding: 6px; }
   .status-pill #aiStatusText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 }
@@ -1656,7 +1649,7 @@ p { text-wrap: pretty; }
 [data-theme="dark"] .login-brand { background: var(--brand-050); }
 .login-brand::after, .login-brand::before { display: none; }
 /* the app icon (art/icon.svg) replaces the old "M" letter marks */
-.login-brand__logo, .sidebar__mark { display: block; background: none; border: 0; box-shadow: none; padding: 0; border-radius: 0; }
+.login-brand__logo { display: block; background: none; border: 0; box-shadow: none; padding: 0; border-radius: 0; }
 .login-brand__name { letter-spacing: -0.02em; }
 .demo-link { line-height: 1.9; }
 
