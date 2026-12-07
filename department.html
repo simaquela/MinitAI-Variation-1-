@@ -106,21 +106,6 @@
     let deptName = deptRef;
     let deptKey = deptRef;
 
-    function taskExplanation(task) {
-      const parts = [];
-      parts.push(t('dash.exp.origin', { id: task.meetingId || '—' }));
-      if (task.dueDate) parts.push(t('dash.exp.due', { date: MinitAI.fmtDate(task.dueDate), rel: MinitAI.dueLabel(task).text }));
-      if (task.taskType === 'URGENT') {
-        parts.push(t('dash.exp.urgent', { n: task.priorityScore }));
-      } else if (task.taskType === 'CLIENT') {
-        parts.push(t('dash.exp.client', { n: task.priorityScore }));
-      } else {
-        parts.push(t('dash.exp.routine', { n: task.priorityScore }));
-      }
-      parts.push(task.status === 'COMPLETED' ? t('dash.exp.done') : t('dash.exp.pending'));
-      return parts;
-    }
-
     function deadlineTag(task) {
       const days = task.deadlineDays;
       if (days == null) return '';
@@ -169,20 +154,17 @@
       wrap.innerHTML = dep.tasks.map(task => `
         <article class="task-card dept-task ${task.status === 'COMPLETED' ? 'is-done' : ''}">
           <div class="task-card__top">
-            <span class="type-tag type-tag--${esc((task.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task))}</span>
+            ${MinitAIWork.badge(MinitAIWork.status(task))}
             ${MinitAI.dueChip(task)}
           </div>
           <h3 class="task-card__title">${esc(task.title)}</h3>
-          ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
-          ${MinitAI.ownerChip(task) ? `<div class="task-card__owner">${MinitAI.ownerChip(task)}</div>` : ''}
-          <ul class="task-card__detail-list task-card__detail-list--open">
-            ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
-          </ul>
+          <div class="task-card__owner">${MinitAI.ownerChip(task) || esc(t('owner.none'))}</div>
           <div class="task-card__actions">
-            ${MinitAI.canEdit() ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
+            ${task.canLead ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
               ${task.status === 'COMPLETED' ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
+            ${MinitAIWork.action(task)}
             ${MinitAIComments.button(task)}
-            ${MinitAI.canManage() ? `<button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
+            ${task.canLead ? `<button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
               onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
           </div>
         </article>`).join('') || `<div class="empty-state">${esc(t('dept.noTasks'))}</div>`;

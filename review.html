@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Review · MinitAI</title>
+  <title>Review meeting draft · MinitAI</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" type="image/png" sizes="32x32" href="art/icon32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="art/icon16.png" />
@@ -14,11 +14,18 @@
   <div class="page" id="page">
     <div class="page__title-row">
       <div>
-        <h1 class="page__title" data-i18n="review.title">Human-in-the-Loop Review</h1>
+        <h1 class="page__title" data-i18n="ux.meetingDraft">Review meeting draft</h1>
         <p class="page__subtitle" data-i18n="review.subtitle">Verify ILMU AI output before committing to the Java backend — nothing is saved until you approve</p>
       </div>
       <span class="status-pill"><span class="status-pill__dot"></span> <span data-i18n="review.pill">Awaiting approval</span></span>
     </div>
+
+    <ol class="meeting-progress" data-i18n-title="ux.meetingProgress">
+      <li data-i18n="ux.capture">Capture</li>
+      <li aria-current="step" data-i18n="ux.review">Review</li>
+      <li data-i18n="ux.save">Save</li>
+    </ol>
+    <p class="saving-to" id="reviewDestination"></p>
 
     <!-- Follow-up: earlier open tasks this meeting reported as finished -->
     <section class="followup" id="followupPanel" hidden aria-labelledby="followupTitle">
@@ -95,7 +102,13 @@
   <script>
     const pending = MinitAIDrafts.read('transcript');
     renderShell('transcribe'); // stays within the New Meeting flow
-    document.getElementById('savingTo').textContent = t('review.savingTo', { ws: MinitAI.workspaceName() });
+    function renderDestination() {
+      const label = t('review.savingTo', { ws: MinitAI.workspaceName() });
+      document.getElementById('savingTo').textContent = label;
+      document.getElementById('reviewDestination').textContent = label;
+    }
+    renderDestination();
+    window.addEventListener('minitai:langchange', renderDestination);
     const meetingDate = /^\d{4}-\d{2}-\d{2}$/.test(pending?.date || '') ? pending.date : new Date().toISOString().slice(0, 10);
     const participants = (pending && Array.isArray(pending.participants)) ? pending.participants : [];
 

@@ -74,17 +74,6 @@
       }
     }
 
-    /* Plain-language explanation behind a card's numbers (Java polymorphic logic). */
-    function taskExplanation(task) {
-      const parts = [];
-      parts.push(t('dash.exp.origin', { id: task.meetingId || '—' }));
-      if (task.dueDate) parts.push(t('dash.exp.due', { date: MinitAI.fmtDate(task.dueDate), rel: MinitAI.dueLabel(task).text }));
-      const key = task.taskType === 'URGENT' ? 'dash.exp.urgent' : task.taskType === 'CLIENT' ? 'dash.exp.client' : 'dash.exp.routine';
-      parts.push(t(key, { n: task.priorityScore }));
-      parts.push(task.status === 'COMPLETED' ? t('dash.exp.done') : t('dash.exp.pending'));
-      return parts;
-    }
-
     /* The dashboard preview links here with #dept-<key>: scroll that lane into view. */
     function focusDepartmentFromHash() {
       const id = decodeURIComponent(location.hash.slice(1)); // dept-<key> or lane-<bucket>
@@ -112,7 +101,9 @@
 
     /* Employees switch between their own tasks and their department's (Java sends only that department). */
     const employee = MinitAI.isEmployee();
-    let scope = sessionStorage.getItem('minitai.myScope') === 'dept' ? 'dept' : 'mine';
+    const boardScope = new URLSearchParams(location.search).get('scope');
+    let scope = boardScope === 'mine' ? 'mine'
+      : sessionStorage.getItem('minitai.myScope') === 'dept' ? 'dept' : 'mine';
     function allTasks() {
       const all = [];
       departments.forEach(dep => dep.tasks.forEach(task => all.push(task)));
@@ -129,7 +120,7 @@
       const mineOpen = myTasks().filter(task => task.status !== 'COMPLETED').length;
       const deptOpen = allTasks().filter(task => task.status !== 'COMPLETED').length;
       document.getElementById('tabMine').textContent = t('my.tab.mine', { n: mineOpen });
-      document.getElementById('tabDept').textContent = t('my.tab.dept', { n: deptOpen, dept: MinitAI.departmentName() });
+      document.getElementById('tabDept').textContent = t('my.tab.dept', { n: deptOpen, dept: MinitAI.departmentName() || t('ws.noDept') });
       box.querySelectorAll('[data-scope]').forEach(b => {
         b.setAttribute('aria-selected', String(b.dataset.scope === scope));
         b.setAttribute('aria-pressed', String(b.dataset.scope === scope));
@@ -147,8 +138,10 @@
       const all = myTasks();
       const board = document.getElementById('board');
       board.classList.add('board--personal');
-      board.innerHTML = DUE_LANES.map(lane => {
-        let tasks = all.filter(task => task.dueBucket === lane.key);
+      const waiting = task => ['WAITING_REVIEW', 'AI_CHECKING'].includes(MinitAIWork.status(task));
+      const lanes = [...DUE_LANES.slice(0, -1), { key: 'WAITING', label: 'ux.waiting' }, DUE_LANES.at(-1)];
+      board.innerHTML = lanes.map(lane => {
+        let tasks = all.filter(task => lane.key === 'WAITING' ? waiting(task) : !waiting(task) && task.dueBucket === lane.key);
         if (lane.key === 'DONE') {
           tasks.sort((a, b) => String(b.completedDate || '').localeCompare(String(a.completedDate || '')));
         } else {
@@ -171,7 +164,8 @@
     }
 
     /* ---------- Timeline: one entry per meeting (newest first), its tasks under it by due date ---------- */
-    let view = localStorage.getItem('minitai.boardView') === 'timeline' ? 'timeline' : 'board';
+    let view = boardScope === 'mine' ? 'board'
+      : localStorage.getItem('minitai.boardView') === 'timeline' ? 'timeline' : 'board';
     document.querySelectorAll('#viewMode [data-view]').forEach(b => b.addEventListener('click', () => {
       view = b.dataset.view;
       localStorage.setItem('minitai.boardView', view);
@@ -238,7 +232,9 @@
               ${task.assignee ? `<span>${esc(task.assigneeName || task.assignee)}</span>` : ''}
             </span>
           </span>
+          ${MinitAIWork.badge(MinitAIWork.status(task))}
           ${MinitAI.dueChip(task)}
+          ${MinitAIWork.action(task)}
         </li>`;
     }
 
@@ -298,43 +294,21 @@
           return `
           <article class="task-card ${done ? 'is-done' : ''} ${MinitAI.isMine(task) && !done ? 'is-mine' : ''}" data-id="${esc(task.taskId)}">
             <div class="task-card__top">
-              <span class="type-tag type-tag--${esc((task.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task))}</span>
+              ${MinitAIWork.badge(MinitAIWork.status(task))}
               ${MinitAI.dueChip(task)}
             </div>
             <h3 class="task-card__title">${esc(task.title)}</h3>
             ${showDept ? `<p class="task-card__dept">${esc(task.department || '')}</p>` : ''}
-            ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
-            ${MinitAI.ownerChip(task) ? `<div class="task-card__owner">${MinitAI.ownerChip(task)}</div>` : ''}
+            <div class="task-card__owner">${MinitAI.ownerChip(task) || esc(t('owner.none'))}</div>
             <div class="task-card__actions">
               ${task.canLead ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
                   ${done ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
-              ${task.isMine && !done && !task.canLead ? `<button type="button" class="link-btn" data-comments="${esc(task.taskId)}">
-                  ${ICONS.review}<span>${esc(t(task.reviewStatus ? 'task.workStatus' : 'task.handIn'))}</span></button>` : ''}
+              ${MinitAIWork.action(task)}
               ${MinitAIComments.button(task)}
-              <button type="button" class="link-btn link-btn--muted task-card__expand" aria-expanded="false"
-                onclick="toggleCardDetail('${esc(task.taskId)}', this)">
-                <span>${esc(t('dash.expand.label'))}</span>${ICONS.chevron}
-              </button>
               ${task.canLead ? `<button type="button" class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}"
                 aria-label="${esc(t('dash.delete.named', { title: task.title }))}" onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
             </div>
-            <div class="task-card__detail" id="detail-${esc(task.taskId)}" hidden>
-              <ul class="task-card__detail-list">
-                ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
-              </ul>
-              ${task.notes ? `<div class="task-card__detail-quote"><strong>${esc(t('task.notes'))}</strong> ${esc(task.notes)}</div>` : ''}
-            </div>
           </article>`;
-    }
-
-    /* Expand / collapse a task card's detail explanation. */
-    function toggleCardDetail(taskId, btn) {
-      const detail = document.getElementById(`detail-${taskId}`);
-      if (!detail) return;
-      const open = !detail.hidden;
-      detail.hidden = open;
-      btn.setAttribute('aria-expanded', String(!open));
-      btn.closest('.task-card').classList.toggle('is-expanded', !open);
     }
 
     function findTask(taskId) {

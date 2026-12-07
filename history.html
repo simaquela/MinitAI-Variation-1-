@@ -63,7 +63,6 @@
         date: m.date || '',
         participants: Array.isArray(m.participants) ? m.participants : [],
         minutes: {
-          agenda: '', decisions: [], summary: '',
           full: m.formalMinutes || '',
         },
         transcript: m.rawTranscript || '',
@@ -145,10 +144,17 @@
         </div>`;
     }
 
+    /** Render headings already present in the archived minutes. */
+    function renderArchivedMinutes(minutes) {
+      return minutes.split(/\r?\n/).map(line => {
+        const heading = line.match(/^#{1,6}\s+(.+)$/) || line.match(/^([^\d][^:：]{0,45})[:：]\s*$/);
+        return heading ? `<h3>${esc(heading[1])}</h3>` : esc(line);
+      }).join('\n');
+    }
+
     function renderDetail() {
       const m = MEETINGS.find(x => x.id === selectedId);
       if (!m) { document.getElementById('historyDetail').innerHTML = ''; return; }
-      const hasStructured = !!(m.minutes.agenda || m.minutes.decisions.length || m.minutes.summary);
       document.getElementById('historyDetail').innerHTML = `
         <div class="page__title-row" style="margin-bottom: 12px;">
           <div>
@@ -175,28 +181,7 @@
         </div>
 
         <div class="section-label" style="margin-top: 14px;">${t('hist.minutes')}</div>
-        ${hasStructured ? `
-        <div style="line-height: 1.65;">
-          <p><strong>${t('hist.agenda')}</strong> ${m.minutes.agenda}</p>
-          <p style="margin-top: 8px;"><strong>${t('hist.decisions')}</strong></p>
-          <ul style="margin: 4px 0 8px 20px;">
-            ${m.minutes.decisions.map(d => `<li style="margin-bottom: 3px;">${d}</li>`).join('')}
-          </ul>
-          <p><strong>${t('hist.summary')}</strong> ${m.minutes.summary}</p>
-        </div>` : `
-        <div style="line-height: 1.65; white-space: pre-wrap; font-size: 13px;">${esc(m.minutes.full)}</div>`}
-
-        <div class="accordion" id="transcriptAccordion">
-          <div class="accordion__summary" onclick="document.getElementById('transcriptAccordion').classList.toggle('is-open')">
-            ${t('hist.transcript')}
-            <svg class="accordion__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-          </div>
-          <div class="accordion__body">
-            ${m.transcriptLines.length
-              ? `<ol class="tx-lines">${m.transcriptLines.map((line, i) => `<li id="tx-line-${i + 1}" class="tx-line ${linkLine === i + 1 ? 'is-target' : ''}"><span class="tx-line__no">${i + 1}</span><span class="tx-line__text">${esc(line)}</span></li>`).join('')}</ol>`
-              : `<p style="white-space: pre-wrap;">${esc(m.transcript)}</p>`}
-          </div>
-        </div>
+        <div class="history-minutes">${renderArchivedMinutes(m.minutes.full)}</div>
 
         <div class="history-tasks">
           <div class="history-tasks__header">
@@ -212,12 +197,18 @@
               ${MinitAI.dueChip(task.raw)}
             </div>
             ${task.notes ? `<div class="history-task-notes"><strong>${t('hist.notes')}:</strong> ${esc(task.notes)}</div>` : ''}`).join('')}
-        </div>`;
+        </div>
+        <details class="history-transcript" id="transcriptAccordion">
+          <summary>${t('hist.transcript')}</summary>
+          ${m.transcriptLines.length
+            ? `<ol class="tx-lines">${m.transcriptLines.map((line, i) => `<li id="tx-line-${i + 1}" class="tx-line ${linkLine === i + 1 ? 'is-target' : ''}"><span class="tx-line__no">${i + 1}</span><span class="tx-line__text">${esc(line)}</span></li>`).join('')}</ol>`
+            : `<p class="work-text">${esc(m.transcript)}</p>`}
+        </details>`;
       // opened from an Ask MinitAI quote: show the transcript at that line (once)
       if (linkLine) {
         const line = document.getElementById(`tx-line-${linkLine}`);
         if (line) {
-          document.getElementById('transcriptAccordion').classList.add('is-open');
+          document.getElementById('transcriptAccordion').open = true;
           setTimeout(() => line.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400); // after the accordion opens
         }
         linkLine = 0;

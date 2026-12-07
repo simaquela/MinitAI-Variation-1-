@@ -148,6 +148,7 @@ All records are one line each, fields separated by `|`. Newlines inside text are
 | `reviews.txt` (in each workspace folder) | `kind\|submissionId\|reviewer\|timestamp\|passed\|score\|source\|feedback\|suggestions\|checks` (kind `AI` or `HUMAN`; passed `1`/`0`; score 0-100, source `ILMU_LIVE`/`OFFLINE_FALLBACK` and checks (`OK: …` / `MISSING: …` lines) only for AI reviews; suggestions one per line) |
 | `review_criteria.txt` (in each workspace folder) | `scope\|source\|updatedBy\|updatedAt\|references\|criteria` (scope `ALL` or a department name; source `ILMU_LIVE`, `OFFLINE_FALLBACK` or `MANUAL`; criteria one per line) |
 | `upcoming_meetings.txt` (in each workspace folder) | `id\|title\|date\|time\|link\|participants\|agenda\|createdBy` (id `U-n`, date `yyyy-MM-dd`, time `HH:mm` or empty, link `https://…` or empty, agenda with `\n` for line breaks). Only plans from today on are shown, soonest first |
+| `demo/capture_sample.txt` | Sample transcript for New meeting. The first line is the title and the remaining lines are the transcript. |
 | `demo/preset_meetings.txt` | Demo history for **Load demo meetings**: `key\|title\|daysAgo\|participant1;participant2\|transcript\|formalMinutes` (`\n` = line break) |
 | `demo/preset_tasks.txt` | `meetingKey\|title\|description\|department\|type\|dueOffsetDays\|state\|owner\|notes` (due date = today + offset; state `OPEN`, `DONE` on time or `LATE`; owner `1` = the manager loading it, `2`/`3` = the next team members, empty = nobody) |
 | `assistant_chat.txt` (in each workspace folder) | `username\|role\|timestamp\|text\|links\|method` (role `USER`/`ASSISTANT`; links = page ids separated by `,`; method `ai` or `rules`). Each person sees only their own lines; at most 40 per person. Proposed actions are never stored |
@@ -287,6 +288,7 @@ Every protected call carries the signed-in `username` and the workspace as `?ws=
 | `POST` | `/api/upcoming/agenda/save` | Body `{"username","ws","id","agenda"}`: managers save the (edited) agenda on the plan |
 | `POST` | `/api/report/weekly` | Body `{"username","ws","lang"}`: the weekly progress report (`text`, `aiSource`, `fallbackMessage`, `path` of the saved file; guests get no file) |
 | `GET` | `/api/calendar.ics?username=&ws=&tasks=all\|mine\|none&lang=` | An iCalendar file: planned meetings plus open-task due dates (all-day events) |
+| `GET` | `/api/meetings/sample?ws=` | Read the sample title and transcript when meeting capture is available in this workspace |
 | `POST` | `/api/demo/load?username=&ws=` | Managers add the demo meeting history → `meetings`, `tasks`, `alreadyThere`, `skippedFull` |
 | `POST` | `/api/capacity/advice` | Same body + `"department"` → ILMU AI advice on which tasks to close or move (`aiSource`, offline advice + `fallbackMessage` when the AI is unavailable) and the `candidates` it may suggest |
 
