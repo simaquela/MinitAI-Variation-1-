@@ -1655,7 +1655,8 @@ p { text-wrap: pretty; }
 .login-brand { background: var(--brand-800); }
 [data-theme="dark"] .login-brand { background: var(--brand-050); }
 .login-brand::after, .login-brand::before { display: none; }
-.login-brand__logo { background: oklch(1 0 0 / 0.12); box-shadow: none; }
+/* the app icon (art/icon.svg) replaces the old "M" letter marks */
+.login-brand__logo, .sidebar__mark { display: block; background: none; border: 0; box-shadow: none; padding: 0; border-radius: 0; }
 .login-brand__name { letter-spacing: -0.02em; }
 .demo-link { line-height: 1.9; }
 

@@ -429,7 +429,7 @@ function renderShell(activeId) {
       </header>
       <div class="app__body">
         <nav class="sidebar" aria-label="Main">
-          <a class="sidebar__brand" href="dashboard.html"><span class="sidebar__mark">M</span><span class="sidebar__name">MinitAI</span></a>
+          <a class="sidebar__brand" href="dashboard.html"><img class="sidebar__mark" src="art/icon.svg" alt="" width="30" height="30" /><span class="sidebar__name">MinitAI</span></a>
           <div class="ws-switch" id="wsSwitch">
             <button type="button" class="ws-switch__btn" id="wsSwitchBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="wsMenu">
               <span class="ws-switch__avatar" id="wsAvatar" aria-hidden="true">${escapeHtmlApp((MinitAI.workspaceName() || '·').slice(0, 1).toUpperCase())}</span>
