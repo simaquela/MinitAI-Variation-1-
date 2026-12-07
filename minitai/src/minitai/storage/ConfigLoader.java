@@ -5,7 +5,7 @@ import java.io.BufferedReader;
 
 /**
  * Reads settings from config.txt (one KEY=VALUE per line, '#' starts a comment).
- * The real API key lives only in this file, never in the Java source code.
+ * With hosted deployments, set ILMU_API_KEY in the environment.
  *
  * Example config.txt:
  *   ILMU_API_KEY=sk-xxxx
@@ -60,6 +60,10 @@ public class ConfigLoader {
 
     /** Linear search for a key; returns defaultValue when absent or blank. */
     public String get(String key, String defaultValue) {
+        if ("ILMU_API_KEY".equals(key)) {
+            String secret = System.getenv(key);
+            if (secret != null && !secret.isBlank()) return secret;
+        }
         for (int i = 0; i < entryCount; i++) {
             if (keys[i].equals(key)) {
                 return values[i].isEmpty() ? defaultValue : values[i];

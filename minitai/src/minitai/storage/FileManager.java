@@ -122,7 +122,12 @@ public class FileManager {
 
     /** Main workspace: the .txt files in the working directory (also holds users.txt). */
     public FileManager() {
-        this("", false);
+        this(true);
+    }
+
+    /** Main workspace with optional local demo accounts. */
+    public FileManager(boolean seedDemoAccounts) {
+        this("", false, true, seedDemoAccounts);
     }
 
     /**
@@ -138,6 +143,10 @@ public class FileManager {
      * @param holdsAccounts true only for the main folder: loads and seeds users.txt
      */
     public FileManager(String dataDir, boolean readOnly, boolean holdsAccounts) {
+        this(dataDir, readOnly, holdsAccounts, holdsAccounts);
+    }
+
+    private FileManager(String dataDir, boolean readOnly, boolean holdsAccounts, boolean seedDemoAccounts) {
         this.dataDir = dataDir == null ? "" : dataDir;
         this.readOnly = readOnly;
         this.holdsAccounts = holdsAccounts;
@@ -146,7 +155,7 @@ public class FileManager {
             ensureReady();
         }
         loadAll();
-        seedDefaults();
+        seedDefaults(seedDemoAccounts);
         if (readOnly) shiftDemoDatesToToday();
     }
 
@@ -766,8 +775,8 @@ public class FileManager {
 
     // ---- seeding ----
 
-    private void seedDefaults() {
-        if (holdsAccounts && userCount == 0) {
+    private void seedDefaults(boolean seedDemoAccounts) {
+        if (seedDemoAccounts && userCount == 0) {
             users[userCount++] = User.create("admin", "admin123", "Ahmad Fariz", "Meeting Host / Manager");
             users[userCount++] = User.create("lead", "lead123", "Nurul Aina", "Department Lead");
             users[userCount++] = User.create("staff", "staff123", "Siti Rahman", "Department Lead");

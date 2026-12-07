@@ -70,6 +70,12 @@ Open **Department board** to see company tasks by department. Choose **View deta
 - Saved meetings and tasks are stored locally under `minitai/`. Back up the relevant workspace folder before editing or removing its files. If a save fails, keep the draft, fix the workspace folder issue and retry. Leave any `.minitai-pending/` folder in place so the server can finish an interrupted save.
 - With ILMU configured, live transcription sends audio to ILMU and draft analysis sends the transcript and meeting context. The optional Chrome speech recognition fallback uses Chrome's speech service.
 
+## Render deployment
+
+Create a Render **Web Service** from the project branch, select **Docker**, and use `/` as the health check path. Render supplies the service hostname and port. The hosted app starts with the sample guest workspace and fresh account storage. Use **Create an account** to try saving a meeting.
+
+On Render Free, server data resets when the service restarts or redeploys. Use sample data on that plan. The hosted app uses offline drafting unless you configure `ILMU_API_KEY` in Render. The unpacked Chrome companion connects to the local server on port 8090.
+
 ## Project notes
 
 MinitAI was built for the WIX1002 Fundamentals of Programming hackathon. The Java backend handles workspace rules, AI integration and text-file storage. The app includes a browser interface and a Scanner-based console. See the [Java and assignment notes](minitai/README.md).
