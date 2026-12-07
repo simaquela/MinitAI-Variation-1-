@@ -1,9 +1,21 @@
 package minitai.storage;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.FileReader;
 import java.io.FileWriter;
+import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.HexFormat;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 
 import minitai.model.AIReview;
 import minitai.model.ChatTurn;
@@ -30,6 +42,8 @@ import minitai.model.User;
 public class FileManager {
 
     public static final String USERS_FILE = "users.txt";
+    private static final SecureRandom PASSWORD_RANDOM = new SecureRandom();
+    private static final HexFormat PASSWORD_HEX = HexFormat.of();
     public static final String DEPARTMENTS_FILE = "departments.txt";
     public static final String MEETINGS_FILE = "meetings.txt";
     public static final String TASKS_FILE = "tasks.txt";
@@ -606,10 +620,12 @@ public class FileManager {
         String[] lines = readLines(USERS_FILE);
         for (int i = 0; i < lines.length; i++) {
             String[] parts = lines[i].split("\\|", -1);
-            if (parts.length >= 4) {
-                users[userCount] = User.create(parts[0], parts[1], parts[2], parts[3]);
-                userCount++;
+            if (parts.length < 4 || userCount == MAX_USERS) continue;
+            User user = User.create(parts[0], parts[1], parts[2], parts[3]);
+            if (parts.length >= 6) {
+                user.applyAccountSettings(parts[1], "pbkdf2".equals(parts[4]), parts[5]);
             }
+            users[userCount++] = user;
         }
     }
 
@@ -776,14 +792,39 @@ public class FileManager {
         }
     }
 
-    public void saveUsers() {
-        String[] lines = new String[userCount];
-        for (int i = 0; i < userCount; i++) {
-            User u = users[i];
-            lines[i] = escape(u.getUsername()) + "|" + escape(u.getPassword()) + "|"
-                    + escape(u.getFullName()) + "|" + escape(u.getRole());
+    public synchronized void saveUsers() {
+        if (readOnly) return;
+        try {
+            writeUsers(null, null, false, null);
+        } catch (IOException e) {
+            System.err.println("FileManager: failed writing " + USERS_FILE + ": " + e.getMessage());
         }
-        writeLines(USERS_FILE, lines, userCount);
+    }
+
+    private void writeUsers(User changed, String credential, boolean hashed, String photo) throws IOException {
+        Path target = Path.of(path(USERS_FILE)).toAbsolutePath();
+        Files.createDirectories(target.getParent());
+        Path temp = Files.createTempFile(target.getParent(), USERS_FILE, ".tmp");
+        try {
+            try (BufferedWriter writer = Files.newBufferedWriter(temp, Charset.defaultCharset())) {
+                for (int i = 0; i < userCount; i++) {
+                    User user = users[i];
+                    boolean updating = user == changed;
+                    String password = updating ? credential : user.getPassword();
+                    boolean passwordHashed = updating ? hashed : user.isPasswordHashed();
+                    String profilePhoto = updating ? photo : user.getProfilePhoto();
+                    writer.write(escape(user.getUsername()) + "|" + escape(password) + "|"
+                            + escape(user.getFullName()) + "|" + escape(user.getRole()));
+                    if (passwordHashed || !profilePhoto.isEmpty()) {
+                        writer.write((passwordHashed ? "|pbkdf2|" : "||") + profilePhoto);
+                    }
+                    writer.newLine();
+                }
+            }
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     public void saveDepartments() {
@@ -1075,13 +1116,51 @@ public class FileManager {
 
     // ---- mutation helpers with manual array operations ----
 
-    public User authenticate(String username, String password) {
+    public synchronized User authenticate(String username, String password) {
         for (int i = 0; i < userCount; i++) {
-            if (users[i].getUsername().equals(username) && users[i].getPassword().equals(password)) {
-                return users[i];
+            User user = users[i];
+            if (user.getUsername().equals(username) && passwordMatches(user, password)) {
+                return user;
             }
         }
         return null;
+    }
+
+    private static boolean passwordMatches(User user, String password) {
+        if (!user.isPasswordHashed()) return user.getPassword().equals(password);
+        String[] parts = user.getPassword().split(":", -1);
+        if (parts.length != 2 || parts[0].length() != 32 || parts[1].length() != 64) return false;
+        try {
+            byte[] salt = PASSWORD_HEX.parseHex(parts[0]);
+            return MessageDigest.isEqual(PASSWORD_HEX.parseHex(parts[1]), derivePassword(password, salt));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static byte[] derivePassword(String password, byte[] salt) {
+        PBEKeySpec key = new PBEKeySpec(password.toCharArray(), salt, 600_000, 256);
+        try {
+            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(key).getEncoded();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Password protection is unavailable.", e);
+        } finally {
+            key.clearPassword();
+        }
+    }
+
+    public synchronized void updateAccount(User user, String newPassword, String newPhoto) throws IOException {
+        boolean hashed = user.isPasswordHashed();
+        String credential = user.getPassword();
+        if (newPassword != null) {
+            byte[] salt = new byte[16];
+            PASSWORD_RANDOM.nextBytes(salt);
+            credential = PASSWORD_HEX.formatHex(salt) + ":" + PASSWORD_HEX.formatHex(derivePassword(newPassword, salt));
+            hashed = true;
+        }
+        String photo = newPhoto == null ? user.getProfilePhoto() : newPhoto;
+        writeUsers(user, credential, hashed, photo);
+        user.applyAccountSettings(credential, hashed, photo);
     }
 
     public boolean usernameExists(String username) {
@@ -1095,7 +1174,7 @@ public class FileManager {
      * Registers a new user and persists users.txt immediately.
      * Returns null when the username is taken or the store is full.
      */
-    public User register(String username, String password, String fullName, String role) {
+    public synchronized User register(String username, String password, String fullName, String role) {
         if (usernameExists(username)) return null;
         if (userCount >= MAX_USERS) return null;
         User user = User.create(username, password, fullName, role);

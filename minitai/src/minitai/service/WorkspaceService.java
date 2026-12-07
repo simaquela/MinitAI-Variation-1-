@@ -1,6 +1,11 @@
 package minitai.service;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.Base64;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 
 import minitai.exception.DepartmentCapacityExceededException;
 import minitai.exception.DuplicateMeetingException;
@@ -63,6 +68,8 @@ import minitai.storage.TeamStore;
  * the HTTP server can run at the same time.
  */
 public class WorkspaceService {
+    private static final String PHOTO_PREFIX = "data:image/jpeg;base64,";
+    private static final int MAX_PHOTO_LENGTH = 80_000;
 
     private final FileManager fileManager;      // main folder: users.txt + the Default team's data
     private final FileManager demoFileManager;  // read-only sample workspace (demo/*.txt) for guests
@@ -491,6 +498,41 @@ public class WorkspaceService {
         User user = fileManager.authenticate(username.trim(), password);
         if (user == null) throw new InvalidCredentialsException();
         return user;
+    }
+
+    public synchronized void changePassword(String username, String currentPassword, String newPassword)
+            throws InvalidCredentialsException, InvalidRegistrationException, IOException {
+        User user = login(username, currentPassword);
+        if (newPassword == null || newPassword.trim().length() < 6 || newPassword.length() > 128
+                || newPassword.equals(currentPassword)) {
+            throw new InvalidRegistrationException("Choose a different password with 6 to 128 characters.");
+        }
+        fileManager.updateAccount(user, newPassword, null);
+    }
+
+    public synchronized void changeProfilePhoto(String username, String currentPassword, String photo)
+            throws InvalidCredentialsException, InvalidRegistrationException, IOException {
+        User user = login(username, currentPassword);
+        if (photo == null || (!photo.isEmpty() && !validProfilePhoto(photo))) {
+            throw new InvalidRegistrationException("Choose a valid profile picture.");
+        }
+        fileManager.updateAccount(user, null, photo);
+    }
+
+    private static boolean validProfilePhoto(String photo) {
+        if (!photo.startsWith(PHOTO_PREFIX) || photo.length() > MAX_PHOTO_LENGTH) return false;
+        ImageReader reader = ImageIO.getImageReadersByFormatName("JPEG").next();
+        try {
+            byte[] bytes = Base64.getDecoder().decode(photo.substring(PHOTO_PREFIX.length()));
+            try (MemoryCacheImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+                reader.setInput(input, true, true);
+                return reader.getWidth(0) == 256 && reader.getHeight(0) == 256 && reader.read(0) != null;
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            return false;
+        } finally {
+            reader.dispose();
+        }
     }
 
     /** Validates and stores a new account in users.txt. */

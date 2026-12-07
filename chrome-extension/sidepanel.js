@@ -475,6 +475,7 @@ els.loginBtn?.addEventListener('click', async () => {
       username: data.username || username,
       name: data.fullName || data.username || username,
       role: data.role || '',
+      profilePhoto: data.profilePhoto || '',
     });
     showToastPanel(tt('login.toast.welcome', { name: panelUser.name }));
   } catch {

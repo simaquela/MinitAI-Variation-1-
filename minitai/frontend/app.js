@@ -137,6 +137,7 @@ const ICONS = {
   chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5"/><circle cx="12" cy="8" r="0.4" fill="currentColor"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  preferences: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9m4 0h3M4 17h3m4 0h9M13 4v6M7 14v6"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
   pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
   ask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.6-2.4 2-2.4 3.3"/><circle cx="12" cy="16.3" r="0.4" fill="currentColor"/></svg>',
@@ -308,9 +309,13 @@ const ICONS = {
     return /(^|\/)team\.html$/.test(location.pathname);
   },
 
+  onAccountPage() {
+    return /(^|\/)settings\.html$/.test(location.pathname);
+  },
+
   /** Internal pages need a real backend login; otherwise go to the login page. */
   requireLogin() {
-    if (this.user && !this.isGuest() && !this.ws && !this.onJoinPage()) {
+    if (this.user && !this.isGuest() && !this.ws && !this.onJoinPage() && !this.onAccountPage()) {
       window.location.replace('team.html#join'); // no company yet
       return false;
     }
@@ -342,6 +347,14 @@ const ICONS = {
     else this.ws = null;
     localStorage.setItem('minitai.user', JSON.stringify(user));
     localStorage.setItem('minitai.userBroadcast', JSON.stringify({ at: this.lastSessionAt, user }));
+  },
+  setProfilePhoto(username, photo) {
+    const saved = JSON.parse(localStorage.getItem('minitai.user') || 'null');
+    if (saved?.username !== username || this.username() !== username) return;
+    saved.profilePhoto = photo;
+    localStorage.setItem('minitai.user', JSON.stringify(saved));
+    this.user.profilePhoto = photo;
+    renderProfileAvatar(document.getElementById('topbarAvatar'), photo);
   },
   logout() {
     this.user = null;
@@ -392,10 +405,59 @@ window.addEventListener('message', (event) => {
 });
 
 /* ---------- App shell ---------- */
+function profileAvatar(user, id) {
+  const initials = user.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() || '?';
+  return `<span class="user-chip__avatar" id="${id}" aria-hidden="true"><span>${escapeHtmlApp(initials)}</span><img alt="" hidden></span>`;
+}
+
+function renderProfileAvatar(avatar, photo) {
+  if (!avatar) return;
+  const initials = avatar.querySelector('span');
+  const image = avatar.querySelector('img');
+  const hasPhoto = typeof photo === 'string' && photo.startsWith('data:image/jpeg;base64,');
+  if (hasPhoto) image.src = photo;
+  else image.removeAttribute('src');
+  image.hidden = !hasPhoto;
+  initials.hidden = hasPhoto;
+}
+
+function initProfileMenu() {
+  const button = document.getElementById('profileMenuButton');
+  const menu = document.getElementById('profileMenu');
+  const profile = button.parentElement;
+  const toggle = (open) => {
+    menu.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  };
+  button.addEventListener('click', () => toggle(menu.hidden));
+  const closeOutside = (event) => {
+    if (!menu.hidden && !profile.contains(event.target)) toggle(false);
+  };
+  document.addEventListener('click', closeOutside);
+  document.addEventListener('focusin', closeOutside);
+  profile.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || menu.hidden) return;
+    toggle(false);
+    button.focus();
+  });
+  menu.addEventListener('click', (event) => {
+    if (!event.target.closest('a, button')) return;
+    toggle(false);
+    button.focus();
+  }, { capture: true });
+  renderProfileAvatar(document.getElementById('topbarAvatar'), MinitAI.user.profilePhoto);
+  window.addEventListener('storage', (event) => {
+    if (event.key !== 'minitai.user' || !event.newValue) return;
+    const saved = JSON.parse(event.newValue);
+    if (saved?.username !== MinitAI.username()) return;
+    MinitAI.user.profilePhoto = saved.profilePhoto;
+    renderProfileAvatar(document.getElementById('topbarAvatar'), saved.profilePhoto);
+  });
+}
+
 function renderShell(activeId) {
   if (!MinitAI.requireLogin()) return;
   const user = MinitAI.user;
-  const initials = user.name.split(' ').map(p => p[0]).slice(0, 2).join('').toUpperCase();
   const shellT = (key, fallback) => (typeof t === 'function' ? t(key) : fallback);
   // Labelled sidebar links: an icon alone does not tell a first-time user where it goes.
   const navLink = (id, icon, labelKey, fallback, href) => {
@@ -418,12 +480,24 @@ function renderShell(activeId) {
             <button type="button" class="lang-switch__btn" data-lang-btn="ms" onclick="MinitAILang.setLang('ms')">BM</button>
             <button type="button" class="lang-switch__btn" data-lang-btn="zh" lang="zh-Hans" onclick="MinitAILang.setLang('zh')">中文</button>
           </div>
-          <div class="user-chip">
-            <div class="user-chip__avatar">${initials}</div>
-            <div class="user-chip__meta">
-              <span class="user-chip__name">${user.name}</span>
-              <span class="user-chip__role" data-i18n="${user.role === 'Guest' ? 'shell.role.guest' : user.role === 'Department Lead' ? 'shell.role.lead' : 'shell.role.host'}">${user.role === 'Guest' ? 'Guest (read-only)' : user.role === 'Department Lead' ? 'Dept Lead' : 'Host / Manager'}</span>
-            </div>
+          <div class="profile-menu">
+            <button type="button" class="user-chip profile-menu__button" id="profileMenuButton" aria-expanded="false"
+              aria-controls="profileMenu" aria-labelledby="profileMenuLabel profileName">
+              <span id="profileMenuLabel" class="sr-only" data-i18n="account.menu">Profile menu</span>
+              ${profileAvatar(user, 'topbarAvatar')}
+              <span class="user-chip__meta">
+                <span class="user-chip__name" id="profileName">${escapeHtmlApp(user.name)}</span>
+                <span class="user-chip__role" data-i18n="${user.role === 'Guest' ? 'shell.role.guest' : user.role === 'Department Lead' ? 'shell.role.lead' : 'shell.role.host'}"></span>
+              </span>
+              ${ICONS.chevron}
+            </button>
+            <nav class="ws-menu profile-menu__panel" id="profileMenu" aria-labelledby="profileMenuLabel" hidden>
+              <a class="ws-menu__item" href="settings.html">${ICONS.user}<span data-i18n="account.title">Account settings</span></a>
+              <a class="ws-menu__item" href="settings.html#preferences">${ICONS.preferences}<span data-i18n="account.preferences">Preferences</span></a>
+              <button class="ws-menu__item" type="button" onclick="MinitAITour.start(true)">${ICONS.help}<span data-i18n="shell.nav.tour">Take the tour</span></button>
+              <div class="ws-menu__sep"></div>
+              <button class="ws-menu__item" type="button" onclick="MinitAI.logout()">${ICONS.logout}<span data-i18n="shell.nav.logout">Log out</span></button>
+            </nav>
           </div>
         </div>
       </header>
@@ -482,6 +556,7 @@ function renderShell(activeId) {
 
   // Keep the topbar theme toggle's icon/title in step with the active theme.
   syncThemeToggle();
+  initProfileMenu();
 
   // Real AI status from the Java backend (config.txt key present or not).
   fetch(`${MinitAIDepts.API}/api/status`)
@@ -581,7 +656,7 @@ const MinitAIWorkspaces = {
     if (data.needsCompany) { // left or removed from the last company
       MinitAI.ws = null;
       localStorage.removeItem(MinitAI.wsKey());
-      if (!MinitAI.onJoinPage()) location.replace('team.html#join');
+      if (!MinitAI.onJoinPage() && !MinitAI.onAccountPage()) location.replace('team.html#join');
       return;
     }
     let current = this.list.find(w => before && w.id === before.id);
@@ -1262,8 +1337,8 @@ const MinitAITour = {
   },
 
   start() {
-    // the tour points at dashboard elements; elsewhere, go there first
-    if (!document.getElementById('board')) {
+    // The tour points at dashboard elements; elsewhere, go there first.
+    if (!location.pathname.endsWith('/dashboard.html')) {
       sessionStorage.setItem('minitai.tourPending', '1');
       window.location.href = 'dashboard.html';
       return;

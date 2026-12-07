@@ -11,6 +11,8 @@ public abstract class User {
     protected String username;
     protected String password;
     protected String fullName;
+    private boolean passwordHashed;
+    private String profilePhoto = "";
 
     protected User(String username, String password, String fullName) {
         this.username = username;
@@ -43,6 +45,15 @@ public abstract class User {
     public String getUsername() { return username; }
     public String getPassword() { return password; }
     public String getFullName() { return fullName; }
+    public boolean isPasswordHashed() { return passwordHashed; }
+    public String getProfilePhoto() { return profilePhoto; }
+
+    /** Applies the stored settings after an account record has been read or saved. */
+    public void applyAccountSettings(String credential, boolean hashed, String photo) {
+        password = credential;
+        passwordHashed = hashed;
+        profilePhoto = photo;
+    }
 
     /**
      * Factory used when loading users.txt or registering:

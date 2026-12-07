@@ -18,6 +18,7 @@ import minitai.exception.AIServiceException;
 import minitai.exception.DepartmentCapacityExceededException;
 import minitai.exception.InvalidActionException;
 import minitai.exception.InvalidAudioException;
+import minitai.exception.InvalidCredentialsException;
 import minitai.exception.MeetingNotFoundException;
 import minitai.exception.TaskNotFoundException;
 import minitai.exception.TeamNotFoundException;
@@ -145,6 +146,10 @@ public class AppServer {
             handleBrowserSpeechLog(exchange);
         } else if ("/api/register".equals(path) && "POST".equals(method)) {
             handleRegister(exchange);
+        } else if ("/api/account/password".equals(path) && "POST".equals(method)) {
+            handleAccountUpdate(exchange, false);
+        } else if ("/api/account/photo".equals(path) && "POST".equals(method)) {
+            handleAccountUpdate(exchange, true);
         } else if ("/api/status".equals(path) && "GET".equals(method)) {
             handleStatus(exchange);
         } else if ("/api/dashboard".equals(path) && "GET".equals(method)) {
@@ -815,7 +820,47 @@ public class AppServer {
         try {
             User user = workspace.login(body == null ? null : body.getString("username"),
                     body == null ? null : body.getString("password"));
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
             sendJson(exchange, 200, userToJson(user));
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    private void handleAccountUpdate(HttpExchange exchange, boolean photo) throws IOException {
+        String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        if (contentType == null || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
+            trySendError(exchange, 415, "InvalidRequest", "Send account changes as JSON.");
+            return;
+        }
+        int limit = photo ? 82_000 : 8_192;
+        Json body;
+        try (InputStream input = exchange.getRequestBody()) {
+            byte[] bytes = input.readNBytes(limit + 1);
+            if (bytes.length > limit) {
+                trySendError(exchange, 413, "InvalidRequest", "The account update is too large.");
+                return;
+            }
+            body = Json.parse(new String(bytes, StandardCharsets.UTF_8));
+        }
+        if (body == null || !body.isObject()) {
+            trySendError(exchange, 400, "InvalidRequest", "The account update is invalid.");
+            return;
+        }
+        Json username = body.get("username");
+        Json currentPassword = body.get("currentPassword");
+        if (username == null || !username.isString() || currentPassword == null || !currentPassword.isString()) {
+            trySendError(exchange, 401, new InvalidCredentialsException());
+            return;
+        }
+        Json value = body.get(photo ? "profilePhoto" : "newPassword");
+        String change = value != null && value.isString() ? value.asString() : null;
+        try {
+            if (photo) workspace.changeProfilePhoto(username.asString(), currentPassword.asString(), change);
+            else workspace.changePassword(username.asString(), currentPassword.asString(), change);
+            sendJson(exchange, 200, Json.newObject().put("ok", Json.ofBool(true)));
+        } catch (InvalidCredentialsException e) {
+            trySendError(exchange, 401, e);
         } catch (Exception e) {
             sendException(exchange, e);
         }
@@ -843,6 +888,7 @@ public class AppServer {
         res.put("ok", Json.ofBool(true));
         res.put("username", user.getUsername());
         res.put("fullName", user.getFullName());
+        if (!user.getProfilePhoto().isEmpty()) res.put("profilePhoto", user.getProfilePhoto());
         res.put("role", user.getRole());
         res.put("canManageMeetings", Json.ofBool(user.canManageMeetings()));
         res.put("canCreateTeams", Json.ofBool(user.canCreateTeams()));
