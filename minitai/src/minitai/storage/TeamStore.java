@@ -1,7 +1,8 @@
 package minitai.storage;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.io.BufferedReader;
-import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.PrintWriter;
 import java.security.SecureRandom;
@@ -202,7 +203,7 @@ public class TeamStore {
     private static String[] readLines(String filename) {
         String[] temp = new String[5000];
         int count = 0;
-        try (BufferedReader br = new BufferedReader(new FileReader(filename))) {
+        try (BufferedReader br = TextFiles.read(Path.of(filename))) {
             String line;
             while ((line = br.readLine()) != null && count < temp.length) {
                 if (line.trim().length() > 0) temp[count++] = line;
@@ -216,7 +217,7 @@ public class TeamStore {
     }
 
     private static void writeLines(String filename, String[] lines, int count) {
-        try (PrintWriter pw = new PrintWriter(new FileWriter(filename))) {
+        try (PrintWriter pw = new PrintWriter(new FileWriter(filename, StandardCharsets.UTF_8))) {
             for (int i = 0; i < count; i++) pw.println(lines[i]);
         } catch (Exception e) {
             System.err.println("TeamStore: failed writing " + filename + ": " + e.getMessage());

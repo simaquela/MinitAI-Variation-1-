@@ -1,7 +1,8 @@
 package minitai.console;
 
+import minitai.storage.TextFiles;
+import java.nio.file.Path;
 import java.io.BufferedReader;
-import java.io.FileReader;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.Scanner;
@@ -40,7 +41,7 @@ public class ConsoleMenu {
     private FileManager fileManager; // data of the current workspace (sample data for guests)
     private Workspace current;       // workspace the logged-in user is working in
     private final AIHelper aiHelper;
-    private final Scanner scanner = new Scanner(System.in);
+    private final Scanner scanner = new Scanner(System.in, java.nio.charset.StandardCharsets.UTF_8);
 
     public ConsoleMenu(WorkspaceService workspace, AIHelper aiHelper) {
         this.workspace = workspace;
@@ -207,16 +208,16 @@ public class ConsoleMenu {
             if (choice == null) return;
             try {
                 switch (choice) {
-                    case 1: showBoard(); break;
-                    case 2: showHistory(fileManager.searchMeetings("")); break;
-                    case 3: searchMeetings(); break;
-                    case 4: showMeeting(); break;
+                    case 1: showBoard(user); break;
+                    case 2: showHistory(user, workspace.searchMeetings(user, current, "")); break;
+                    case 3: searchMeetings(user); break;
+                    case 4: showMeeting(user); break;
                     case 5: toggleTask(user); break;
                     case 6: exportMeetingReport(user); break;
                     case 7: printReport(workspace.exportSummaryReport(user, current)); break;
                     case 8: newMeeting(user); break;   // a Department Lead gets UnauthorizedActionException
                     case 9: deleteTask(user); break;   // a Department Lead gets UnauthorizedActionException
-                    case 10: showFocus(); break;
+                    case 10: showFocus(user); break;
                     case 11: askQuestion(user); break;
                     case 12: switchWorkspace(user); break;
                     case 13: teamChannel(user); break;
@@ -245,12 +246,13 @@ public class ConsoleMenu {
 
     // ---------------- viewing ----------------
 
-    /** Prints every department with its tasks (priority uses polymorphism). */
-    private void showBoard() {
+    /** Prints the departments this caller can read, with polymorphic task priorities. */
+    private void showBoard(User user) {
         fileManager.rebuildDepartmentTasks();
         Department[] departments = fileManager.getDepartments();
         for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
             Department dept = departments[d];
+            if (!current.canSeeDepartment(user, dept.getRoutingKey())) continue;
             System.out.println(LINE);
             System.out.println(dept.getName() + "  [" + dept.getPendingCount() + "/" + Department.CAPACITY
                     + " pending" + (dept.isFull() ? " - FULL" : "") + "]");
@@ -271,8 +273,9 @@ public class ConsoleMenu {
     }
 
     /** Overdue, due-today and due-this-week tasks, most urgent first (sorted in FileManager). */
-    private void showFocus() {
+    private void showFocus(User user) {
         Task[] open = fileManager.getOpenTasksByDueDate();
+        open = WorkspaceService.visibleTasks(user, current, open, open.length);
         System.out.println(LINE);
         System.out.println("TODAY'S FOCUS - " + Task.today());
         System.out.println(LINE);
@@ -313,7 +316,7 @@ public class ConsoleMenu {
         }
     }
 
-    private void showHistory(Meeting[] meetings) {
+    private void showHistory(User user, Meeting[] meetings) {
         if (meetings.length == 0) {
             System.out.println("No meetings found.");
             return;
@@ -321,17 +324,22 @@ public class ConsoleMenu {
         for (int i = 0; i < meetings.length; i++) {
             Meeting m = meetings[i];
             System.out.println(String.format(" %-6s %-12s %s  (%d tasks)", m.getMeetingId(), m.getDate(),
-                    m.getTitle(), fileManager.getTasksForMeeting(m.getMeetingId()).length));
+                    m.getTitle(), visibleMeetingTasks(user, m).length));
         }
     }
 
-    private void searchMeetings() {
-        String keyword = readLine("Keyword (title, date, minutes or transcript): ");
-        if (keyword == null) return;
-        showHistory(fileManager.searchMeetings(keyword));
+    private Task[] visibleMeetingTasks(User user, Meeting meeting) {
+        Task[] tasks = fileManager.getTasksForMeeting(meeting.getMeetingId());
+        return WorkspaceService.visibleTasks(user, current, tasks, tasks.length);
     }
 
-    private void showMeeting() {
+    private void searchMeetings(User user) {
+        String keyword = readLine("Keyword (title, date, minutes or transcript): ");
+        if (keyword == null) return;
+        showHistory(user, workspace.searchMeetings(user, current, keyword));
+    }
+
+    private void showMeeting(User user) {
         String id = readLine("Meeting ID (e.g. M-1): ");
         if (id == null) return;
         Meeting m = fileManager.findMeeting(id);
@@ -342,9 +350,9 @@ public class ConsoleMenu {
         System.out.println(LINE);
         System.out.println(m.getMeetingId() + " | " + m.getTitle() + " | " + m.getDate());
         System.out.println(LINE);
-        System.out.println(m.getFormalMinutes());
+        System.out.println(WorkspaceService.visibleMeeting(user, current, m).getFormalMinutes());
         System.out.println(LINE);
-        Task[] tasks = fileManager.getTasksForMeeting(m.getMeetingId());
+        Task[] tasks = visibleMeetingTasks(user, m);
         for (int i = 0; i < tasks.length; i++) printTask(tasks[i]);
     }
 
@@ -478,7 +486,7 @@ public class ConsoleMenu {
                 String share = readLine("Show a follow-up message to paste into WhatsApp? (Y/N): ");
                 if (share != null && "Y".equalsIgnoreCase(share.trim())) {
                     System.out.println(LINE);
-                    System.out.println(plainText(workspace.shareText(current, saved.getMeetingId(), null, "en")));
+                    System.out.println(plainText(workspace.shareText(user, current, saved.getMeetingId(), null, "en")));
                     System.out.println(LINE);
                 }
                 return;
@@ -843,7 +851,7 @@ public class ConsoleMenu {
         if (lang == null) return;
         String code = "2".equals(lang.trim()) ? "ms" : "en";
         System.out.println(LINE);
-        System.out.println(plainText(workspace.shareText(current, id, dept, code)));
+        System.out.println(plainText(workspace.shareText(user, current, id, dept, code)));
         System.out.println(LINE);
         if (current.hasChannel() && current.canEdit(user)) {
             String post = readLine("Post it to the team channel too? (Y/N): ");
@@ -1037,7 +1045,7 @@ public class ConsoleMenu {
         try {
             if ("share".equals(type)) {
                 System.out.println(LINE);
-                System.out.println(plainText(workspace.shareText(current, r.getActionMeeting(i), "", "en")));
+                System.out.println(plainText(workspace.shareText(user, current, r.getActionMeeting(i), "", "en")));
                 System.out.println(LINE);
                 return;
             }
@@ -1114,7 +1122,7 @@ public class ConsoleMenu {
         String path = readLine("Path to the .txt file: ");
         if (path == null) return null;
         StringBuilder sb = new StringBuilder();
-        try (BufferedReader br = new BufferedReader(new FileReader(path.trim()))) {
+        try (BufferedReader br = TextFiles.read(Path.of(path.trim()))) {
             String line;
             while ((line = br.readLine()) != null) sb.append(line).append('\n');
         } catch (IOException e) {

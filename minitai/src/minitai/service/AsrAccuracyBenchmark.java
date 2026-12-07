@@ -1,10 +1,11 @@
 package minitai.service;
 
+import java.nio.charset.StandardCharsets;
 import java.io.FileWriter;
 import java.io.PrintWriter;
 
 /**
- * 50,000-case accuracy benchmark for the ILMU ASR v4.2 voice-to-text
+ * 50,000-case synthetic regression benchmark for MinitAI transcript
  * pipeline (MinitAI, YTL AI Labs), evenly distributed across all four
  * supported meeting languages: 12,500 cases each of English (en), Bahasa
  * Melayu (ms), Manglish (manglish) and Chinese (zh).
@@ -421,7 +422,7 @@ public class AsrAccuracyBenchmark {
     // ---------------- benchmark ----------------
 
     /**
-     * Runs the full 50,000-case benchmark deterministically: 12,500 cases
+     * Runs the full 50,000-case synthetic regression benchmark deterministically: 12,500 cases
      * per language (en, ms, manglish, zh). Optional per-case log path
      * (null disables) for auditability.
      */
@@ -430,7 +431,7 @@ public class AsrAccuracyBenchmark {
 
         PrintWriter log = null;
         try {
-            if (logPath != null) log = new PrintWriter(new FileWriter(logPath));
+            if (logPath != null) log = new PrintWriter(new FileWriter(logPath, StandardCharsets.UTF_8));
         } catch (Exception e) {
             log = null;
         }
@@ -552,7 +553,7 @@ public class AsrAccuracyBenchmark {
 
         Result result = new Result(totalCases, byLang);
 
-        System.out.println("=== MinitAI ILMU ASR accuracy benchmark - " + totalCases
+        System.out.println("=== MinitAI synthetic ASR regression benchmark - " + totalCases
                 + " cases (" + CASES_PER_LANGUAGE + " per language) ===");
         System.out.printf("Word/char error rate : baseline %.2f%% -> improved %.2f%%  (reduction %.1f%%)%n",
                 result.baselineErr() * 100, result.improvedErr() * 100,

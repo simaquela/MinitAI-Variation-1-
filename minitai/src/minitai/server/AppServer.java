@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -38,6 +39,7 @@ import minitai.model.Team;
 import minitai.model.TeamMember;
 import minitai.model.TeamWorkspace;
 import minitai.model.UpcomingMeeting;
+import minitai.model.GuestUser;
 import minitai.model.User;
 import minitai.model.Workspace;
 import minitai.service.AIHelper;
@@ -84,8 +86,12 @@ public class AppServer {
                     new AssistantAgent(aiHelper), new MeetingPlanner(aiHelper),
                     new SubmissionReviewer(aiHelper));
 
+    private final ThreadLocal<User> requestUser = new ThreadLocal<>();
+    private final WebSessions sessions = new WebSessions(config.getInt("SESSION_TTL_SECONDS", 28800));
+
     /** Starts the web server, then the console menu on the same data. */
     public static void main(String[] args) {
+        System.setOut(new PrintStream(System.out, true, StandardCharsets.UTF_8));
         AppServer app = new AppServer();
         try {
             app.start();
@@ -98,7 +104,7 @@ public class AppServer {
 
     private void start() throws IOException {
         int port = config.getInt("SERVER_PORT", 8090);
-        HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", this::handleRoot);
         server.setExecutor(null); // default dispatcher; no java.util thread pools
         server.start();
@@ -119,6 +125,10 @@ public class AppServer {
             String method = exchange.getRequestMethod();
             String path = exchange.getRequestURI().getPath();
 
+            if (!localHost(exchange) || !allowedOrigin(exchange)) {
+                trySendError(exchange, 403, "UnauthorizedActionException", "Open MinitAI on localhost.");
+                return;
+            }
             // CORS preflight
             if ("OPTIONS".equals(method)) {
                 sendCorsHeaders(exchange);
@@ -128,7 +138,12 @@ public class AppServer {
             }
 
             if (path.startsWith("/api/")) {
-                handleApi(exchange, method, path);
+                requestUser.set(sessions.userFor(bearer(exchange)));
+                try {
+                    handleApi(exchange, method, path);
+                } finally {
+                    requestUser.remove();
+                }
             } else {
                 serveStatic(exchange, path);
             }
@@ -138,10 +153,27 @@ public class AppServer {
     }
 
     private void handleApi(HttpExchange exchange, String method, String path) throws IOException {
-        if ("/api/login".equals(path) && "POST".equals(method)) {
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        if (!publicRoute(path, method)) {
+            User caller = viewUser(exchange);
+            if (caller == null) {
+                trySendError(exchange, 401, "SessionExpired", "Sign in to continue.");
+                return;
+            }
+            if (caller instanceof GuestUser && !guestRoute(path, method)) {
+                trySendError(exchange, 403, "UnauthorizedActionException", "Guest access is read-only.");
+                return;
+            }
+        }
+        if ("/api/logout".equals(path) && "POST".equals(method)) {
+            sessions.revoke(bearer(exchange));
+            sendJson(exchange, 200, Json.newObject().put("ok", Json.ofBool(true)));
+        } else if ("/api/session".equals(path) && "GET".equals(method)) {
+            sendJson(exchange, 200, userToJson(viewUser(exchange)));
+        } else if ("/api/login".equals(path) && "POST".equals(method)) {
             handleLogin(exchange);
         } else if ("/api/login/guest".equals(path) && "POST".equals(method)) {
-            sendJson(exchange, 200, userToJson(workspace.loginAsGuest()));
+            sendSession(exchange, 200, workspace.loginAsGuest());
         } else if ("/api/asr/browser-log".equals(path) && "POST".equals(method)) {
             handleBrowserSpeechLog(exchange);
         } else if ("/api/register".equals(path) && "POST".equals(method)) {
@@ -405,7 +437,7 @@ public class AppServer {
     private void handleWorkSubmit(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             Object[] r = workspace.submitWork(user, ws, body.getString("taskId"), body.getString("content"),
                     body.getString("link"), body.getString("lang"));
@@ -423,7 +455,7 @@ public class AppServer {
     private void handleWorkForward(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             Submission s = workspace.sendToReviewer(user, ws, body.getString("submissionId"));
             Json res = Json.newObject();
@@ -462,7 +494,7 @@ public class AppServer {
     private void handleWorkReview(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             boolean approve = "true".equals(body.getString("approve"));
             workspace.reviewSubmission(user, ws, body.getString("submissionId"), approve,
@@ -504,7 +536,7 @@ public class AppServer {
     private void handleCriteriaDraft(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             String[] r = workspace.draftReviewCriteria(user, ws, body.getString("scope"), body.getString("references"),
                     body.getString("lang"));
@@ -524,7 +556,7 @@ public class AppServer {
     private void handleCriteriaSave(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             ReviewCriteria c = workspace.saveReviewCriteria(user, ws, body.getString("scope"),
                     body.getString("references"), body.getString("criteria"), body.getString("source"));
@@ -559,7 +591,7 @@ public class AppServer {
     /** GET /api/upcoming?username=&ws= : planned meetings from today on, soonest first. */
     private void handleUpcomingList(HttpExchange exchange) throws IOException {
         try {
-            User user = workspace.requireUser(queryParam(exchange, "username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, null);
             UpcomingMeeting[] list = workspace.upcomingMeetings(ws);
             Json arr = Json.newArray();
@@ -577,7 +609,7 @@ public class AppServer {
     private void handleUpcomingPlan(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             UpcomingMeeting u = workspace.planMeeting(user, ws, body.getString("title"), body.getString("date"),
                     body.getString("time"), body.getString("link"), body.getString("participants"),
@@ -594,7 +626,7 @@ public class AppServer {
     /** DELETE /api/upcoming?username=&ws=&id=U-n (managers). */
     private void handleUpcomingCancel(HttpExchange exchange) throws IOException {
         try {
-            User user = workspace.requireUser(queryParam(exchange, "username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, null);
             workspace.cancelPlannedMeeting(user, ws, queryParam(exchange, "id"));
             Json res = Json.newObject();
@@ -611,7 +643,7 @@ public class AppServer {
     private void handleAgendaDraft(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             String[] r = workspace.draftAgenda(user, ws, body.getString("id"), body.getString("lang"));
             Json res = Json.newObject();
@@ -629,7 +661,7 @@ public class AppServer {
     private void handleAgendaSave(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             UpcomingMeeting u = workspace.saveAgenda(user, ws, body.getString("id"), body.getString("agenda"));
             Json res = Json.newObject();
@@ -645,7 +677,7 @@ public class AppServer {
     private void handleWeeklyReport(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             String[] r = workspace.weeklyReport(user, ws, body == null ? null : body.getString("lang"));
             Json res = Json.newObject();
@@ -663,7 +695,7 @@ public class AppServer {
     /** GET /api/calendar.ics?username=&ws=&tasks=all|mine|none&lang= : an iCalendar download. */
     private void handleCalendar(HttpExchange exchange) throws IOException {
         try {
-            User user = workspace.requireUser(queryParam(exchange, "username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, null);
             String ics = workspace.calendar(user, ws, queryParam(exchange, "tasks"), queryParam(exchange, "lang"));
             byte[] bytes = ics.getBytes(StandardCharsets.UTF_8);
@@ -684,7 +716,7 @@ public class AppServer {
     /** POST /api/demo/load?username=&ws= : adds the preset demo meetings (managers only). */
     private void handleDemoLoad(HttpExchange exchange) throws IOException {
         try {
-            User user = workspace.requireUser(queryParam(exchange, "username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, null);
             int[] r = workspace.loadDemoHistory(user, ws);
             Json res = Json.newObject();
@@ -704,7 +736,7 @@ public class AppServer {
     /** GET: the person's own chat with Lambtae here, plus who they are to it. */
     private void handleAssistantHistory(HttpExchange exchange) throws IOException {
         try {
-            User user = workspace.requireUser(queryParam(exchange, "username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, null);
             ChatTurn[] turns = workspace.assistantHistory(user, ws);
             Json arr = Json.newArray();
@@ -738,7 +770,7 @@ public class AppServer {
     private void handleAssistantAsk(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             AssistantReply r = workspace.askAssistant(user, ws, body.getString("message"), body.getString("page"),
                     body.getString("quote"), body.getString("section"), body.getString("lang"));
@@ -751,7 +783,7 @@ public class AppServer {
     /** DELETE: clears the person's chat with Lambtae in this workspace. */
     private void handleAssistantClear(HttpExchange exchange) throws IOException {
         try {
-            User user = workspace.requireUser(queryParam(exchange, "username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, null);
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
@@ -766,7 +798,7 @@ public class AppServer {
     private void handleAssistantAct(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             Task t = workspace.runAssistantAction(user, ws, body.getString("type"), body.getString("taskId"),
                     body.getString("person"), body.getString("lang"));
@@ -821,7 +853,7 @@ public class AppServer {
             User user = workspace.login(body == null ? null : body.getString("username"),
                     body == null ? null : body.getString("password"));
             exchange.getResponseHeaders().set("Cache-Control", "no-store");
-            sendJson(exchange, 200, userToJson(user));
+            sendSession(exchange, 200, user);
         } catch (Exception e) {
             sendException(exchange, e);
         }
@@ -847,17 +879,20 @@ public class AppServer {
             trySendError(exchange, 400, "InvalidRequest", "The account update is invalid.");
             return;
         }
-        Json username = body.get("username");
+        User user = viewUser(exchange);
         Json currentPassword = body.get("currentPassword");
-        if (username == null || !username.isString() || currentPassword == null || !currentPassword.isString()) {
+        if (currentPassword == null || !currentPassword.isString()) {
             trySendError(exchange, 401, new InvalidCredentialsException());
             return;
         }
         Json value = body.get(photo ? "profilePhoto" : "newPassword");
         String change = value != null && value.isString() ? value.asString() : null;
         try {
-            if (photo) workspace.changeProfilePhoto(username.asString(), currentPassword.asString(), change);
-            else workspace.changePassword(username.asString(), currentPassword.asString(), change);
+            if (photo) workspace.changeProfilePhoto(user.getUsername(), currentPassword.asString(), change);
+            else {
+                workspace.changePassword(user.getUsername(), currentPassword.asString(), change);
+                sessions.revokeOtherSessions(user, bearer(exchange));
+            }
             sendJson(exchange, 200, Json.newObject().put("ok", Json.ofBool(true)));
         } catch (InvalidCredentialsException e) {
             trySendError(exchange, 401, e);
@@ -876,7 +911,7 @@ public class AppServer {
                     body == null ? null : body.getString("password"),
                     body == null ? null : body.getString("fullName"),
                     body == null ? null : body.getString("role"));
-            sendJson(exchange, 201, userToJson(user));
+            sendSession(exchange, 201, user);
         } catch (Exception e) {
             sendException(exchange, e);
         }
@@ -946,7 +981,7 @@ public class AppServer {
 
         Json meetings = Json.newArray();
         for (int i = 0; i < data.getMeetingCount(); i++) {
-            meetings.add(meetingToJson(data.getMeetings()[i]));
+            meetings.add(meetingToJson(WorkspaceService.visibleMeeting(user, ws, data.getMeetings()[i])));
         }
         res.put("meetings", meetings);
         res.put("stats", dashboardStats(user, ws));
@@ -1098,7 +1133,7 @@ public class AppServer {
         res.put("ok", Json.ofBool(true));
         Json meetings = Json.newArray();
         // Optional ?q= keyword: linear search over meetings, newest first.
-        Meeting[] found = data.searchMeetings(queryParam(exchange, "q"));
+        Meeting[] found = workspace.searchMeetings(user, ws, queryParam(exchange, "q"));
         for (int i = 0; i < found.length; i++) {
             Meeting m = found[i];
             Json mo = meetingToJson(m);
@@ -1120,13 +1155,9 @@ public class AppServer {
 
     /** Live department list: routing keys + user display names. */
     private void handleListDepartments(HttpExchange exchange) throws IOException {
-        FileManager data = fileManager; // no username: the Default team's department names
-        String username = queryParam(exchange, "username");
-        if (username != null && !username.trim().isEmpty()) {
-            Workspace ws = viewWorkspace(exchange, viewUser(exchange));
-            if (ws == null) return;
-            data = ws.getData();
-        }
+        Workspace ws = viewWorkspace(exchange, viewUser(exchange));
+        if (ws == null) return;
+        FileManager data = ws.getData();
         data.rebuildDepartmentTasks();
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
@@ -1165,7 +1196,7 @@ public class AppServer {
         }
 
         try {
-            User user = workspace.requireUser(body.getString("username"));
+            User user = viewUser(exchange);
             Department renamed = workspace.renameDepartment(user, requestWorkspace(exchange, user, body),
                     routingKey.trim(), newName);
             System.out.println("[DEPT] renamed '" + routingKey.trim() + "' -> '" + renamed.getName() + "'");
@@ -1203,7 +1234,7 @@ public class AppServer {
         AnalyzeResult result;
         Workspace ws;
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             ws = requestWorkspace(exchange, user, body);
             result = workspace.analyze(user, ws, transcript, title, participants, minutesLanguage);
         } catch (Exception e) {
@@ -1226,7 +1257,16 @@ public class AppServer {
         res.put("keywords", keywords);
         Json tasks = Json.newArray();
         for (int i = 0; i < result.getTaskCount(); i++) {
-            tasks.add(taskToJson(result.getTasks()[i], ws)); // carries the suggested owner
+            Task task = result.getTasks()[i];
+            Json draft = taskToJson(task, ws);
+            minitai.model.TranscriptQuote source = result.getTaskSource(i);
+            if (source != null) {
+                draft.put("evidence", source.getText());
+                draft.put("evidenceLine", source.getLineNo());
+            }
+            draft.put("ownerNeedsReview", Json.ofBool(task.getAssignee().isEmpty()));
+            draft.put("dateNeedsReview", Json.ofBool(task.getDueDate().isEmpty()));
+            tasks.add(draft);
         }
         res.put("tasks", tasks);
         // Earlier open tasks this meeting reports as finished (reviewer confirms on commit).
@@ -1252,7 +1292,7 @@ public class AppServer {
     private void handleAsk(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             AskResult result = workspace.ask(user, requestWorkspace(exchange, user, body),
                     body == null ? null : body.getString("question"),
                     body == null ? null : body.getString("lang")); // answer in the screen's language
@@ -1298,7 +1338,7 @@ public class AppServer {
     /** Open tasks, most urgent first - the transcribe page shows them as the follow-up agenda. */
     private void handleOpenTasks(HttpExchange exchange) throws IOException {
         try {
-            User user = workspace.requireUser(queryParam(exchange, "username"));
+            User user = viewUser(exchange);
             Workspace ws = workspace.workspaceFor(user, queryParam(exchange, "ws"));
             Task[] all = workspace.openTasksFor(ws);
             Task[] open = WorkspaceService.visibleTasks(user, ws, all, all.length);
@@ -1383,11 +1423,12 @@ public class AppServer {
         }
 
         try {
-            User user = workspace.requireUser(body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             Meeting meeting = workspace.commitMeeting(user, ws, body.getString("title"), body.getString("date"),
                     body.getString("transcript"), body.getString("formalMinutes"), attendeeLine.toString(),
-                    drafts, draftCount, completeIds, completeCount);
+                    drafts, draftCount, completeIds, completeCount, body.getString("commitKey"),
+                    commitFingerprint(body));
             Task[] saved = ws.getData().getTasksForMeeting(meeting.getMeetingId());
             Json savedTasks = Json.newArray();
             for (int i = 0; i < saved.length; i++) savedTasks.add(taskToJson(saved[i], ws));
@@ -1404,6 +1445,12 @@ public class AppServer {
         } catch (Exception e) {
             sendException(exchange, e);
         }
+    }
+
+    /** A receipt compares a retry with the original payload without storing another copy. */
+    private static String commitFingerprint(Json body) throws java.security.NoSuchAlgorithmException {
+        java.security.MessageDigest hash = java.security.MessageDigest.getInstance("SHA-256");
+        return java.util.HexFormat.of().formatHex(hash.digest(body.serialize().getBytes(StandardCharsets.UTF_8)));
     }
 
     /** Builds a JSON string array from the participant names. */
@@ -1456,11 +1503,18 @@ public class AppServer {
             for (int i = 0; i < pi; i++) participants[i] = found[i];
         }
 
+        User user = viewUser(exchange);
+        try {
+            WorkspaceService.requireManager(user, requestWorkspace(exchange, user, null), "record meetings");
+        } catch (Exception e) {
+            sendException(exchange, e);
+            return;
+        }
+        sessionId = scopedAsrSession(exchange, sessionId);
         byte[] audio = readAll(exchange.getRequestBody());
         System.out.println("[ASR] transcribe request: language=" + language
                 + ", " + audio.length + " bytes"
-                + (participants.length > 0 ? ", participants=" + participants.length : "")
-                + (sessionId.isEmpty() ? "" : ", session=" + sessionId));
+                + (participants.length > 0 ? ", participants=" + participants.length : ""));
         AsrChunk chunk;
         try {
             chunk = asrService.transcribeStream(audio, language, filename, participants, sessionId);
@@ -1474,8 +1528,6 @@ public class AppServer {
             trySendError(exchange, 503, "AIServiceException", message);
             return;
         }
-        System.out.println("[ASR] transcribed (" + language + "): "
-                + (chunk.text.length() > 120 ? chunk.text.substring(0, 120) + "..." : chunk.text));
 
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
@@ -1487,6 +1539,11 @@ public class AppServer {
     }
 
     // ---------------- POST /api/asr/session-end ----------------
+
+    private static String scopedAsrSession(HttpExchange exchange, String id) {
+        if (!id.matches("[A-Za-z0-9_-]{1,80}")) return "";
+        return bearer(exchange) + ":" + id;
+    }
 
     /** Clears one recording stream's overlap-dedup state on recording stop. */
     private void handleAsrSessionEnd(HttpExchange exchange) throws IOException {
@@ -1502,8 +1559,7 @@ public class AppServer {
                 if ("session".equals(k)) sessionId = v.trim();
             }
         }
-        asrService.endStream(sessionId);
-        System.out.println("[ASR] session ended: " + (sessionId.isEmpty() ? "(none)" : sessionId));
+        asrService.endStream(scopedAsrSession(exchange, sessionId));
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
         sendJson(exchange, 200, res);
@@ -1531,7 +1587,7 @@ public class AppServer {
     private void handleToggle(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             String taskId = body.getString("taskId");
             if (taskId == null || taskId.trim().isEmpty()) throw new TaskNotFoundException("(blank)");
             Workspace ws = requestWorkspace(exchange, user, body);
@@ -1546,14 +1602,12 @@ public class AppServer {
     /** Deletes a task (Meeting Host only). */
     private void handleDeleteTask(HttpExchange exchange) throws IOException {
         String taskId = queryParam(exchange, "taskId");
-        String username = queryParam(exchange, "username");
-        if (taskId == null || username == null) {
+        if (taskId == null) {
             Json body = readJsonBody(exchange);
-            if (taskId == null && body != null) taskId = body.getString("taskId");
-            if (username == null && body != null) username = body.getString("username");
+            if (body != null) taskId = body.getString("taskId");
         }
         try {
-            User user = workspace.requireUser(username);
+            User user = viewUser(exchange);
             workspace.deleteTask(user, workspace.workspaceFor(user, queryParam(exchange, "ws")), taskId);
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
@@ -1570,7 +1624,7 @@ public class AppServer {
     private void handleMeetingReport(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             sendReport(exchange, workspace.exportMeetingReport(user, requestWorkspace(exchange, user, body),
                     body.getString("meetingId")));
         } catch (Exception e) {
@@ -1582,7 +1636,7 @@ public class AppServer {
     private void handleSummaryReport(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             sendReport(exchange, workspace.exportSummaryReport(user, requestWorkspace(exchange, user, body)));
         } catch (Exception e) {
             sendException(exchange, e);
@@ -1599,13 +1653,35 @@ public class AppServer {
 
     // ---------------- workspaces: which data a request works on ----------------
 
-    /** The user named by ?username= (null when absent or unknown). */
+    /** The authenticated caller, independently of any identity in the payload. */
     private User viewUser(HttpExchange exchange) {
-        try {
-            return workspace.requireUser(queryParam(exchange, "username"));
-        } catch (UnauthorizedActionException e) {
-            return null;
+        return requestUser.get();
+    }
+
+    private static String bearer(HttpExchange exchange) {
+        String header = exchange.getRequestHeaders().getFirst("Authorization");
+        return header != null && header.startsWith("Bearer ") ? header.substring(7) : "";
+    }
+
+    private static boolean publicRoute(String path, String method) {
+        if ("POST".equals(method)) {
+            return "/api/login".equals(path) || "/api/login/guest".equals(path) || "/api/register".equals(path);
         }
+        return "GET".equals(method) && ("/api/status".equals(path) || "/api/asr/status".equals(path));
+    }
+
+    /** Guests can query sample data, export sample reports, and end their session. */
+    private static boolean guestRoute(String path, String method) {
+        if ("GET".equals(method)) return true;
+        return "POST".equals(method) && ("/api/logout".equals(path) || "/api/ask".equals(path)
+                || "/api/assistant".equals(path) || "/api/report/weekly".equals(path)
+                || "/api/reports/meeting".equals(path) || "/api/reports/summary".equals(path));
+    }
+
+    private void sendSession(HttpExchange exchange, int status, User user) throws IOException {
+        Json result = userToJson(user);
+        result.put("sessionToken", sessions.issue(user));
+        sendJson(exchange, status, result);
     }
 
     /**
@@ -1729,7 +1805,7 @@ public class AppServer {
     private void handleCreateTeam(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = workspace.createTeam(user, body.getString("name"));
             Json res = workspaceToJson(user, ws);
             res.put("ok", Json.ofBool(true));
@@ -1744,7 +1820,7 @@ public class AppServer {
     private void handleJoinTeam(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = workspace.joinTeam(user, body.getString("code"));
             Json res = workspaceToJson(user, ws);
             res.put("ok", Json.ofBool(true));
@@ -1802,7 +1878,7 @@ public class AppServer {
     private void handleMemberRole(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             String dept = body.getString("department");
             TeamMember m = dept == null
@@ -1823,7 +1899,7 @@ public class AppServer {
     private void handleRemoveMember(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             workspace.removeMember(user, requestWorkspace(exchange, user, body), body.getString("member"));
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
@@ -1839,7 +1915,7 @@ public class AppServer {
     private void handleResetInvite(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             String code = workspace.resetInviteCode(user, requestWorkspace(exchange, user, body));
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
@@ -1891,7 +1967,7 @@ public class AppServer {
     private void handlePostChannel(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Message m = workspace.postChannelMessage(user, requestWorkspace(exchange, user, body), body.getString("text"));
             Json res = messageToJson(user, m);
             res.put("ok", Json.ofBool(true));
@@ -1912,6 +1988,10 @@ public class AppServer {
         // ?department= gives the people of one department (a supervisor's review screen)
         Task forTask = ws.getData().findTask(queryParam(exchange, "taskId"));
         String deptParam = queryParam(exchange, "department");
+        if (queryParam(exchange, "taskId") != null && (forTask == null || !WorkspaceService.canSeeTask(user, ws, forTask))) {
+            trySendError(exchange, 404, new TaskNotFoundException(queryParam(exchange, "taskId")));
+            return;
+        }
         String[][] people = forTask != null ? workspace.peopleOfDepartment(ws, forTask.getDepartmentName())
                 : deptParam != null && !deptParam.trim().isEmpty() ? workspace.peopleOfDepartment(ws, deptParam)
                 : workspace.peopleOf(ws);
@@ -1936,7 +2016,7 @@ public class AppServer {
     private void handleAssign(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             Task t = workspace.assignTask(user, ws, body.getString("taskId"), body.getString("assignee"));
             sendJson(exchange, 200, taskToJson(t, ws));
@@ -1949,7 +2029,7 @@ public class AppServer {
     private void handleMoveTask(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             Task t = workspace.moveTask(user, ws, body.getString("taskId"), body.getString("department"));
             sendJson(exchange, 200, taskToJson(t, ws));
@@ -1964,7 +2044,7 @@ public class AppServer {
     private void handleUpdateTask(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             Task t = workspace.updateTask(user, ws, body.getString("taskId"), body.getString("title"),
                     body.getString("dueDate"), body.getString("notes"));
@@ -1993,7 +2073,7 @@ public class AppServer {
         Workspace ws = viewWorkspace(exchange, user);
         if (ws == null) return;
         try {
-            String text = workspace.shareText(ws, queryParam(exchange, "meetingId"), queryParam(exchange, "dept"),
+            String text = workspace.shareText(user, ws, queryParam(exchange, "meetingId"), queryParam(exchange, "dept"),
                     queryParam(exchange, "lang"));
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
@@ -2009,7 +2089,7 @@ public class AppServer {
     private void handleShareToChannel(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             Message m = workspace.shareToChannel(user, ws, body.getString("meetingId"), body.getString("dept"),
                     body.getString("lang"));
@@ -2112,7 +2192,7 @@ public class AppServer {
     private void handleCapacityCheck(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             String[][] in = incomingFrom(body);
             CapacityCheck check = workspace.capacityCheck(user, ws, in[0], in[0].length, in[2], in[2].length);
@@ -2149,7 +2229,7 @@ public class AppServer {
     private void handleCapacityAdvice(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             String[][] in = incomingFrom(body);
             String dept = body.getString("department");
@@ -2215,7 +2295,7 @@ public class AppServer {
     private void handleAddTaskComment(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
-            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            User user = viewUser(exchange);
             Message m = workspace.addTaskComment(user, requestWorkspace(exchange, user, body),
                     body.getString("taskId"), body.getString("text"));
             Json res = messageToJson(user, m);
@@ -2239,7 +2319,14 @@ public class AppServer {
             trySendError(exchange, 400, "InvalidAudioException", "No recognized text to log.");
             return;
         }
-        String who = body.getString("username");
+        User user = viewUser(exchange);
+        try {
+            WorkspaceService.requireManager(user, requestWorkspace(exchange, user, body), "record meetings");
+        } catch (Exception e) {
+            sendException(exchange, e);
+            return;
+        }
+        String who = user.getUsername();
         String lang = body.getString("language");
         AIHelper.logExternalReply("Browser Web Speech (optional fallback, user opted in)"
                 + (lang == null ? "" : " language=" + lang)
@@ -2338,10 +2425,28 @@ public class AppServer {
         }
     }
 
+    /** The public key in the unpacked companion's manifest fixes its origin. */
+    private static final String COMPANION_ORIGIN = "chrome-extension://fcghiicekbfkbjedhkdggbmjdpbaoclj";
+
+    private static boolean localHost(HttpExchange exchange) {
+        int port = exchange.getLocalAddress().getPort();
+        String host = exchange.getRequestHeaders().getFirst("Host");
+        return ("localhost:" + port).equalsIgnoreCase(host)
+                || ("127.0.0.1:" + port).equals(host);
+    }
+
+    private static boolean allowedOrigin(HttpExchange exchange) {
+        String origin = exchange.getRequestHeaders().getFirst("Origin");
+        return origin == null || COMPANION_ORIGIN.equals(origin)
+                || ("http://" + exchange.getRequestHeaders().getFirst("Host")).equals(origin);
+    }
+
     private static void sendCorsHeaders(HttpExchange exchange) {
-        exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+        if (!COMPANION_ORIGIN.equals(exchange.getRequestHeaders().getFirst("Origin"))) return;
+        exchange.getResponseHeaders().set("Vary", "Origin");
+        exchange.getResponseHeaders().set("Access-Control-Allow-Origin", COMPANION_ORIGIN);
         exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-        exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
+        exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Authorization, Content-Type");
     }
 
     private static void sendJson(HttpExchange exchange, int status, Json json) throws IOException {
@@ -2378,7 +2483,7 @@ public class AppServer {
                 || e instanceof minitai.exception.SubmissionNotFoundException) status = 404;
         else if (e instanceof DepartmentCapacityExceededException || e instanceof InvalidActionException) status = 409;
         else if (e instanceof AIServiceException) status = 503;
-        else if (e instanceof IOException) status = 500;
+        else if (e instanceof IOException || e instanceof minitai.exception.WorkspaceSaveException) status = 500;
         trySendError(exchange, status, e);
     }
 }

@@ -4,6 +4,7 @@ import minitai.exception.AIServiceException;
 import minitai.model.ClientDeliverable;
 import minitai.model.RoutineTask;
 import minitai.model.Task;
+import minitai.model.TranscriptQuote;
 import minitai.model.UrgentTask;
 
 /**
@@ -139,6 +140,8 @@ public class IlmuAiService {
         if (formalMinutes == null || tasksArr == null || !tasksArr.isArray()) throw new AIServiceException("ILMU AI reply was missing formalMinutes or tasks.");
 
         Task[] tasks = new Task[tasksArr.length()];
+        String[] transcriptLines = transcript.split("\\R", -1);
+        TranscriptQuote[] sources = new TranscriptQuote[tasks.length];
         int count = 0;
         for (int i = 0; i < tasksArr.length(); i++) {
             Json t = tasksArr.get(i);
@@ -157,7 +160,12 @@ public class IlmuAiService {
                     Math.max(1, deadlineDays));
             // owner name hint; WorkspaceService maps it to a team member's username
             String owner = t.getString("owner");
-            tasks[count].setAssignee(owner == null ? "" : owner);
+            sources[count] = DraftEvidence.find(transcriptLines, t.getString("evidence"));
+            if (DraftEvidence.supportsOwner(sources[count], owner)) tasks[count].setAssignee(owner);
+            String suggestedDate = t.getString("dueDate");
+            if (suggestedDate != null && !suggestedDate.isBlank()) {
+                tasks[count].setDueDate(DraftEvidence.explicitDate(sources[count], suggestedDate));
+            }
             count++;
         }
         String[] followIds = new String[FollowUpDetector.MAX_FOLLOW_UPS];
@@ -178,6 +186,11 @@ public class IlmuAiService {
 
         String[] keywords = extractKeywords(correctedMinutes, tasks, count, participants, departments);
         AnalyzeResult live = new AnalyzeResult(correctedMinutes, tasks, count, SOURCE_LIVE, keywords);
+        for (int i = 0; i < count; i++) live.setTaskSource(i, sources[i]);
+        for (int i = 0; i < followCount; i++) {
+            TranscriptQuote source = DraftEvidence.find(transcriptLines, followEvidence[i]);
+            followEvidence[i] = source == null ? "" : source.getText();
+        }
         live.setFollowUps(followIds, followEvidence, followCount);
         return live;
     }
@@ -225,11 +238,14 @@ public class IlmuAiService {
                 + "Respond with STRICT JSON only, no markdown, matching exactly: "
                 + "{\"formalMinutes\":\"...\", \"tasks\":[{\"title\":\"...\", \"description\":\"...\", "
                 + "\"department\":\"" + deptSpec + "\", "
-                + "\"taskType\":\"URGENT|CLIENT|ROUTINE\", \"deadlineDays\": 5, \"owner\":\"...\"}]} "
+                + "\"taskType\":\"URGENT|CLIENT|ROUTINE\", \"deadlineDays\": 5, \"owner\":\"...\", \"evidence\":\"...\", \"dueDate\":\"\"}]} "
                 + "Rules: formalMinutes must contain sections "
                 + (malayMinutes ? "Agenda, Perbincangan, Item Tindakan. "
                     : chineseMinutes ? "议程, 讨论, 行动事项. " : "Agenda, Discussion, Action Items. ")
-                + "Each task needs a department, type and deadline in days. "
+                + "Each task needs a department, type and suggested deadline in days. "
+                + "For evidence, copy a short verbatim excerpt on one transcript line that establishes the action, "
+                + "including its owner and date where possible. Use an empty string if there is no matching excerpt. "
+                + "Set dueDate only for an unambiguous yyyy-MM-dd date written literally in the evidence. "
                 + "\"owner\" is the full name of the participant who agreed to do the task "
                 + "(spelled exactly as in the participant list), or an empty string when nobody was named. "
                 + "IMPORTANT: department and taskType values in the JSON tasks MUST be exactly the routing keys "
@@ -349,6 +365,8 @@ public class IlmuAiService {
                                         Task[] openTasks, int openCount) {
         String[] sentences = splitSentences(transcript);
         Task[] found = new Task[sentences.length];
+        TranscriptQuote[] sources = new TranscriptQuote[found.length];
+        String[] transcriptLines = transcript.split("\\R", -1);
         int count = 0;
 
         // Sentences that report an earlier task as finished become follow-ups, not new tasks.
@@ -370,8 +388,9 @@ public class IlmuAiService {
             String title = buildTaskTitle(sentence);
             Task task = buildTask("T-" + (++taskSeq), title, "Action item derived from: \"" + sentence.trim() + "\"",
                     displayDepartment(department, departments), type, deadline);
-            found[count] = task;
-            count++;
+            sources[count] = DraftEvidence.find(transcriptLines, sentence);
+            task.setDueDate(DraftEvidence.explicitDate(sources[count], ""));
+            found[count++] = task;
         }
 
         String minutes = buildFormalMinutes(meetingTitle, transcript, found, count, participants, minutesLanguage);
@@ -383,6 +402,7 @@ public class IlmuAiService {
         }
         String[] keywords = extractKeywords(minutes, found, count, participants, departments);
         AnalyzeResult offline = new AnalyzeResult(minutes, found, count, SOURCE_OFFLINE, keywords);
+        for (int i = 0; i < count; i++) offline.setTaskSource(i, sources[i]);
         offline.setFollowUps(followIds, followEvidence, followCount);
         return offline;
     }
@@ -402,16 +422,13 @@ public class IlmuAiService {
     }
 
     private static String[] splitSentences(String text) {
-        // split on . ! ? and newlines using only String/arrays
-        String normalized = text.replace('\n', '.').replace('!', '.').replace('?', '.');
-        String[] rough = normalized.split("\\.");
-        return rough;
+        return text.split("[\\r\\n.!?。！？]+");
     }
 
     private static String classifyDepartment(String lower) {
-        if (containsAny(lower, new String[] {"marketing", "slides", "pitch", "campaign", "promo", "iklan", "brand"})) return "Marketing";
-        if (containsAny(lower, new String[] {"finance", "budget", "kos", "invoice", "payment", "bayaran", "finance kena"})) return "Finance";
-        if (containsAny(lower, new String[] {"engineering", "bug", "deploy", "server", "login", "api", "code", "dev", "release"})) return "Engineering";
+        if (containsAny(lower, new String[] {"marketing", "slides", "pitch", "campaign", "promo", "iklan", "brand", "pemasaran", "市场部", "营销"})) return "Marketing";
+        if (containsAny(lower, new String[] {"finance", "budget", "kos", "invoice", "payment", "bayaran", "finance kena", "kewangan", "财务", "预算"})) return "Finance";
+        if (containsAny(lower, new String[] {"engineering", "bug", "deploy", "server", "login", "api", "code", "dev", "release", "kejuruteraan", "工程", "技术"})) return "Engineering";
         if (containsAny(lower, new String[] {"operations", "ops", "logistik", "logistics", "procurement", "stok", "stock", "admin"})) return "Operations";
         return "Operations";
     }

@@ -97,7 +97,7 @@
   <script src="lang.js"></script>
   <script src="app.js"></script>
   <script>
-    const API = 'http://localhost:8090';
+    const API = '';
     const CAP = 5;
 
     /* Show a success banner right after tasks were committed from the Chrome
@@ -506,8 +506,9 @@
     window.addEventListener('message', (event) => {
       const msg = event.data;
       if (event.source !== window || msg?.source !== 'minitai-extension' || msg?.type !== 'EXTENSION_COMMITTED') return;
-      const n = Array.isArray(msg.tasks) ? msg.tasks.length : (msg.committedTasks || 0);
-      sessionStorage.setItem('minitai.extensionCommit', JSON.stringify({ at: Date.now(), tasks: msg.tasks, committedTasks: n, meetingId: msg.meetingId }));
+      if (msg.owner !== MinitAI.username() || msg.workspace !== MinitAI.workspaceId()) return;
+      const n = msg.committedTasks || 0;
+      sessionStorage.setItem('minitai.extensionCommit', JSON.stringify({ at: Date.now(), committedTasks: n, meetingId: msg.meetingId }));
       loadDashboard();
       showToast({
         title: t('dash.toast.extCommit.title'),

@@ -4,6 +4,8 @@ import minitai.exception.AIServiceException;
 import minitai.exception.InvalidQuestionException;
 import minitai.model.Meeting;
 import minitai.model.Task;
+import minitai.model.User;
+import minitai.model.Workspace;
 import minitai.model.TranscriptQuote;
 import minitai.storage.FileManager;
 
@@ -78,6 +80,12 @@ public class MeetingAssistant {
      * the question (so Manglish questions get Manglish-friendly answers).
      */
     public AskResult ask(FileManager data, String question, String lang) throws InvalidQuestionException {
+        return ask(null, null, data, question, lang);
+    }
+
+    /** The authenticated workspace path supplies the caller's department visibility. */
+    public AskResult ask(User user, Workspace ws, FileManager data, String question, String lang)
+            throws InvalidQuestionException {
         boolean zh = "zh".equals(lang);
         String q = validateQuestion(question);
         String lower = q.toLowerCase();
@@ -89,13 +97,15 @@ public class MeetingAssistant {
         int meetingCount = data.getMeetingCount();
         int[] meetingScore = new int[meetingCount];
         for (int i = 0; i < meetingCount; i++) {
-            meetingScore[i] = scoreMeeting(meetings[i], keywords, lower);
+            meetingScore[i] = scoreMeeting(WorkspaceService.visibleMeeting(user, ws, meetings[i]), keywords, lower);
         }
         Task[] tasks = data.getTasks();
         int taskCount = data.getTaskCount();
         int[] taskScore = new int[taskCount];
         for (int i = 0; i < taskCount; i++) {
-            taskScore[i] = scoreTask(tasks[i], keywords, lower);
+            if (ws == null || WorkspaceService.canSeeTask(user, ws, tasks[i])) {
+                taskScore[i] = scoreTask(tasks[i], keywords, lower);
+            }
         }
 
         Meeting[] pickedMeetings = new Meeting[MAX_MEETINGS];
@@ -103,7 +113,7 @@ public class MeetingAssistant {
         while (pm < MAX_MEETINGS) {
             int best = bestIndex(meetingScore, meetingCount);
             if (best < 0) break;
-            pickedMeetings[pm++] = meetings[best];
+            pickedMeetings[pm++] = WorkspaceService.visibleMeeting(user, ws, meetings[best]);
             meetingScore[best] = 0; // taken
         }
         Task[] pickedTasks = new Task[MAX_TASKS];
@@ -120,12 +130,15 @@ public class MeetingAssistant {
         if (aboutDeadlines || general) {
             Task[] open = data.getOpenTasksByDueDate();
             for (int i = 0; i < open.length && pt < MAX_TASKS; i++) {
-                if (!containsTask(pickedTasks, pt, open[i])) pickedTasks[pt++] = open[i];
+                if ((ws == null || WorkspaceService.canSeeTask(user, ws, open[i]))
+                        && !containsTask(pickedTasks, pt, open[i])) pickedTasks[pt++] = open[i];
             }
         }
         // Nothing matched at all: give the two newest meetings as general context.
         if (general) {
-            for (int i = meetingCount - 1; i >= 0 && pm < 2; i--) pickedMeetings[pm++] = meetings[i];
+            for (int i = meetingCount - 1; i >= 0 && pm < 2; i--) {
+                pickedMeetings[pm++] = WorkspaceService.visibleMeeting(user, ws, meetings[i]);
+            }
         }
 
         AskResult result = new AskResult(q, MAX_MEETINGS + MAX_TASKS);
@@ -194,23 +207,27 @@ public class MeetingAssistant {
      * in-app assistant, adds these to its facts so it can answer questions about
      * what was said in a meeting with the same search as Ask MinitAI.
      */
-    public static String relatedRecords(FileManager data, String question, int maxMeetings, int maxTasks) {
+    public static String relatedRecords(User user, Workspace ws, FileManager data, String question, int maxMeetings, int maxTasks) {
         String lower = question == null ? "" : question.toLowerCase();
         String[] keywords = keywordsOf(lower);
         if (keywords.length == 0) return "";
         StringBuilder sb = new StringBuilder();
         Meeting[] meetings = data.getMeetings();
         int[] ms = new int[data.getMeetingCount()];
-        for (int i = 0; i < ms.length; i++) ms[i] = scoreMeeting(meetings[i], keywords, lower);
+        for (int i = 0; i < ms.length; i++) {
+            ms[i] = scoreMeeting(WorkspaceService.visibleMeeting(user, ws, meetings[i]), keywords, lower);
+        }
         for (int k = 0; k < maxMeetings; k++) {
             int best = bestIndex(ms, ms.length);
             if (best < 0) break;
-            sb.append(describeMeeting(meetings[best])).append("\n");
+            sb.append(describeMeeting(WorkspaceService.visibleMeeting(user, ws, meetings[best]))).append("\n");
             ms[best] = 0;
         }
         Task[] tasks = data.getTasks();
         int[] ts = new int[data.getTaskCount()];
-        for (int i = 0; i < ts.length; i++) ts[i] = scoreTask(tasks[i], keywords, lower);
+        for (int i = 0; i < ts.length; i++) {
+            if (WorkspaceService.canSeeTask(user, ws, tasks[i])) ts[i] = scoreTask(tasks[i], keywords, lower);
+        }
         for (int k = 0; k < maxTasks; k++) {
             int best = bestIndex(ts, ts.length);
             if (best < 0) break;

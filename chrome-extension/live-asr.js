@@ -1,8 +1,9 @@
 /* Submit one WAV at a time so the server can deduplicate each chunk against
  * its predecessor. A temporary failure must never close the audio inputs. */
 class LiveAsrQueue {
-  constructor(baseUrl, onStart, onResult, onFailure) {
+  constructor(baseUrl, onStart, onResult, onFailure, send = fetch) {
     this.baseUrl = baseUrl;
+    this.send = send;
     this.sessionId = 'rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
     this.onStart = onStart;
     this.onResult = onResult;
@@ -41,7 +42,7 @@ class LiveAsrQueue {
   async request(query, blob) {
     for (let attempt = 0; ; attempt++) {
       try {
-        const response = await fetch(`${this.baseUrl}/api/asr/transcribe?${query}`, {
+        const response = await this.send(`${this.baseUrl}/api/asr/transcribe?${query}`, {
           method: 'POST',
           body: blob,
           signal: AbortSignal.timeout(120000),
@@ -64,7 +65,7 @@ class LiveAsrQueue {
 
   async finish() {
     await this.pending;
-    await fetch(`${this.baseUrl}/api/asr/session-end?session=${this.sessionId}`, {
+    await this.send(`${this.baseUrl}/api/asr/session-end?session=${this.sessionId}`, {
       method: 'POST',
       signal: AbortSignal.timeout(5000),
     }).catch(() => {});

@@ -125,13 +125,19 @@ public class AssistantContext {
         }
 
         data.rebuildDepartmentTasks();
-        departmentCount = data.getDepartmentCount();
+        int visibleDepartments = 0;
+        for (int i = 0; i < data.getDepartmentCount(); i++) {
+            if (ws.canSeeDepartment(user, data.getDepartments()[i].getRoutingKey())) visibleDepartments++;
+        }
+        departmentCount = visibleDepartments;
         departmentName = new String[departmentCount];
         departmentOpen = new int[departmentCount];
-        for (int i = 0; i < departmentCount; i++) {
+        int index = 0;
+        for (int i = 0; i < data.getDepartmentCount(); i++) {
             Department d = data.getDepartments()[i];
-            departmentName[i] = d.getName();
-            departmentOpen[i] = d.getPendingCount();
+            if (!ws.canSeeDepartment(user, d.getRoutingKey())) continue;
+            departmentName[index] = d.getName();
+            departmentOpen[index++] = d.getPendingCount();
         }
     }
 

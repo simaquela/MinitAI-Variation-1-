@@ -117,13 +117,13 @@ public class WorkspaceService {
      */
     public synchronized AskResult ask(User user, Workspace ws, String question)
             throws minitai.exception.InvalidQuestionException {
-        return assistant.ask(ws.getData(), question);
+        return ask(user, ws, question, "en");
     }
 
     /** Ask MinitAI with the language of the person's screen ("en", "ms" or "zh"). */
     public synchronized AskResult ask(User user, Workspace ws, String question, String lang)
             throws minitai.exception.InvalidQuestionException {
-        return assistant.ask(ws.getData(), question, lang);
+        return assistant.ask(user, ws, ws.getData(), question, lang);
     }
 
     /** Pending tasks most urgent first, from one workspace. */
@@ -579,7 +579,12 @@ public class WorkspaceService {
             throw new InvalidRegistrationException("The username 'guest' is reserved for guest mode.");
         }
         String name = (fullName == null || fullName.trim().isEmpty()) ? username.trim() : fullName.trim();
-        User user = fileManager.register(username.trim(), password, name, role.trim());
+        User user;
+        try {
+            user = fileManager.register(username.trim(), password, name, role.trim());
+        } catch (IOException e) {
+            throw new InvalidRegistrationException("Could not save the account. Check the data directory and retry.");
+        }
         if (user == null) {
             throw new InvalidRegistrationException("Username '" + username.trim() + "' is already taken.");
         }
@@ -684,30 +689,28 @@ public class WorkspaceService {
         validateTranscript(transcript);
         // Earlier open tasks go along so the AI can spot ones reported as finished.
         Task[] openTasks = openTasksFor(ws);
+        int visible = 0;
+        for (Task task : openTasks) if (canLeadTask(user, ws, task)) openTasks[visible++] = task;
         AnalyzeResult result = aiService.analyzeTranscript(transcript, title, participants, minutesLanguage,
-                departmentMapping(ws), openTasks, openTasks.length);
-        suggestOwners(ws, result.getTasks(), result.getTaskCount());
+                departmentMapping(ws), openTasks, visible);
+        suggestOwners(ws, result);
         return result;
     }
 
-    /**
-     * Turns each draft task's owner hint (a participant name from ILMU AI) into
-     * the username of a person in this team; without a hint, a person named in
-     * the task title or description is suggested, but only someone who works
-     * in the task's department.
-     */
-    private void suggestOwners(Workspace ws, Task[] drafts, int count) {
+    /** Resolves sourced owner hints to eligible workspace members. */
+    private void suggestOwners(Workspace ws, AnalyzeResult result) {
         String[][] people = peopleOf(ws);
-        for (int i = 0; i < count; i++) {
-            Task d = drafts[i];
-            if (d == null) continue;
-            String hint = d.getAssignee();
-            d.setAssignee("");
-            if (!(ws instanceof TeamWorkspace) && !(ws instanceof SampleWorkspace)) continue;
-            String who = matchPerson(people, hint);
-            if (who == null) who = matchPerson(people, d.getTitle() + " " + d.getDescription());
-            // an owner has to work in (or oversee) the task's department
-            if (who != null && canOwn(ws, who, resolveLiveDepartment(ws, d.getDepartmentName()))) d.setAssignee(who);
+        for (int i = 0; i < result.getTaskCount(); i++) {
+            Task draft = result.getTasks()[i];
+            String hint = draft.getAssignee();
+            draft.setAssignee("");
+            minitai.model.TranscriptQuote source = result.getTaskSource(i);
+            if (source == null) continue;
+            String who = matchPerson(people, hint.isEmpty() ? source.getText() : hint);
+            int person = personIndex(people, who);
+            if (person < 0 || !canOwn(ws, who, resolveLiveDepartment(ws, draft.getDepartmentName()))) continue;
+            if (!hint.isEmpty() || DraftEvidence.supportsOwner(source, people[person][1])
+                    || DraftEvidence.supportsOwner(source, people[person][0])) draft.setAssignee(who);
         }
     }
 
@@ -764,8 +767,33 @@ public class WorkspaceService {
                                               String[] completeIds, int completeCount)
             throws UnauthorizedActionException, InvalidMeetingException,
                    DuplicateMeetingException, DepartmentCapacityExceededException {
+        return commitMeeting(user, ws, title, date, transcript, formalMinutes, participantsLine,
+                drafts, draftCount, completeIds, completeCount, null, null);
+    }
+
+    /** A web caller supplies a key that identifies one approved draft across retries. */
+    public synchronized Meeting commitMeeting(User user, Workspace ws, String title, String date, String transcript,
+                                              String formalMinutes, String participantsLine,
+                                              Task[] drafts, int draftCount, String[] completeIds, int completeCount,
+                                              String requestKey, String fingerprint)
+            throws UnauthorizedActionException, InvalidMeetingException,
+                   DuplicateMeetingException, DepartmentCapacityExceededException {
         requireManager(user, ws, "commit meetings");
         FileManager fileManager = ws.getData();
+        if (requestKey != null) {
+            if (!requestKey.matches("[A-Za-z0-9_-]{16,80}")) {
+                throw new InvalidMeetingException("Invalid save request identifier.");
+            }
+            String[] receipt = fileManager.meetingCommitReceipt(user.getUsername(), requestKey);
+            if (receipt != null) {
+                if (!receipt[2].equals(fingerprint)) {
+                    throw new InvalidMeetingException("This draft was already saved. Open the saved meeting in History.");
+                }
+                Meeting saved = fileManager.findMeeting(receipt[3]);
+                if (saved == null) throw new InvalidMeetingException("This draft was already saved.");
+                return saved;
+            }
+        }
         if (Task.parseDate(date) == null) {
             throw new InvalidMeetingException("Meeting date must be a real date (yyyy-MM-dd).");
         }
@@ -814,10 +842,14 @@ public class WorkspaceService {
         fileManager.rebuildDepartmentTasks();
         Department[] departments = fileManager.getDepartments();
         int[] incoming = new int[fileManager.getDepartmentCount()];
+        boolean[] inScope = new boolean[incoming.length];
         // Follow-ups closed in this commit free their department's slots first.
         for (int i = 0; i < closingCount; i++) {
             for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
-                if (departments[d].getName().equals(closing[i].getDepartmentName())) incoming[d]--;
+                if (departments[d].getName().equals(closing[i].getDepartmentName())) {
+                    incoming[d]--;
+                    inScope[d] = true;
+                }
             }
         }
         for (int i = 0; i < draftCount; i++) {
@@ -836,11 +868,16 @@ public class WorkspaceService {
             for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
                 if (departments[d].getName().equals(live)) {
                     incoming[d]++;
+                    inScope[d] = true;
                     if (departments[d].getPendingCount() + incoming[d] > Department.CAPACITY) {
                         throw new DepartmentCapacityExceededException(live, Department.CAPACITY);
                     }
                 }
             }
+        }
+
+        if (!fileManager.hasRoomForMeeting(usable)) {
+            throw new InvalidMeetingException("The workspace has reached its meeting or task storage limit.");
         }
 
         // The minutes record which earlier tasks were reported done.
@@ -855,49 +892,61 @@ public class WorkspaceService {
             minutes = follow.toString();
         }
 
+        StringBuilder scope = new StringBuilder();
+        for (int i = 0; i < inScope.length; i++) {
+            if (!inScope[i]) continue;
+            if (scope.length() > 0) scope.append(';');
+            scope.append(departments[i].getRoutingKey());
+        }
         String meetingId = fileManager.nextMeetingId();
         Meeting meeting = new Meeting(meetingId, title.trim(), date.trim(),
                 transcript == null ? "" : transcript, minutes,
-                participantsLine == null ? "" : participantsLine);
-        fileManager.addMeeting(meeting);
-        // the planned meeting has now taken place
-        fileManager.removeUpcomingByTitle(meeting.getTitle());
+                participantsLine == null ? "" : participantsLine, scope.toString());
+        try (FileManager.SaveBatch batch = fileManager.beginSave()) {
+            fileManager.addMeeting(meeting);
+            // the planned meeting has now taken place
+            fileManager.removeUpcomingByTitle(meeting.getTitle());
 
-        for (int i = 0; i < closingCount; i++) {
-            try {
-                fileManager.completeTask(closing[i].getTaskId());
-                record(ws, closing[i].getTaskId(), user, TaskEvent.CLOSED, "follow-up in " + meetingId);
-            } catch (TaskNotFoundException e) {
-                // checked above; cannot happen inside this synchronized method
+            for (int i = 0; i < closingCount; i++) {
+                try {
+                    fileManager.completeTask(closing[i].getTaskId());
+                    record(ws, closing[i].getTaskId(), user, TaskEvent.CLOSED, "follow-up in " + meetingId);
+                } catch (TaskNotFoundException e) {
+                    // checked above; cannot happen inside this synchronized method
+                }
             }
-        }
 
-        for (int i = 0; i < draftCount; i++) {
-            Task d = drafts[i];
-            if (d == null || d.getTitle() == null || d.getTitle().trim().isEmpty()) continue;
-            int days = d.getDeadlineDays() < 1 ? 5 : d.getDeadlineDays();
-            // A due date picked on the review screen wins over "meeting date + days".
-            String due = d.getDueDate();
-            if (Task.parseDate(due) != null && !Task.parseDate(due).isBefore(Task.parseDate(date))) {
-                days = (int) java.time.temporal.ChronoUnit.DAYS.between(Task.parseDate(date), Task.parseDate(due));
-                if (days < 1) days = 1;
-            } else {
-                due = Task.addDays(date, days);
+            for (int i = 0; i < draftCount; i++) {
+                Task d = drafts[i];
+                if (d == null || d.getTitle() == null || d.getTitle().trim().isEmpty()) continue;
+                int days = d.getDeadlineDays() < 1 ? 5 : d.getDeadlineDays();
+                // A due date picked on the review screen wins over "meeting date + days".
+                String due = d.getDueDate();
+                if (Task.parseDate(due) != null && !Task.parseDate(due).isBefore(Task.parseDate(date))) {
+                    days = (int) java.time.temporal.ChronoUnit.DAYS.between(Task.parseDate(date), Task.parseDate(due));
+                    if (days < 1) days = 1;
+                } else {
+                    due = Task.addDays(date, days);
+                }
+                Task saved = Task.fromType(d.getTaskType(), fileManager.nextTaskId(), d.getTitle().trim(),
+                        d.getDescription() == null ? "" : d.getDescription(), d.getDepartmentName(),
+                        meetingId, days, "PENDING", d.getNotes());
+                saved.setDueDate(due);
+                saved.setAssignee(d.getAssignee());
+                fileManager.addTask(saved);
+                record(ws, saved.getTaskId(), user, TaskEvent.CREATED, "from " + meetingId
+                        + (saved.getAssignee().isEmpty() ? "" : ", owner " + displayNameIn(ws, saved.getAssignee())));
             }
-            Task saved = Task.fromType(d.getTaskType(), fileManager.nextTaskId(), d.getTitle().trim(),
-                    d.getDescription() == null ? "" : d.getDescription(), d.getDepartmentName(),
-                    meetingId, days, "PENDING", d.getNotes());
-            saved.setDueDate(due);
-            saved.setAssignee(d.getAssignee());
-            fileManager.addTask(saved);
-            record(ws, saved.getTaskId(), user, TaskEvent.CREATED, "from " + meetingId
-                    + (saved.getAssignee().isEmpty() ? "" : ", owner " + displayNameIn(ws, saved.getAssignee())));
+            fileManager.rebuildDepartmentTasks();
+            // the team channel announces the new meeting
+            postSystemNote(ws, user.getFullName() + " saved the meeting \"" + meeting.getTitle() + "\" ("
+                    + meeting.getMeetingId() + ") with " + fileManager.getTasksForMeeting(meetingId).length + " new task(s)"
+                    + (closingCount > 0 ? " and closed " + closingCount + " earlier task(s)." : "."));
+            if (requestKey != null) {
+                fileManager.recordMeetingCommit(user.getUsername(), requestKey, fingerprint, meetingId);
+            }
+            batch.commit();
         }
-        fileManager.rebuildDepartmentTasks();
-        // the team channel announces the new meeting
-        postSystemNote(ws, user.getFullName() + " saved the meeting \"" + meeting.getTitle() + "\" ("
-                + meeting.getMeetingId() + ") with " + fileManager.getTasksForMeeting(meetingId).length + " new task(s)"
-                + (closingCount > 0 ? " and closed " + closingCount + " earlier task(s)." : "."));
         return meeting;
     }
 
@@ -971,7 +1020,7 @@ public class WorkspaceService {
             people = peopleOf(ws);
         }
         // the AI call runs outside the lock, like the other AI features
-        return planner.draftAgenda(ws.getData(), plan, lang, people);
+        return planner.draftAgenda(user, ws, ws.getData(), plan, lang, people);
     }
 
     /** Saves the (edited) agenda on a planned meeting (managers). */
@@ -999,7 +1048,7 @@ public class WorkspaceService {
         synchronized (this) {
             people = peopleOf(ws);
         }
-        String[] r = planner.weeklyReport(ws.getData(), ws.getName(), people, lang);
+        String[] r = planner.weeklyReport(user, ws, ws.getData(), people, lang);
         String path = "";
         if (!user.isGuest()) {
             synchronized (this) {
@@ -1214,15 +1263,19 @@ public class WorkspaceService {
             criteria = data.criteriaForDepartment(task.getDepartmentName());
         }
         // the AI call runs outside the lock, like the other AI features
-        Object[] result = reviewer.review(ws.getData(), ws.getName(), task, sub, criteria, lang, now());
+        Object[] result = reviewer.review(ws.getData(), ws, user, task, sub, criteria, lang, now());
         AIReview review = (AIReview) result[0];
         synchronized (this) {
             FileManager data = ws.getData();
             data.addReview(review);
-            if (Submission.AI_CHECKING.equals(sub.getStatus())) sub.setStatus(review.nextStatus());
+            boolean advisory = IlmuAiService.SOURCE_OFFLINE.equals(review.getSource());
+            if (Submission.AI_CHECKING.equals(sub.getStatus())) {
+                sub.setStatus(advisory ? Submission.WAITING_REVIEW : review.nextStatus());
+            }
             data.saveSubmissions();
             record(ws, task.getTaskId(), user, TaskEvent.AI_REVIEWED, sub.getId() + ": " + review.getScore() + "/100, "
-                    + (review.isPassed() ? "sent to a reviewer" : "changes needed"));
+                    + (advisory ? "advisory check; sent to a human reviewer"
+                        : review.isPassed() ? "sent to a reviewer" : "changes needed"));
         }
         return new Object[] { sub, review, result[1] };
     }
@@ -1261,9 +1314,6 @@ public class WorkspaceService {
         FileManager data = ws.getData();
         Submission sub = data.findSubmission(submissionId);
         if (sub == null) throw new SubmissionNotFoundException(submissionId == null ? "(blank)" : submissionId);
-        if (!sub.isWaitingForHuman()) {
-            throw new InvalidSubmissionException("Submission " + sub.getId() + " is not waiting for a review.");
-        }
         String fb = feedback == null ? "" : feedback.trim();
         String sg = suggestions == null ? "" : suggestions.trim();
         if (!approve && fb.isEmpty()) {
@@ -1275,15 +1325,28 @@ public class WorkspaceService {
         Task task = data.findTask(sub.getTaskId());
         if (task == null) throw new TaskNotFoundException(sub.getTaskId());
         requireTaskLeader(user, ws, task, "review work for this task");
+        if (!sub.isWaitingForHuman()) {
+            for (Review prior : data.getReviewsFor(sub.getId())) {
+                if (prior instanceof HumanReview human && human.isPassed() == approve
+                        && human.getReviewer().equals(user.getUsername())
+                        && human.getFeedback().equals(fb) && human.getSuggestions().equals(sg)) {
+                    return human;
+                }
+            }
+            throw new InvalidSubmissionException("Submission " + sub.getId() + " is not waiting for a review.");
+        }
         HumanReview review = new HumanReview(sub.getId(), user.getUsername(), now(), approve, fb, sg);
-        data.addReview(review);
-        sub.setStatus(review.nextStatus());
-        data.saveSubmissions();
-        record(ws, task.getTaskId(), user, TaskEvent.REVIEWED, sub.getId() + (approve ? " approved" : " returned for changes"));
-        if (approve && !task.isCompleted()) {
-            data.toggleTask(task.getTaskId());
-            data.rebuildDepartmentTasks();
-            record(ws, task.getTaskId(), user, TaskEvent.COMPLETED, "work " + sub.getId() + " approved");
+        try (FileManager.SaveBatch batch = data.beginSave()) {
+            data.addReview(review);
+            sub.setStatus(review.nextStatus());
+            data.saveSubmissions();
+            record(ws, task.getTaskId(), user, TaskEvent.REVIEWED, sub.getId() + (approve ? " approved" : " returned for changes"));
+            if (approve && !task.isCompleted()) {
+                data.toggleTask(task.getTaskId());
+                data.rebuildDepartmentTasks();
+                record(ws, task.getTaskId(), user, TaskEvent.COMPLETED, "work " + sub.getId() + " approved");
+            }
+            batch.commit();
         }
         return review;
     }
@@ -1386,7 +1449,7 @@ public class WorkspaceService {
                         + " characters at most). Paste the most important rules.");
             }
         }
-        String[] r = reviewer.inferCriteria(ws.getData(), ws.getName(), key, references, lang);
+        String[] r = reviewer.inferCriteria(ws.getData(), ws, user, key, references, lang);
         return new String[] { key, r[0], r[1], r[2] };
     }
 
@@ -1675,14 +1738,40 @@ public class WorkspaceService {
 
     // ---------------- reports ----------------
 
+    /** Shared meeting metadata remains visible; full text follows the task departments. */
+    public static Meeting visibleMeeting(User user, Workspace ws, Meeting meeting) {
+        if (user == null || ws == null || ws.canSeeDepartment(user, "")) return meeting;
+        String[] scope = meeting.getDepartmentScope().split(";");
+        boolean allowed = !meeting.getDepartmentScope().isEmpty();
+        for (String department : scope) if (!ws.canSeeDepartment(user, department)) allowed = false;
+        if (allowed) return meeting;
+        return new Meeting(meeting.getMeetingId(), meeting.getTitle(), meeting.getDate(), "", "", "");
+    }
+
+    /** Searches only the meeting fields that the caller can read. */
+    public synchronized Meeting[] searchMeetings(User user, Workspace ws, String keyword) {
+        FileManager data = ws.getData();
+        String query = keyword == null ? "" : keyword.trim().toLowerCase();
+        Meeting[] results = new Meeting[data.getMeetingCount()];
+        int count = 0;
+        for (int i = data.getMeetingCount() - 1; i >= 0; i--) {
+            Meeting view = visibleMeeting(user, ws, data.getMeetings()[i]);
+            if (FileManager.matchesMeeting(view, query)) results[count++] = view;
+        }
+        Meeting[] matches = new Meeting[count];
+        System.arraycopy(results, 0, matches, 0, count);
+        return matches;
+    }
+
     /** Saves reports/meeting_<id>.txt for one meeting. */
     public synchronized Report exportMeetingReport(User user, Workspace ws, String meetingId)
             throws MeetingNotFoundException, IOException {
         FileManager data = ws.getData();
         Meeting meeting = data.findMeeting(meetingId);
         if (meeting == null) throw new MeetingNotFoundException(meetingId);
-        return reportGenerator.writeMeetingReport(meeting,
-                data.getTasksForMeeting(meeting.getMeetingId()), user.getFullName(), ws.getName(),
+        Task[] tasks = data.getTasksForMeeting(meetingId);
+        return reportGenerator.writeMeetingReport(visibleMeeting(user, ws, meeting),
+                visibleTasks(user, ws, tasks, tasks.length), user.getFullName(), ws.getName(),
                 ws.getReportPrefix(), user.isGuest());
     }
 
@@ -1690,15 +1779,21 @@ public class WorkspaceService {
     public synchronized Report exportSummaryReport(User user, Workspace ws) throws IOException {
         FileManager data = ws.getData();
         data.rebuildDepartmentTasks();
-        return reportGenerator.writeSummaryReport(data.getDepartments(), data.getDepartmentCount(),
-                data.getTasks(), data.getTaskCount(), data.getMeetingCount(),
+        Department[] departments = new Department[data.getDepartmentCount()];
+        int count = 0;
+        for (int i = 0; i < data.getDepartmentCount(); i++) {
+            Department department = data.getDepartments()[i];
+            if (ws.canSeeDepartment(user, department.getRoutingKey())) departments[count++] = department;
+        }
+        Task[] tasks = visibleTasks(user, ws, data.getTasks(), data.getTaskCount());
+        return reportGenerator.writeSummaryReport(departments, count, tasks, tasks.length, data.getMeetingCount(),
                 user.getFullName(), ws.getName(), ws.getReportPrefix(), user.isGuest(), insights(user, ws).toText());
     }
 
     // ---------------- share, insights, capacity ----------------
 
     /** WhatsApp / e-mail ready follow-up text for one meeting (optionally one department). */
-    public synchronized String shareText(Workspace ws, String meetingId, String department, String lang)
+    public synchronized String shareText(User user, Workspace ws, String meetingId, String department, String lang)
             throws MeetingNotFoundException {
         FileManager data = ws.getData();
         Meeting meeting = data.findMeeting(meetingId);
@@ -1708,7 +1803,8 @@ public class WorkspaceService {
             Department d = data.resolveDepartment(department);
             dept = d == null ? department.trim() : d.getName();
         }
-        return FollowUpMessageBuilder.build(meeting, data.getTasksForMeeting(meeting.getMeetingId()),
+        Task[] tasks = data.getTasksForMeeting(meetingId);
+        return FollowUpMessageBuilder.build(visibleMeeting(user, ws, meeting), visibleTasks(user, ws, tasks, tasks.length),
                 data.getDepartments(), data.getDepartmentCount(), dept, lang, peopleOf(ws));
     }
 
@@ -1716,7 +1812,7 @@ public class WorkspaceService {
     public synchronized Message shareToChannel(User user, Workspace ws, String meetingId, String department,
                                                String lang)
             throws MeetingNotFoundException, UnauthorizedActionException, InvalidMessageException {
-        String text = shareText(ws, meetingId, department, lang);
+        String text = shareText(user, ws, meetingId, department, lang);
         if (text.length() > Message.MAX_LENGTH) text = text.substring(0, Message.MAX_LENGTH - 1) + "…";
         return postChannelMessage(user, ws, text);
     }
@@ -1754,7 +1850,7 @@ public class WorkspaceService {
                                                     String[] closingIds, int closingCount)
             throws UnauthorizedActionException {
         requireManager(user, ws, "check department capacity");
-        return CapacityAdvisor.check(ws.getData(), incomingDepts, incomingCount, closingIds, closingCount);
+        return CapacityAdvisor.check(user, ws, ws.getData(), incomingDepts, incomingCount, closingIds, closingCount);
     }
 
     /** Tasks that could make room in a full department, lowest priority first. */
@@ -1775,7 +1871,10 @@ public class WorkspaceService {
         synchronized (this) {
             check = capacityCheck(user, ws, incomingDepts, incomingDepts.length, closingIds, closingCount);
             Department d = ws.getData().resolveDepartment(department);
-            dept = d == null ? department : d.getName();
+            if (d == null || !ws.canLeadDepartment(user, d.getRoutingKey())) {
+                throw new UnauthorizedActionException("Choose a department you lead.");
+            }
+            dept = d.getName();
         }
         // the AI call runs outside the lock so other requests are not blocked
         return capacityAdvisor.advise(ws.getData(), check, dept, incomingTitles, incomingCount);
@@ -1801,7 +1900,7 @@ public class WorkspaceService {
             ChatTurn[] past = user.isGuest() ? new ChatTurn[0]
                     : data.getChatFor(user.getUsername(), AssistantAgent.MAX_CONTEXT);
             ctx = new AssistantContext(user, ws, data, peopleOf(ws), insights(user, ws),
-                    MeetingAssistant.relatedRecords(data, hl + " " + q, 2, 6), past, page, lang);
+                    MeetingAssistant.relatedRecords(user, ws, data, hl + " " + q, 2, 6), past, page, lang);
         }
         AssistantReply reply = assistantAgent.answer(ctx, q, hl, section);
         if (!user.isGuest() && !ws.getData().isReadOnly()) {

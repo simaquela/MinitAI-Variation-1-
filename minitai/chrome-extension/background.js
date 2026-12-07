@@ -64,23 +64,32 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       captionsOn: message.captionsOn,
     }).catch(() => {});
   }
-  if (message?.type === 'WEB_SESSION') {
+  if (message?.type === 'WEB_SESSION' && _sender.url?.startsWith('http://localhost:8090/')) {
     // The website (localhost tab) signed in or out — mirror the session into
     // the side panel so both surfaces share the same core user data. Newest
     // wins: a legacy website session (at = 0, stored before this sync
     // existed) must never overwrite a real extension login, and a genuine
     // website sign-in/out (real timestamp) always supersedes it.
-    chrome.storage.local.get('minitai.extensionUser').then((store) => {
+    chrome.storage.local.get(null).then(async (store) => {
       const existing = store['minitai.extensionUser'];
       const at = typeof message.at === 'number' ? message.at : 0;
       if (existing && typeof existing.at === 'number' && existing.at > at) return; // older — ignore
+      const oldOwner = existing?.user?.username;
+      if (!message.preserveDrafts && oldOwner && oldOwner !== message.user?.username) {
+        const prefix = 'minitai.panelDraft.' + encodeURIComponent(oldOwner) + ':';
+        const keys = Object.keys(store).filter(key => key.startsWith(prefix));
+        if (store['minitai.extensionHandoff']?.owner === oldOwner) keys.push('minitai.extensionHandoff');
+        if (store['minitai.panelUser']?.username === oldOwner) keys.push('minitai.panelUser');
+        if (keys.length) await chrome.storage.local.remove(keys);
+      }
       return chrome.storage.local.set({
-        'minitai.extensionUser': { at, user: message.user || null },
+        'minitai.extensionUser': { at, user: message.user || null, preserveDrafts: Boolean(message.preserveDrafts) },
       }).then(() => {
         chrome.runtime.sendMessage({
           type: 'WEB_SESSION_RELAY',
           user: message.user || null,
           at,
+          preserveDrafts: Boolean(message.preserveDrafts),
         }).catch(() => { /* panel closed — storage entry covers the next open */ });
       });
     }).catch(() => {});

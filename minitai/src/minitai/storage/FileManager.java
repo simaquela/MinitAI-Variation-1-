@@ -1,13 +1,11 @@
 package minitai.storage;
 
+import java.nio.charset.StandardCharsets;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.nio.charset.Charset;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
@@ -17,6 +15,7 @@ import java.util.HexFormat;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
+import minitai.exception.WorkspaceSaveException;
 import minitai.model.AIReview;
 import minitai.model.ChatTurn;
 import minitai.model.HumanReview;
@@ -45,6 +44,7 @@ public class FileManager {
     private static final SecureRandom PASSWORD_RANDOM = new SecureRandom();
     private static final HexFormat PASSWORD_HEX = HexFormat.of();
     public static final String DEPARTMENTS_FILE = "departments.txt";
+    static final String COMMIT_RECEIPTS_FILE = "meeting_commits.txt";
     public static final String MEETINGS_FILE = "meetings.txt";
     public static final String TASKS_FILE = "tasks.txt";
     public static final String MESSAGES_FILE = "messages.txt";
@@ -117,6 +117,8 @@ public class FileManager {
     private final boolean readOnly;
     // only the main folder keeps users.txt; team and personal folders hold workspace data only
     private final boolean holdsAccounts;
+    private WorkspaceWrites activeWrites;
+    private boolean needsRecovery;
 
     /** Main workspace: the .txt files in the working directory (also holds users.txt). */
     public FileManager() {
@@ -139,6 +141,10 @@ public class FileManager {
         this.dataDir = dataDir == null ? "" : dataDir;
         this.readOnly = readOnly;
         this.holdsAccounts = holdsAccounts;
+        if (!readOnly) {
+            needsRecovery = true;
+            ensureReady();
+        }
         loadAll();
         seedDefaults();
         if (readOnly) shiftDemoDatesToToday();
@@ -670,9 +676,10 @@ public class FileManager {
         for (int i = 0; i < lines.length; i++) {
             String[] parts = lines[i].split("\\|", -1);
             if (parts.length >= 6) {
-                // id|title|date|transcript|minutes|participants (";"-separated)
+                // The optional seventh column is the fixed department scope of the approved meeting.
                 meetings[meetingCount] = new Meeting(parts[0], parts[1], parts[2],
-                        unescape(parts[3]), unescape(parts[4]), unescape(parts[5]));
+                        unescape(parts[3]), unescape(parts[4]), unescape(parts[5]),
+                        parts.length >= 7 ? parts[6] : "");
                 meetingCount++;
                 int seq = parseSeq(parts[0], 'M');
                 if (seq > meetingSeq) meetingSeq = seq;
@@ -735,7 +742,7 @@ public class FileManager {
         String[] temp = new String[5000];
         int count = 0;
         try {
-            BufferedReader br = new BufferedReader(new FileReader(path(filename)));
+            BufferedReader br = TextFiles.read(Path.of(path(filename)));
             try {
                 String line;
                 while ((line = br.readLine()) != null && count < temp.length) {
@@ -747,8 +754,10 @@ public class FileManager {
             } finally {
                 br.close();
             }
-        } catch (Exception ignored) {
-            // file missing — callers seed defaults
+        } catch (NoSuchFileException ignored) {
+            // New workspaces may not have created the file yet.
+        } catch (IOException | IllegalArgumentException e) {
+            throw new WorkspaceSaveException("Could not read " + filename + ". Check its encoding and access.", e);
         }
         String[] result = new String[count];
         for (int i = 0; i < count; i++) result[i] = temp[i];
@@ -762,6 +771,10 @@ public class FileManager {
             users[userCount++] = User.create("admin", "admin123", "Ahmad Fariz", "Meeting Host / Manager");
             users[userCount++] = User.create("lead", "lead123", "Nurul Aina", "Department Lead");
             users[userCount++] = User.create("staff", "staff123", "Siti Rahman", "Department Lead");
+            for (int i = 0; i < userCount; i++) {
+                User user = users[i];
+                user.applyAccountSettings(protectedPassword(user.getPassword()), true, "");
+            }
             saveUsers();
         }
         if (departmentCount == 0) {
@@ -776,20 +789,102 @@ public class FileManager {
     // ---- saving ----
 
     private void writeLines(String filename, String[] lines, int count) {
-        if (readOnly) return; // the guest demo workspace is never changed on disk
-        if (!dataDir.isEmpty()) new java.io.File(dataDir).mkdirs(); // first write into a new team / personal folder
-        try {
-            PrintWriter pw = new PrintWriter(new FileWriter(path(filename)));
-            try {
-                for (int i = 0; i < count; i++) {
-                    pw.println(lines[i]);
-                }
-            } finally {
-                pw.close();
-            }
-        } catch (Exception e) {
-            System.err.println("FileManager: failed writing " + filename + ": " + e.getMessage());
+        if (readOnly) return;
+        if (activeWrites != null) {
+            activeWrites.stage(filename, lines, count);
+            return;
         }
+        ensureReady();
+        try {
+            WorkspaceWrites.replaceText(Path.of(path(filename)).toAbsolutePath(), lines, count);
+        } catch (IOException e) {
+            throw new WorkspaceSaveException("Could not save " + filename + ". Check the workspace folder and retry.", e);
+        }
+    }
+
+    private WorkspaceWrites newWrites() {
+        return new WorkspaceWrites(Path.of(path(".")).toAbsolutePath().normalize());
+    }
+
+    /** If publication was interrupted, finish it before the workspace is used again. */
+    public synchronized void ensureReady() {
+        if (!needsRecovery) return;
+        try {
+            newWrites().recover();
+            needsRecovery = false;
+        } catch (IOException | IllegalArgumentException e) {
+            throw new WorkspaceSaveException("Workspace recovery is pending. Check the workspace folder and retry.", e);
+        }
+    }
+
+    /** Begins one meeting commit or human decision. WorkspaceService serializes the batch. */
+    public SaveBatch beginSave() {
+        ensureReady();
+        if (activeWrites != null || readOnly) throw new IllegalStateException("Cannot start a workspace save.");
+        activeWrites = newWrites();
+        return new SaveBatch(activeWrites);
+    }
+
+    /** Rolls back in-memory changes if the operation fails before its commit marker. */
+    public final class SaveBatch implements AutoCloseable {
+        private final WorkspaceWrites writes;
+        private boolean finished;
+
+        private SaveBatch(WorkspaceWrites writes) {
+            this.writes = writes;
+        }
+
+        public void commit() {
+            try {
+                writes.commit();
+                finished = true;
+            } catch (IOException e) {
+                needsRecovery = writes.isCommitted();
+                throw new WorkspaceSaveException(needsRecovery
+                        ? "Save awaits recovery. Check the workspace folder and retry this operation."
+                        : "Could not save the changes. Check the workspace folder and retry.", e);
+            }
+        }
+
+        @Override
+        public void close() {
+            activeWrites = null;
+            if (finished || needsRecovery) return;
+            writes.discard();
+            meetingCount = taskCount = messageCount = eventCount = upcomingCount = submissionCount = reviewCount = 0;
+            meetingSeq = taskSeq = messageSeq = upcomingSeq = submissionSeq = 0;
+            loadMeetings();
+            loadTasks();
+            loadMessages();
+            loadHistory();
+            loadUpcoming();
+            loadSubmissions();
+            loadReviews();
+            rebuildDepartmentTasks();
+        }
+    }
+
+    /** Returns an earlier receipt scoped to the same account and workspace. */
+    public String[] meetingCommitReceipt(String username, String key) {
+        for (String line : readLines(COMMIT_RECEIPTS_FILE)) {
+            String[] receipt = line.split("[|]", -1);
+            if (receipt.length == 4 && receipt[0].equals(username) && receipt[1].equals(key)) return receipt;
+        }
+        return null;
+    }
+
+    /** Saves the receipt in the same transaction as the meeting. */
+    public void recordMeetingCommit(String username, String key, String fingerprint, String meetingId) {
+        String[] existing = readLines(COMMIT_RECEIPTS_FILE);
+        String[] updated = new String[existing.length + 1];
+        System.arraycopy(existing, 0, updated, 0, existing.length);
+        updated[existing.length] = username + "|" + key + "|" + fingerprint + "|" + meetingId;
+        writeLines(COMMIT_RECEIPTS_FILE, updated, updated.length);
+    }
+
+    /** Checks the file store's bounds before any meeting writes. */
+    public boolean hasRoomForMeeting(int newTasks) {
+        return meetingCount < meetings.length && newTasks <= tasks.length - taskCount;
     }
 
     public synchronized void saveUsers() {
@@ -806,7 +901,7 @@ public class FileManager {
         Files.createDirectories(target.getParent());
         Path temp = Files.createTempFile(target.getParent(), USERS_FILE, ".tmp");
         try {
-            try (BufferedWriter writer = Files.newBufferedWriter(temp, Charset.defaultCharset())) {
+            try (BufferedWriter writer = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
                 for (int i = 0; i < userCount; i++) {
                     User user = users[i];
                     boolean updating = user == changed;
@@ -841,7 +936,7 @@ public class FileManager {
             Meeting m = meetings[i];
             lines[i] = escape(m.getMeetingId()) + "|" + escape(m.getTitle()) + "|" + escape(m.getDate())
                     + "|" + escape(m.getRawTranscript()) + "|" + escape(m.getFormalMinutes())
-                    + "|" + escape(m.getParticipants());
+                    + "|" + escape(m.getParticipants()) + "|" + m.getDepartmentScope();
         }
         writeLines(MEETINGS_FILE, lines, meetingCount);
     }
@@ -1120,6 +1215,13 @@ public class FileManager {
         for (int i = 0; i < userCount; i++) {
             User user = users[i];
             if (user.getUsername().equals(username) && passwordMatches(user, password)) {
+                if (!user.isPasswordHashed()) {
+                    try {
+                        updateAccount(user, password, null);
+                    } catch (IOException e) {
+                        System.err.println("FileManager: could not upgrade a legacy password.");
+                    }
+                }
                 return user;
             }
         }
@@ -1149,13 +1251,17 @@ public class FileManager {
         }
     }
 
+    private static String protectedPassword(String password) {
+        byte[] salt = new byte[16];
+        PASSWORD_RANDOM.nextBytes(salt);
+        return PASSWORD_HEX.formatHex(salt) + ":" + PASSWORD_HEX.formatHex(derivePassword(password, salt));
+    }
+
     public synchronized void updateAccount(User user, String newPassword, String newPhoto) throws IOException {
         boolean hashed = user.isPasswordHashed();
         String credential = user.getPassword();
         if (newPassword != null) {
-            byte[] salt = new byte[16];
-            PASSWORD_RANDOM.nextBytes(salt);
-            credential = PASSWORD_HEX.formatHex(salt) + ":" + PASSWORD_HEX.formatHex(derivePassword(newPassword, salt));
+            credential = protectedPassword(newPassword);
             hashed = true;
         }
         String photo = newPhoto == null ? user.getProfilePhoto() : newPhoto;
@@ -1174,13 +1280,18 @@ public class FileManager {
      * Registers a new user and persists users.txt immediately.
      * Returns null when the username is taken or the store is full.
      */
-    public synchronized User register(String username, String password, String fullName, String role) {
+    public synchronized User register(String username, String password, String fullName, String role) throws IOException {
         if (usernameExists(username)) return null;
         if (userCount >= MAX_USERS) return null;
         User user = User.create(username, password, fullName, role);
-        users[userCount] = user;
-        userCount++;
-        saveUsers();
+        user.applyAccountSettings(protectedPassword(password), true, "");
+        users[userCount++] = user;
+        try {
+            writeUsers(null, null, false, null);
+        } catch (IOException e) {
+            users[--userCount] = null;
+            throw e;
+        }
         return user;
     }
 
@@ -1348,18 +1459,21 @@ public class FileManager {
         int found = 0;
         for (int i = meetingCount - 1; i >= 0; i--) {
             Meeting m = meetings[i];
-            if (q.isEmpty()
-                    || m.getMeetingId().toLowerCase().contains(q)
-                    || m.getTitle().toLowerCase().contains(q)
-                    || m.getDate().contains(q)
-                    || m.getFormalMinutes().toLowerCase().contains(q)
-                    || m.getRawTranscript().toLowerCase().contains(q)) {
+            if (matchesMeeting(m, q)) {
                 temp[found++] = m;
             }
         }
         Meeting[] result = new Meeting[found];
         for (int i = 0; i < found; i++) result[i] = temp[i];
         return result;
+    }
+
+    /** Matches the supplied meeting view, which may omit restricted details. */
+    public static boolean matchesMeeting(Meeting meeting, String lowerQuery) {
+        return lowerQuery.isEmpty() || meeting.getMeetingId().toLowerCase().contains(lowerQuery)
+                || meeting.getTitle().toLowerCase().contains(lowerQuery) || meeting.getDate().contains(lowerQuery)
+                || meeting.getFormalMinutes().toLowerCase().contains(lowerQuery)
+                || meeting.getRawTranscript().toLowerCase().contains(lowerQuery);
     }
 
     /** Flips a task between PENDING and COMPLETED and saves tasks.txt. */

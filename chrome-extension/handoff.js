@@ -16,7 +16,7 @@
  * was silently dropped on some loads.
  */
 (() => {
-  if (window.__minitaiHandoffLoaded) return;
+  if (location.origin !== 'http://localhost:8090' || window.__minitaiHandoffLoaded) return;
   window.__minitaiHandoffLoaded = true;
 
   // Lets the New meeting page say "extension connected (vX)" instead of
@@ -48,7 +48,8 @@
         type: 'EXTENSION_USER_SESSION',
         user: wrapped.user,
         at: wrapped.at,
-      }, '*');
+        preserveDrafts: wrapped.preserveDrafts,
+      }, location.origin);
     }).catch(() => {});
   });
 
@@ -59,10 +60,11 @@
       window.postMessage({
         source: 'minitai-extension',
         type: 'EXTENSION_COMMITTED',
-        tasks: message.tasks,
+        owner: message.owner,
+        workspace: message.workspace,
         committedTasks: message.committedTasks,
         meetingId: message.meetingId,
-      }, '*');
+      }, location.origin);
     }
   });
 
@@ -75,11 +77,13 @@
   function reportSession() {
     let user = null;
     let at = 0;
+    let preserveDrafts = false;
     try {
       const entry = JSON.parse(localStorage.getItem(BROADCAST_KEY) || 'null');
       if (entry && typeof entry.at === 'number') {
         user = entry.user || null;
         at = entry.at;
+        preserveDrafts = Boolean(entry.preserveDrafts);
       } else {
         user = JSON.parse(localStorage.getItem('minitai.user') || 'null'); // legacy session
         at = 0;
@@ -87,12 +91,32 @@
     } catch { /* corrupted entry — ignore */ }
     if (at === lastBroadcast) return; // unchanged
     lastBroadcast = at;
-    chrome.runtime.sendMessage({ type: 'WEB_SESSION', user, at })
+    chrome.runtime.sendMessage({ type: 'WEB_SESSION', user, at, preserveDrafts })
       .catch(() => { /* service worker asleep — next panel open reads storage */ });
   }
   reportSession();
   window.addEventListener('storage', (e) => {
     if (e.key === BROADCAST_KEY || e.key === 'minitai.user') reportSession();
+  });
+
+  function signedIn() {
+    try { return JSON.parse(localStorage.getItem('minitai.user') || 'null'); }
+    catch { return null; }
+  }
+
+  window.addEventListener('message', async event => {
+    if (event.source !== window || event.origin !== location.origin) return;
+    const message = event.data;
+    if (!['MINITAI_HANDOFF_RECEIVED', 'MINITAI_DRAFT_DONE'].includes(message?.type)) return;
+    if (signedIn()?.username !== message.owner || typeof message.workspace !== 'string') return;
+    const draftKey = 'minitai.panelDraft.' + encodeURIComponent(message.owner) + ':' + encodeURIComponent(message.workspace);
+    const store = await chrome.storage.local.get([HANDOFF_KEY, draftKey]);
+    if (store[HANDOFF_KEY]?.id === message.id && store[HANDOFF_KEY].owner === message.owner) {
+      await chrome.storage.local.remove(HANDOFF_KEY);
+    }
+    if (message.type === 'MINITAI_DRAFT_DONE' && store[draftKey]?.id === message.id) {
+      await chrome.storage.local.remove(draftKey);
+    }
   });
 
   const params = new URLSearchParams(location.search);
@@ -101,17 +125,22 @@
   whenPageReady(() => {
     chrome.storage.local.get(HANDOFF_KEY).then((store) => {
       const handoff = store[HANDOFF_KEY];
-      if (!handoff || !handoff.transcript) return;
+      const user = signedIn();
+      if (!handoff?.transcript || handoff.id !== params.get('fromExtension')
+          || handoff.owner !== user?.username || !user?.sessionToken) return;
       // Only recent handoffs apply (older than 10 minutes are stale).
       if (Date.now() - (handoff.at || 0) > 10 * 60 * 1000) return;
       window.postMessage({
         source: 'minitai-extension',
         type: 'TRANSCRIPT_HANDOFF',
+        id: handoff.id,
+        owner: handoff.owner,
+        workspace: handoff.workspace,
         transcript: handoff.transcript,
         participants: handoff.participants,
         title: handoff.title,
         openReview: !!handoff.openReview,
-      }, '*');
+      }, location.origin);
     }).catch(() => {});
   });
 })();

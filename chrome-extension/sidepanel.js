@@ -18,7 +18,6 @@ const DEPTS = {
   },
   includes(name) { return this.list.includes(name); },
 };
-DEPTS.refresh();
 const TYPES = ['UrgentTask', 'RoutineTask', 'ClientDeliverable'];
 // Panel row value → backend taskType enum.
 const TYPE_TO_API = { UrgentTask: 'URGENT', ClientDeliverable: 'CLIENT', RoutineTask: 'ROUTINE' };
@@ -34,6 +33,14 @@ const SP_I18N = {
     'login.submit': 'Sign In',
     'login.submitting': 'Signing in…',
     'login.logout': 'Log out',
+    'capture.privacy': 'Live audio goes to ILMU for transcription. When ILMU is configured, Analyze sends the transcript and participant names for drafting. Drafts stay in this companion and expire after 24 hours.',
+    'cap.workspace': 'Destination workspace',
+    'cap.owner': 'Owner',
+    'cap.unassigned': 'No owner',
+    'cap.dueDate': 'Due date',
+    'cap.reviewOwner': 'Confirm the owner.',
+    'cap.reviewDate': 'Confirm the due date.',
+    'cap.evidence': 'Transcript line {n}',
     'login.hint': 'Same account as the web app, tasks you commit here land on your board.',
     'login.err.failed': 'Sign-in failed, is the MinitAI Java server running on localhost:8090?',
     'login.err.invalid': 'Invalid username or password.',
@@ -126,6 +133,14 @@ const SP_I18N = {
     'login.submit': 'Log Masuk',
     'login.submitting': 'Sedang log masuk…',
     'login.logout': 'Log keluar',
+    'capture.privacy': 'Audio langsung dihantar ke ILMU untuk transkripsi. Jika ILMU dikonfigurasi, Analisis menghantar transkrip dan nama peserta untuk menyediakan draf. Draf disimpan dalam pelayar ini selama 24 jam.',
+    'cap.workspace': 'Ruang kerja destinasi',
+    'cap.owner': 'Pemilik',
+    'cap.unassigned': 'Tiada pemilik',
+    'cap.dueDate': 'Tarikh akhir',
+    'cap.reviewOwner': 'Sahkan pemilik tugasan.',
+    'cap.reviewDate': 'Sahkan tarikh akhir.',
+    'cap.evidence': 'Baris transkrip {n}',
     'login.hint': 'Akaun yang sama dengan aplikasi web, tugas yang dikomit di sini masuk ke papan anda.',
     'login.err.failed': 'Log masuk gagal, adakah pelayan Java MinitAI berjalan di localhost:8090?',
     'login.err.invalid': 'Nama pengguna atau kata laluan tidak sah.',
@@ -218,6 +233,14 @@ const SP_I18N = {
     "login.submit": "登录",
     "login.submitting": "正在登录…",
     "login.logout": "登出",
+    'capture.privacy': '实时音频会发送到 ILMU 进行转录。配置 ILMU 后，分析会发送转录文本和参会者姓名以生成草稿。草稿保存在此浏览器中，24 小时后过期。',
+    'cap.workspace': '保存到工作区',
+    'cap.owner': '负责人',
+    'cap.unassigned': '未分配',
+    'cap.dueDate': '截止日期',
+    'cap.reviewOwner': '请确认负责人。',
+    'cap.reviewDate': '请确认截止日期。',
+    'cap.evidence': '转录第 {n} 行',
     "login.hint": "和网页应用同一个账号，在这里保存的任务会出现在你的看板上。",
     "login.err.failed": "登录失败，MinitAI Java 服务器在 localhost:8090 上运行吗？",
     "login.err.invalid": "用户名或密码错误。",
@@ -430,11 +453,11 @@ function renderUser() {
       .split(' ').map(p => p[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
     els.userAvatar.textContent = initials || '?';
     els.userName.textContent = panelUser.name || panelUser.username;
-    els.userRole.textContent = panelUser.role || '';
+    els.userRole.textContent = panelUser.workspace?.name || panelUser.role || '';
   }
 }
 
-async function savePanelUser() {
+async function savePanelUser(preserveDrafts) {
   sessionSyncedAt = Date.now();
   try {
     if (panelUser) {
@@ -448,19 +471,91 @@ async function savePanelUser() {
       await chrome.storage.local.remove([USER_KEY]);
       await chrome.storage.local.set({
         // A sign-out on the panel is also broadcast with its timestamp.
-        'minitai.extensionUser': { at: sessionSyncedAt, user: null },
+        'minitai.extensionUser': { at: sessionSyncedAt, user: null, preserveDrafts },
       });
     }
   } catch { /* storage unavailable — session lives for this panel only */ }
 }
 
-function setPanelUser(user, { persist = true } = {}) {
-  panelUser = user;
+function setPanelUser(user, { persist = true, preserveDrafts = false } = {}) {
+  const previous = panelUser;
+  panelUser = user?.sessionToken ? user : null;
+  if (previous && draftScope(previous) !== draftScope(panelUser)) {
+    resetCapture();
+    if (!preserveDrafts && previous.username !== panelUser?.username) clearPanelAccount(previous.username).catch(() => {});
+  }
   renderUser();
-  if (persist) savePanelUser();
+  if (draftScope(previous) !== draftScope(panelUser)) panelPeople = [];
+  if (panelUser) {
+    DEPTS.refresh();
+    refreshPeople();
+    if (draftScope(previous) !== draftScope(panelUser)) restoreSession();
+    if (previous?.sessionToken !== panelUser.sessionToken) loadPanelWorkspaces();
+  } else {
+    document.getElementById('workspaceField').hidden = true;
+  }
+  if (persist) savePanelUser(preserveDrafts);
 }
 
 let panelUser = null;
+let panelPeople = [];
+let panelWorkspaces = [];
+
+async function loadPanelWorkspaces() {
+  const token = panelUser?.sessionToken;
+  if (!token) return;
+  try {
+    const response = await fetch(API_BASE + '/api/workspaces');
+    if (!response.ok || token !== panelUser?.sessionToken) return;
+    const data = await response.json();
+    if (token !== panelUser?.sessionToken) return;
+    panelWorkspaces = data.workspaces.filter(ws => ws.canManage);
+    const select = document.getElementById('workspaceSelect');
+    const selected = panelWorkspaces.find(ws => ws.id === panelUser.workspace?.id) || panelWorkspaces[0];
+    if (!selected) {
+      document.getElementById('workspaceField').hidden = true;
+      return;
+    }
+    select.replaceChildren(...panelWorkspaces.map(ws => new Option(ws.name, ws.id)));
+    select.value = selected.id;
+    document.getElementById('workspaceField').hidden = false;
+    if (selected.id !== panelUser.workspace?.id) setPanelUser({ ...panelUser, workspace: selected }, { persist: false });
+  } catch { /* Keep the sign-in response's destination if the list cannot be loaded. */ }
+}
+
+document.getElementById('workspaceSelect').addEventListener('change', event => {
+  const selected = panelWorkspaces.find(ws => ws.id === event.target.value);
+  if (panelUser && selected) setPanelUser({ ...panelUser, workspace: selected }, { persist: false });
+});
+
+async function refreshPeople() {
+  const key = draftScope();
+  if (!key) return;
+  try {
+    const response = await fetch(API_BASE + '/api/people');
+    if (!response.ok) return;
+    const data = await response.json();
+    if (draftScope() !== key) return;
+    panelPeople = data.people || [];
+    if (tasks.length) renderTasks();
+  } catch { /* The web review can also assign tasks. */ }
+}
+
+const nativeFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  if (typeof input !== 'string' || !input.startsWith(API_BASE + '/api/')) return nativeFetch(input, init);
+  const url = new URL(input);
+  const token = panelUser?.sessionToken;
+  if (panelUser?.workspace?.id) url.searchParams.set('ws', panelUser.workspace.id);
+  const headers = new Headers(init?.headers);
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  const response = await nativeFetch(url, { ...init, headers });
+  if (url.pathname !== "/api/logout" && token && response.status === 401 && panelUser?.sessionToken === token) {
+    const error = await response.clone().json().catch(() => ({}));
+    if (error.exception === 'SessionExpired') setPanelUser(null, { preserveDrafts: true });
+  }
+  return response;
+};
 
 els.loginBtn?.addEventListener('click', async () => {
   const username = els.loginUsername.value.trim();
@@ -485,6 +580,9 @@ els.loginBtn?.addEventListener('click', async () => {
     }
     setPanelUser({
       username: data.username || username,
+      sessionToken: data.sessionToken,
+      workspace: data.workspace,
+      canCreateTeams: !!data.canCreateTeams,
       name: data.fullName || data.username || username,
       role: data.role || '',
       profilePhoto: data.profilePhoto || '',
@@ -502,7 +600,13 @@ els.loginPassword?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') els.loginBtn.click();
 });
 
-els.logoutBtn?.addEventListener('click', () => {
+els.logoutBtn?.addEventListener('click', async () => {
+  try {
+    await fetch(API_BASE + '/api/logout', { method: 'POST', signal: AbortSignal.timeout(5000) });
+  } catch {
+    showToastPanel(tt('err.serverDown'), 'error');
+    return;
+  }
   setPanelUser(null);
   showToastPanel(tt('login.toast.bye'));
 });
@@ -515,9 +619,9 @@ els.logoutBtn?.addEventListener('click', () => {
     const web = store['minitai.extensionUser'];
     if (web && typeof web.at === 'number') {
       sessionSyncedAt = web.at;
-      panelUser = web.user || null; // most recent cross-surface session wins
+      setPanelUser(web.user, { persist: false });
     } else if (store[USER_KEY]) {
-      panelUser = store[USER_KEY]; // legacy panel-only login
+      setPanelUser(store[USER_KEY], { persist: false });
     }
     renderUser();
   } catch { /* storage unavailable — stay signed out */ }
@@ -530,8 +634,7 @@ chrome.runtime.onMessage.addListener((message) => {
     const at = message.at || 0;
     if (at >= (sessionSyncedAt || 0)) {
       sessionSyncedAt = at;
-      panelUser = message.user || null;
-      renderUser();
+      setPanelUser(message.user, { persist: false, preserveDrafts: !!message.preserveDrafts });
     }
   }
 });
@@ -835,47 +938,105 @@ els.participantsInput.addEventListener('input', () => {
  * restored on every panel open. The transcript is keyed by capture session:
  * a recording started fresh resets it, while reopening the panel mid-meeting
  * keeps appending to the same running transcript. */
-const STORE_KEY = 'minitai.session';
-const session = {
-  transcript: '',
-  taskRows: [],       // last analyzed task rows {title, department, type, deadlineDays}
-  formalMinutes: '',  // minutes returned by the Java backend's AI analysis
-  words: 0,           // running word count for status lines
-  startedAt: null,    // capture start timestamp (null = no active capture)
-  participants: [],   // participant names for speaker labelling
-  speakingIdx: -1,    // "now speaking" pointer (-1 = unlabelled)
-};
+const DRAFT_PREFIX = 'minitai.panelDraft.';
+const DRAFT_MAX_AGE = 24 * 60 * 60 * 1000;
+const HANDOFF_KEY = 'minitai.extensionHandoff';
 
+function draftScope(user = panelUser) {
+  if (!user?.username || !user.workspace?.id) return null;
+  return DRAFT_PREFIX + encodeURIComponent(user.username) + ':' + encodeURIComponent(user.workspace.id);
+}
+
+function newCapture() {
+  return {
+    id: crypto.randomUUID(), startedAt: Date.now(),
+    transcript: '', taskRows: [], formalMinutes: '', words: 0, participants: [], speakingIdx: -1,
+  };
+}
+
+let session = newCapture();
+
+/** Store draft data only when the panel has a destination from Java. */
 function saveSession() {
+  const key = draftScope();
+  if (!key) return;
   session.transcript = els.transcript.value;
   session.words = transcribedWords;
-  chrome.storage.local.set({ [STORE_KEY]: session }).catch(() => {});
+  chrome.storage.local.set({ [key]: { ...session, at: Date.now() } }).catch(() => {});
 }
 
-function restoreSession() {
-  return chrome.storage.local.get(STORE_KEY).then((store) => {
-    const saved = store[STORE_KEY];
-    if (!saved) return;
-    session.taskRows = saved.taskRows || [];
-    session.formalMinutes = saved.formalMinutes || '';
-    if (saved.transcript) {
-      els.transcript.value = saved.transcript;
-      updateCount();
+async function restoreSession() {
+  const key = draftScope();
+  if (!key) return;
+  try {
+    const saved = (await chrome.storage.local.get(key))[key];
+    if (!saved || draftScope() !== key || els.transcript.value) return;
+    if (Date.now() - saved.at >= DRAFT_MAX_AGE) {
+      await chrome.storage.local.remove(key);
+      return;
     }
-    if (saved.words) transcribedWords = saved.words;
-    if (Array.isArray(saved.participants)) participants = saved.participants.slice(0, 12);
-    if (typeof saved.speakingIdx === 'number') speakingIdx = saved.speakingIdx;
-    if (participants.length) {
-      els.participantsInput.value = participants.join(', ');
-      renderSpeakerChips();
-    }
-    if (saved.taskRows && saved.taskRows.length) {
-      tasks = saved.taskRows;
-      renderTasks();
-    }
-  }).catch(() => {});
+    session = saved;
+    els.transcript.value = saved.transcript || '';
+    transcribedWords = saved.words || 0;
+    els.charCount.textContent = els.transcript.value.length;
+    participants = saved.participants || [];
+    speakingIdx = saved.speakingIdx ?? -1;
+    els.participantsInput.value = participants.join(', ');
+    renderSpeakerChips();
+    tasks = saved.taskRows || [];
+    if (tasks.length) renderTasks();
+  } catch { /* Keep the panel usable if storage is unavailable. */ }
 }
-restoreSession();
+
+function resetCapture() {
+  recording = false;
+  window.__minitaiRecognition?.abort();
+  stopRecorderOnly();
+  els.micBtn.classList.remove('is-recording');
+  els.micLabel.textContent = tt('cap.record');
+  session = newCapture();
+  tasks = [];
+  transcribedWords = 0;
+  participants = [];
+  speakingIdx = -1;
+  els.transcript.value = '';
+  els.participantsInput.value = '';
+  els.charCount.textContent = '0';
+  els.commitBtn.disabled = false;
+  els.commitBtn.textContent = tt('act.commit');
+  els.resultsCard.classList.add('sp-card--hidden');
+  renderSpeakerChips();
+}
+
+async function clearPanelAccount(username) {
+  const prefix = DRAFT_PREFIX + encodeURIComponent(username) + ':';
+  const store = await chrome.storage.local.get(null);
+  const keys = Object.keys(store).filter(key => key.startsWith(prefix));
+  if (store[HANDOFF_KEY]?.owner === username) keys.push(HANDOFF_KEY);
+  if (keys.length) await chrome.storage.local.remove(keys);
+}
+
+async function discardCapture() {
+  const key = draftScope();
+  const id = session.id;
+  resetCapture();
+  if (key) await chrome.storage.local.remove(key);
+  const handoff = (await chrome.storage.local.get(HANDOFF_KEY))[HANDOFF_KEY];
+  if (handoff?.id === id) await chrome.storage.local.remove(HANDOFF_KEY);
+}
+
+chrome.storage.local.get(null).then(store => {
+  const expired = Object.keys(store).filter(key => key.startsWith(DRAFT_PREFIX)
+    && Date.now() - (store[key]?.at || 0) >= DRAFT_MAX_AGE);
+  const handoff = store[HANDOFF_KEY];
+  if (handoff && (!handoff.owner || Date.now() - handoff.at >= 10 * 60 * 1000)) expired.push(HANDOFF_KEY);
+  return chrome.storage.local.remove(['minitai.session', ...expired]);
+}).catch(() => {});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  const change = changes[draftScope()];
+  if (area === 'local' && change?.oldValue?.id === session.id && !change.newValue) resetCapture();
+});
 
 function sourceLabel() {
   if (meetingAudioEnded) return tt('st.shareEnded');
@@ -1005,11 +1166,22 @@ function encodeWav(samples, sampleRate) {
 }
 
 function createAsrQueue() {
+  const draftId = session.id;
+  const token = panelUser?.sessionToken;
+  const draftFetch = (url, init) => {
+    if (draftId !== session.id || token !== panelUser?.sessionToken) {
+      const error = new Error('Capture ended');
+      error.retryable = false;
+      throw error;
+    }
+    return fetch(url, init);
+  };
   return new LiveAsrQueue(API_BASE,
     n => {
       if (recording) showMicStatus(tt('st.transcribing', { n }), 'transcribing');
     },
     (text, pitch) => {
+      if (draftId !== session.id) return;
       if (text) {
         updateSpeakerFromVoice(pitch);
         updateSpeakerFromText(text);
@@ -1025,6 +1197,7 @@ function createAsrQueue() {
 }
 
 els.micBtn.addEventListener('click', async () => {
+  if (!panelUser) { els.loginUsername.focus(); return; }
   if (recording) {
     stopMicCapture();
     return;
@@ -1110,7 +1283,7 @@ async function startIlmuWavCapture() {
   mic.getAudioTracks().forEach(track => {
     track.addEventListener('ended', () => {
       if (mediaStream === mic && recording) stopMicCapture(tt('st.captureEnded'));
-    });
+    }, draftFetch);
   });
   if (!mic.getAudioTracks().some(track => track.readyState === 'live')) {
     throw new Error(tt('st.captureEnded'));
@@ -1297,6 +1470,7 @@ function startWebSpeechCapture() {
  * It is Chrome's Web Speech engine (not ILMU AI); every recognized line is
  * sent to the Java backend so it is still recorded in ai_log.txt. */
 els.browserSpeechBtn.addEventListener('click', () => {
+  if (!panelUser) { els.loginUsername.focus(); return; }
   if (els.micBtn.disabled || asrQueue) return;
   if (window.__minitaiRecognition) {
     stopMicCapture();
@@ -1496,6 +1670,7 @@ chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status =
 els.analyzeBtn.addEventListener('click', async () => {
   if (els.micBtn.disabled) return;
   const transcript = els.transcript.value.trim();
+  const currentDraft = session.id;
   els.analyzeBtn.disabled = true;
   els.analyzeBtn.textContent = tt('act.analyzing');
   els.commitError.classList.add('sp-error--hidden');
@@ -1518,6 +1693,10 @@ els.analyzeBtn.addEventListener('click', async () => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(`${data.exception || 'Error'}: ${data.message || res.status}`);
+    if (session.id !== currentDraft) {
+      els.analyzeBtn.disabled = false;
+      return;
+    }
     // Response: { aiSource, formalMinutes, fallbackMessage?, tasks: [...] }
     const rawTasks = data.tasks || [];
     tasks = rawTasks.map(normalizeTask);
@@ -1557,6 +1736,10 @@ function normalizeTask(t) {
     department: DEPTS.includes(department) ? department : DEPTS.list[DEPTS.list.length - 1] || 'Operations',
     type: TYPES.includes(mappedType) ? mappedType : 'RoutineTask',
     deadlineDays,
+    dueDate: t.dueDate || '',
+    assignee: t.assignee || '',
+    evidence: t.evidence || '',
+    evidenceLine: t.evidenceLine,
     // User-editable working notes ("how the task should be done").
     notes: t.notes || '',
   };
@@ -1574,16 +1757,28 @@ function renderTasks() {
   els.taskList.innerHTML = tasks.length
     ? tasks.map((t, i) => `
       <div class="sp-task-row" data-index="${i}">
-        <input class="sp-task-row__title" data-field="title" value="${t.title.replace(/"/g, '&quot;')}" />
+        ${t.evidence ? `<p class="sp-login-hint"><strong>${escapeHtml(tt('cap.evidence', { n: t.evidenceLine }))}</strong> ${escapeHtml(t.evidence)}</p>` : ''}
+        <input class="sp-task-row__title" data-field="title" value="${escapeHtml(t.title)}" />
         <div class="sp-task-row__fields">
           <select data-field="department">
-            ${DEPTS.list.map(d => `<option ${d === t.department ? 'selected' : ''}>${d}</option>`).join('')}
+            ${DEPTS.list.map(d => `<option ${d === t.department ? 'selected' : ''}>${escapeHtml(d)}</option>`).join('')}
           </select>
           <select data-field="type">
             ${TYPES.map(y => `<option ${y === t.type ? 'selected' : ''}>${y}</option>`).join('')}
           </select>
           <input type="number" min="1" max="60" data-field="deadlineDays" value="${t.deadlineDays}" title="Deadline (days)" />
         </div>
+        <label class="sp-field-label">${tt('cap.dueDate')}
+          <input class="sp-input" type="date" data-field="dueDate" value="${escapeHtml(t.dueDate || '')}" />
+        </label>
+        <p class="sp-login-hint" data-draft-date ${t.dueDate ? 'hidden' : ''}>${tt('cap.reviewDate')}</p>
+        <label class="sp-field-label">${tt('cap.owner')}
+          <select class="sp-input" data-field="assignee">
+            <option value="">${tt('cap.unassigned')}</option>
+            ${panelPeople.map(p => `<option value="${escapeHtml(p.username)}" ${p.username === t.assignee ? 'selected' : ''}>${escapeHtml(p.fullName)}</option>`).join('')}
+          </select>
+        </label>
+        <p class="sp-login-hint" data-draft-owner ${t.assignee ? 'hidden' : ''}>${tt('cap.reviewOwner')}</p>
         <textarea class="sp-task-row__notes" rows="2" data-field="notes" placeholder="${tt('act.notesPh')}">${escapeHtml(t.notes || '')}</textarea>
       </div>`).join('')
     : `<div class="sp-empty">${tt('act.noTasks')}</div>`;
@@ -1605,6 +1800,12 @@ els.taskList.addEventListener('input', (e) => {
     task.type = e.target.value;
   } else if (field === 'deadlineDays') {
     task.deadlineDays = parseInt(e.target.value, 10) || 1;
+  } else if (field === 'dueDate') {
+    task.dueDate = e.target.value;
+    row.querySelector('[data-draft-date]').hidden = Boolean(task.dueDate);
+  } else if (field === 'assignee') {
+    task.assignee = e.target.value;
+    row.querySelector('[data-draft-owner]').hidden = Boolean(task.assignee);
   } else if (field === 'notes') {
     task.notes = e.target.value;
   }
@@ -1617,6 +1818,9 @@ els.commitBtn.addEventListener('click', async () => {
   // Commit rules (tasks present, capacity, role, unique title) are checked by the Java backend.
   els.commitBtn.disabled = true;
   els.commitBtn.textContent = tt('act.committing');
+  const owner = panelUser?.username;
+  const workspace = panelUser?.workspace?.id;
+  const currentDraft = session.id;
 
   try {
     const res = await fetch(`${API_BASE}/api/meetings/commit`, {
@@ -1624,9 +1828,10 @@ els.commitBtn.addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         source: 'chrome-side-panel',
+        commitKey: session.id,
         username: panelUser ? panelUser.username : null,
-        title: `Side Panel Capture ${new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}`,
-        date: new Date().toISOString().slice(0, 10),
+        title: sessionTitle(),
+        date: new Date(session.startedAt).toISOString().slice(0, 10),
         transcript: els.transcript.value,
         // the minutes written by the Java backend's AI analysis
         formalMinutes: session.formalMinutes || '',
@@ -1641,6 +1846,8 @@ els.commitBtn.addEventListener('click', async () => {
           department: t.department,
           taskType: TYPE_TO_API[t.type] || 'ROUTINE',
           deadlineDays: t.deadlineDays,
+          dueDate: t.dueDate || '',
+          assignee: t.assignee || '',
           notes: t.notes || '',
         })),
       }),
@@ -1650,7 +1857,7 @@ els.commitBtn.addEventListener('click', async () => {
       // show the Java exception name + message (e.g. UnauthorizedActionException)
       throw new Error(`${data.exception || 'Error'}: ${data.message || res.status}`);
     }
-    els.commitBtn.textContent = tt('act.committed');
+    if (session.id === currentDraft) await discardCapture().catch(() => {});
     els.commitError.classList.add('sp-error--hidden');
     showToastPanel(tt('toast.committed'));
     // Tell any already-open localhost tab that tasks landed on the board —
@@ -1662,7 +1869,8 @@ els.commitBtn.addEventListener('click', async () => {
       for (const tab of tabs) {
         chrome.tabs.sendMessage(tab.id, {
           type: 'EXTENSION_COMMITTED',
-          tasks: data.tasks || [],
+          owner,
+          workspace,
           committedTasks: data.committedTasks || 0,
           meetingId: data.meetingId || '',
         }).catch(() => { /* tab not listening — it refreshes on focus */ });
@@ -1696,16 +1904,9 @@ clearBtn.textContent = tt('clear.btn');
 window.addEventListener('minitai:panellangchange', () => {
   clearBtn.textContent = tt('clear.btn');
 });
-clearBtn.addEventListener('click', () => {
-  if (!els.transcript.value) return;
+clearBtn.addEventListener('click', async () => {
   if (!window.confirm(tt('clear.confirm'))) return;
-  els.transcript.value = '';
-  updateCount();
-  tasks = [];
-  session.taskRows = [];
-  transcribedWords = 0;
-  saveSession();
-  els.resultsCard.classList.add('sp-card--hidden');
+  await discardCapture().catch(() => {});
   showMicStatus(tt('st.newSession'), 'live');
 });
 
@@ -1720,22 +1921,19 @@ if (sendLink) sendLink.parentElement.insertBefore(clearBtn, sendLink);
  * carries a flag telling the website to open the review flow immediately, so
  * the captured minutes become board tasks in one click. */
 async function stageHandoff(dest) {
-  session.transcript = els.transcript.value;
-  session.taskRows = tasks;
+  if (!draftScope() || !els.transcript.value.trim()) return null;
   session.participants = participants;
   session.speakingIdx = speakingIdx;
-  try {
-    await chrome.storage.local.set({
-      [STORE_KEY]: session,
-      'minitai.extensionHandoff': {
-        transcript: els.transcript.value,
-        at: Date.now(),
-        participants,
-        title: sessionTitle(),
-        openReview: dest === 'dashboard',
-      },
-    });
-  } catch { /* storage write failed — page shows its no-transcript hint */ }
+  saveSession();
+  const id = session.id;
+  await chrome.storage.local.set({
+    [HANDOFF_KEY]: {
+      id, owner: panelUser.username, workspace: panelUser.workspace.id,
+      transcript: els.transcript.value, at: Date.now(), participants,
+      title: sessionTitle(), openReview: dest === 'dashboard',
+    },
+  });
+  return id;
 }
 
 function sessionTitle() {
@@ -1748,13 +1946,14 @@ function sessionTitle() {
 
 sendLink?.addEventListener('click', async (e) => {
   e.preventDefault();
-  await stageHandoff('transcribe');
-  window.open('http://localhost:8090/transcribe.html?fromExtension=1', '_blank', 'noopener');
+  const id = await stageHandoff('transcribe').catch(() => null);
+  if (!id) { showToastPanel(tt(panelUser ? 'err.serverDown' : 'login.err.failed')); return; }
+  window.open(API_BASE + '/transcribe.html?fromExtension=' + encodeURIComponent(id), '_blank', 'noopener');
 });
 
 const openLink = document.querySelector('a[href="http://localhost:8090"]');
 openLink?.addEventListener('click', async (e) => {
   e.preventDefault();
-  await stageHandoff('dashboard');
-  window.open('http://localhost:8090/transcribe.html?fromExtension=1', '_blank', 'noopener');
+  const id = await stageHandoff('dashboard').catch(() => null);
+  window.open(API_BASE + '/transcribe.html' + (id ? '?fromExtension=' + encodeURIComponent(id) : ''), '_blank', 'noopener');
 });

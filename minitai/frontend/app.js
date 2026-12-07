@@ -48,7 +48,7 @@ MinitAITheme.apply();
  * 'minitai:deptschange' event. Falls back to the canonical four when
  * the server is unreachable. */
 const MinitAIDepts = {
-  API: 'http://localhost:8090',
+  API: '',
   cache: null,
   fetchedAt: 0,
   TTL: 30000,
@@ -107,7 +107,7 @@ const MinitAIDepts = {
       }
       const err = await res.json().catch(() => ({}));
       return { ok: false, message: err.message || `HTTP ${res.status}` };
-    }).catch(() => ({ ok: false, message: 'Could not reach the Java server on localhost:8090.' }));
+    }).catch(() => ({ ok: false, message: 'Could not reach the Java server.' }));
   },
 };
 // first refresh happens after MinitAI (the session) is defined below
@@ -151,6 +151,13 @@ const ICONS = {
   arrowRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
 };
 
+function readStoredSession() {
+  try {
+    const user = JSON.parse(localStorage.getItem('minitai.user') || 'null');
+    return user?.sessionToken ? user : null;
+  } catch { return null; }
+}
+
 /* ---------- Session state (persisted across screens) ----------
  * The session is also mirrored into localStorage as a broadcast for the
  * Chrome extension: its handoff.js content script reads
@@ -158,7 +165,7 @@ const ICONS = {
  * signing in or out on the website keeps the extension's login in step,
  * and vice versa — the extension login posts its session through the same
  * channel ('minitai.extensionUser' in chrome.storage.local). */const MinitAI = {
-  user: JSON.parse(localStorage.getItem('minitai.user') || 'null'),
+  user: readStoredSession(),
   // Timestamp of the last sign-in/out on the website; sessions stored before
   // this extension sync existed have no broadcast entry and count as 0, so
   // any extension login (always newer) supersedes them.
@@ -352,6 +359,7 @@ const ICONS = {
   },
 
   login(user) {
+    if (this.username() && this.username() !== user.username) MinitAIDrafts.clearAccount(this.username());
     this.user = user;
     this.lastSessionAt = Date.now();
     // start in the company Java picked; an account without one goes to "join a company"
@@ -368,16 +376,85 @@ const ICONS = {
     this.user.profilePhoto = photo;
     renderProfileAvatar(document.getElementById('topbarAvatar'), photo);
   },
-  logout() {
+  async logout() {
+    if (this.user?.sessionToken) {
+      try {
+        await fetch("/api/logout", { method: "POST", signal: AbortSignal.timeout(5000) });
+      } catch {
+        showToast({ title: t("session.logoutError") });
+        return;
+      }
+    }
+    this.clearSession();
+  },
+  clearSession({ preserveDrafts = false } = {}) {
+    if (!preserveDrafts) MinitAIDrafts.clearAccount(this.username());
     this.user = null;
     this.lastSessionAt = Date.now();
     localStorage.removeItem('minitai.user');
     // Broadcast the sign-out too — the extension mirrors it, and the
     // userBroadcast timestamp proves the website acted last.
-    localStorage.setItem('minitai.userBroadcast', JSON.stringify({ at: this.lastSessionAt, user: null }));
+    localStorage.setItem('minitai.userBroadcast', JSON.stringify({ at: this.lastSessionAt, user: null, preserveDrafts }));
     window.location.href = 'index.html';
   },
 };
+/* UI drafts belong to an account and workspace and expire 24 hours after editing. */
+const MinitAIDrafts = {
+  prefix: 'minitai.captureDraft.',
+  maxAge: 24 * 60 * 60 * 1000,
+
+  key(kind, username = MinitAI.username(), workspace = MinitAI.workspaceId()) {
+    if (!username || !workspace) return null;
+    return this.prefix + encodeURIComponent(username) + ':' + encodeURIComponent(workspace) + ':' + kind;
+  },
+
+  read(kind) {
+    const key = this.key(kind);
+    if (!key) return null;
+    try {
+      const entry = JSON.parse(localStorage.getItem(key) || 'null');
+      if (entry && Date.now() - entry.at < this.maxAge) return entry.value;
+      localStorage.removeItem(key);
+    } catch { localStorage.removeItem(key); }
+    return null;
+  },
+
+  write(kind, value) {
+    const key = this.key(kind);
+    if (!key) return false;
+    try {
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), value }));
+      return true;
+    } catch { return false; }
+  },
+
+  remove(kind) {
+    const key = this.key(kind);
+    if (key) localStorage.removeItem(key);
+  },
+
+  clearAccount(username) {
+    if (!username) return;
+    const prefix = this.prefix + encodeURIComponent(username) + ':';
+    for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
+  },
+
+  sweep() {
+    for (const key of ['minitai.pendingTranscript', 'minitai.reviewDraft', 'minitai.lastCommit', 'minitai.participants']) {
+      localStorage.removeItem(key); // These older entries have no reliable account owner.
+    }
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(this.prefix)) continue;
+      try {
+        const entry = JSON.parse(localStorage.getItem(key) || 'null');
+        if (entry && Date.now() - entry.at < this.maxAge) continue;
+      } catch { /* Discard malformed entries. */ }
+      localStorage.removeItem(key);
+    }
+  },
+};
+MinitAIDrafts.sweep();
+
 try {
   MinitAI.ws = JSON.parse(localStorage.getItem(MinitAI.wsKey()) || 'null');
 } catch { MinitAI.ws = null; }
@@ -386,12 +463,20 @@ try {
  * page shows and changes only that workspace's data. */
 (() => {
   const nativeFetch = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    if (typeof input === 'string' && input.startsWith(MinitAIDepts.API + '/api/') && !/[?&]ws=/.test(input)) {
-      const id = MinitAI.workspaceId();
-      if (id) input += (input.includes('?') ? '&' : '?') + 'ws=' + encodeURIComponent(id);
+  window.fetch = async (input, init) => {
+    if (typeof input !== 'string' || !input.startsWith('/api/')) return nativeFetch(input, init);
+    const url = new URL(input, location.origin);
+    const workspace = MinitAI.workspaceId();
+    if (workspace && !url.searchParams.has('ws')) url.searchParams.set('ws', workspace);
+    const headers = new Headers(init?.headers);
+    const token = MinitAI.user?.sessionToken;
+    if (token) headers.set('Authorization', 'Bearer ' + token);
+    const response = await nativeFetch(url, { ...init, headers });
+    if (url.pathname !== '/api/logout' && token && response.status === 401 && MinitAI.user?.sessionToken === token) {
+      const error = await response.clone().json().catch(() => ({}));
+      if (error.exception === 'SessionExpired') MinitAI.clearSession({ preserveDrafts: true });
     }
-    return nativeFetch(input, init);
+    return response;
   };
 })();
 MinitAIDepts.refresh(); // needs MinitAI.username() for guest sample data
@@ -411,9 +496,19 @@ window.addEventListener('message', (event) => {
   if (!msg || msg.source !== 'minitai-extension' || msg.type !== 'EXTENSION_USER_SESSION') return;
   const at = msg.at || 0;
   if (at <= MinitAI.lastSessionAt) return; // website acted more recently
-  if (!msg.user) return;
+  if (!msg.user) {
+    if (MinitAI.user) MinitAI.clearSession({ preserveDrafts: Boolean(msg.preserveDrafts) });
+    return;
+  }
+  if (!msg.user.sessionToken || msg.user.sessionToken === MinitAI.user?.sessionToken) return;
   MinitAI.login(msg.user);
   location.reload(); // re-render the shell/topbar with the signed-in user
+});
+
+window.addEventListener('storage', (event) => {
+  if (event.key !== 'minitai.user') return;
+  const current = readStoredSession();
+  if (current?.sessionToken !== MinitAI.user?.sessionToken) location.reload();
 });
 
 /* ---------- App shell ---------- */
@@ -1067,12 +1162,13 @@ const MinitAIWork = {
   },
 
   review(r) {
-    const head = r.kind === 'AI'
+    const advisory = r.kind === 'AI' && r.aiSource === 'OFFLINE_FALLBACK';
+    const head = advisory ? this.esc(t('r.advisory')) : r.kind === 'AI'
       ? `${this.esc(t('r.ai'))}: <span class="tabular">${this.esc(t('r.score', { score: r.score, pass: r.passScore }))}</span>`
       : this.esc(t(r.passed ? 'r.approvedBy' : 'r.returnedBy', { name: r.reviewerName || r.reviewer }));
-    let html = `<div class="work-review ${r.passed ? 'is-pass' : 'is-fail'}">
+    let html = `<div class="work-review ${advisory ? '' : r.passed ? 'is-pass' : 'is-fail'}">
       <div class="work-review__head">${head}</div><div class="work-review__time">${this.esc(r.timestamp)}</div>`;
-    if (r.kind === 'AI' && r.aiSource === 'OFFLINE_FALLBACK') html += `<p class="work-note">${this.esc(t('r.offline'))}</p>`;
+    if (advisory) html += `<p class="work-note">${this.esc(t('r.offline'))}</p>`;
     if (r.feedback) html += `<p class="work-review__label">${this.esc(t('r.feedback'))}</p><p class="work-text">${this.esc(r.feedback)}</p>`;
     if (r.checks && r.checks.length) {
       html += `<p class="work-review__label">${this.esc(t('r.checks'))}</p><ul class="work-checks">`
@@ -1192,8 +1288,13 @@ const MinitAIWork = {
           link: box.querySelector('#workLinkInput').value, lang: MinitAILang.lang,
         });
         const ai = (res.submission.reviews || [])[0];
-        if (ai) showToast({ title: this.esc(t(ai.passed ? 'submitted.pass' : 'submitted.fail', { score: ai.score })),
-          message: res.fallbackMessage ? this.esc(res.fallbackMessage) : '', type: ai.passed ? 'success' : 'info', timeout: 6000 });
+        if (ai) {
+          const advisory = ai.aiSource === 'OFFLINE_FALLBACK';
+          const title = advisory ? t('submitted.advisory')
+            : t(ai.passed ? 'submitted.pass' : 'submitted.fail', { score: ai.score });
+          showToast({ title: this.esc(title), message: advisory ? this.esc(t('r.offline')) : '',
+            type: advisory || ai.passed ? 'success' : 'info', timeout: 6000 });
+        }
         onChange();
       } catch (err) {
         btn.disabled = false;
