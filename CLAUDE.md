@@ -106,8 +106,8 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   `reports/*_weekly_*.txt`) and an `.ics` calendar export. The task page has a Board / Timeline view
   (tasks grouped by the meeting they came from).
 - **Work review** (`Submission`, `Review` → `AIReview`/`HumanReview`, `ReviewCriteria`, `SubmissionReviewer`;
-  `submissions.txt`, `reviews.txt`, `review_criteria.txt` per workspace; extension Workspace tab in
-  `chrome-extension/workspace-panel.js`): the owner of a task (an unassigned task is taken on submit) hands in
+  `submissions.txt`, `reviews.txt`, `review_criteria.txt` per workspace; web page `frontend/work.html`,
+  NOT in the extension, which is for meeting capture only): the owner of a task (an unassigned task is taken on submit) hands in
   work; ILMU AI scores it against the department's criteria, the task and its meeting minutes (offline: Java
   keyword check); score >= `AIReview.PASS_SCORE` goes to a manager, else back with suggestions (the submitter
   may send it on anyway, flagged `forced`). Managers approve (task COMPLETED) or return it (feedback required).

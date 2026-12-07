@@ -143,6 +143,7 @@ const ICONS = {
   help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.1-2.5 3.6"/><circle cx="12" cy="17" r="0.4" fill="currentColor"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18"/><path d="M8 2.5v4M16 2.5v4"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>',
+  review: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="m9 13 2 2 4-4"/></svg>',
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/></svg>',
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 20.5l1.6-4.3A8 8 0 0 1 3.6 11.5 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/></svg>',
@@ -424,6 +425,7 @@ function renderShell(activeId) {
             ${MinitAI.isPersonal()
               ? navLink('board', 'check', 'shell.nav.myTasks', 'My tasks', 'board.html')
               : navLink('board', 'departments', 'shell.nav.board', 'Department board', 'board.html')}
+            ${navLink('work', 'review', 'shell.nav.work', 'Work review', 'work.html')}
             ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
             ${navLink('ask', 'ask', 'shell.nav.ask', 'Ask MinitAI', 'ask.html')}
             ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}
@@ -601,7 +603,7 @@ const MinitAIWorkspaces = {
         if (!w || w.id === cur.id) { this.toggleMenu(false); return; }
         // stay on the same kind of page; the team page needs a team
         const page = location.pathname.split('/').pop() || 'dashboard.html';
-        const keep = ['dashboard.html', 'history.html', 'ask.html', 'team.html', 'transcribe.html', 'insights.html'];
+        const keep = ['dashboard.html', 'history.html', 'ask.html', 'team.html', 'transcribe.html', 'insights.html', 'work.html'];
         let target = keep.includes(page) ? page : 'dashboard.html';
         if (target === 'transcribe.html' && !w.canManage) target = 'dashboard.html';
         MinitAI.switchWorkspace(w, target);
@@ -711,6 +713,7 @@ const MinitAIComments = {
             <p class="modal__sub">${escapeHtmlApp(task.taskId)} · ${escapeHtmlApp(task.department || '')} · ${MinitAI.dueChip(task)}</p>
           </div>
           <div class="comments__head-actions">
+            <a class="link-btn" id="workLink" href="work.html?task=${encodeURIComponent(task.taskId)}" hidden>${ICONS.review}<span>${escapeHtmlApp(t('task.submitWork'))}</span></a>
             <button type="button" class="link-btn link-btn--muted" id="editBtn" hidden>${ICONS.pencil}<span>${escapeHtmlApp(t('task.edit'))}</span></button>
             <button type="button" class="icon-btn" data-close aria-label="${escapeAttr(t('chat.close'))}">${ICONS.x}</button>
           </div>
@@ -761,6 +764,8 @@ const MinitAIComments = {
           this.task = data.task;
           this.overlay.querySelector('#commentsTitle').textContent = data.task.title;
           this.overlay.querySelector('#editBtn').hidden = !(data.canManage && MinitAI.canEdit());
+          // open work can be handed in for review on the Work review page (Java decides who may)
+          this.overlay.querySelector('#workLink').hidden = !(MinitAI.canEdit() && data.task.status !== 'COMPLETED');
           await this.renderOwner(data.task, !!data.canManage);
         }
         return items.length;
