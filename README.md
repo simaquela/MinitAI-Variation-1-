@@ -1,25 +1,31 @@
 # MinitAI
 
-**[Open MinitAI on Render](https://minitai-variation-1.onrender.com/)** · **[Download the judging ZIP](docs/downloads/MinitAI-Judging.zip?raw=1)**
-
-Choose **Log in as guest** on Render to explore the sample workspace.
-
-## Enable the Chrome extension
-
-1. Extract the judging ZIP. Install **JDK 17 or newer**, run `start-minitai.bat` on Windows, and leave the server window open. The Chrome companion uses the local app at [http://localhost:8090](http://localhost:8090). On macOS or Linux, use the [terminal commands below](#start-the-app).
-2. Open `chrome://extensions` in desktop Chrome. Enable **Developer mode**, click **Load unpacked**, and select the extracted `MinitAI/minitai/chrome-extension` folder that contains `manifest.json`.
-3. Open **MinitAI Meeting Companion** from the Chrome Extensions menu and sign in with `admin` / `admin123` on the fresh local demo.
-4. In a Google Meet, Microsoft Teams or Zoom test meeting, turn on captions and enable **Sync live captions** in the side panel. Click **Send transcript to web app**, then review and save the draft locally. The caption demo works without an ILMU API key.
-
-For live audio, configure ILMU and enable **Share tab audio** when selecting the meeting tab to include remote speakers.
+**[Open MinitAI on Render](https://minitai-variation-1.onrender.com/)** · **[Download the judging ZIP](docs/downloads/MinitAI-Judging.zip?raw=1)** · **[Enable the Chrome extension](#enable-the-chrome-extension)**
 
 MinitAI turns meeting transcripts into editable minutes and action items. It supports Bahasa Melayu, English, Manglish and Chinese. Review the draft before saving it to a private **Personal** workspace or a company workspace. Company tasks go to the Marketing, Finance, Engineering or Operations board.
 
 ## Evaluator walkthrough
 
-### Start the app
+### Option A — Use the hosted website
 
-Install **JDK 17 or newer** and make sure `java` and `javac` are available in your terminal. On Windows, double-click [start-minitai.bat](start-minitai.bat), or run these commands from the project root.
+1. Open [MinitAI on Render](https://minitai-variation-1.onrender.com/). This option runs entirely in your browser.
+2. To browse sample data, choose **Log in as guest**. Open **Meeting history** to read sample minutes or **Department board** to see the sample tasks. Guest access is read-only.
+3. To try saving a meeting, choose **Create an account** on the sign-in page and select **Meeting Host / Manager**. Use your **Personal** workspace and follow the [sample meeting walkthrough](#sample-meeting-walkthrough) below.
+
+The hosted demo uses offline drafting. Render Free may take a moment to wake up, and hosted accounts and meetings reset after a server restart or redeploy.
+
+### Option B — Download and run on localhost
+
+Use this option to test the Chrome extension or the local demo accounts.
+
+#### Start the app
+
+1. Download and extract the judging ZIP, or extract the full repository from **Code → Download ZIP** on GitHub. Open the extracted project folder containing `start-minitai.bat` and the `minitai/` folder.
+2. Install **JDK 17 or newer** and make sure `java` and `javac` work in your terminal.
+3. On Windows, double-click **`start-minitai.bat`** in the extracted project folder. It compiles MinitAI, starts the server, and opens the browser. If the browser does not open, go to [http://localhost:8090](http://localhost:8090).
+4. Leave the server window open. On the local sign-in page, choose **Demo quick login** or sign in with `admin` / `admin123`. Then try the extension or the sample meeting walkthrough.
+
+On macOS or Linux, open a terminal in the extracted project folder and run the following commands. Then open [http://localhost:8090](http://localhost:8090).
 
 ```sh
 cd minitai
@@ -27,11 +33,20 @@ javac --release 17 -encoding UTF-8 -d out -sourcepath src src/minitai/server/App
 java -cp out minitai.server.AppServer
 ```
 
-Open [http://localhost:8090](http://localhost:8090). Keep the terminal open while using the app. Enter `0` at the main console menu to stop the server.
+Enter `0` at the main console menu to stop the server.
 
 You can paste a transcript and draft minutes and tasks offline. For live ILMU transcription and AI drafting, copy `minitai/config.example.txt` to `minitai/config.txt`, set `ILMU_API_KEY` and restart. The Windows launcher creates this config file if it is missing. Keep your key private. If you change `SERVER_PORT`, open the web app on that port.
 
-### Demo sign-ins
+#### Enable the Chrome extension
+
+1. With the local server running, enter `chrome://extensions` in desktop Chrome.
+2. Turn on **Developer mode**, click **Load unpacked**, and select `minitai/chrome-extension` inside the extracted project. Select the folder that contains `manifest.json`.
+3. Open **MinitAI Meeting Companion** from Chrome’s Extensions menu and sign in with `admin` / `admin123`.
+4. Turn on captions in a Google Meet, Microsoft Teams, or Zoom test meeting. Enable **Sync live captions** in the side panel, then click **Send transcript to web app** to review and save it locally. This caption demo works without an ILMU API key.
+
+For live audio, configure ILMU and enable **Share tab audio** when selecting the meeting tab to include remote speakers.
+
+#### Demo sign-ins
 
 Use **Demo quick login** to try the full workflow as the demo manager. Use **Log in as guest** to browse sample meetings and tasks in read-only mode without a password.
 
@@ -42,6 +57,10 @@ Use **Demo quick login** to try the full workflow as the demo manager. Use **Log
 | `staff` | `staff123` | Marketing employee |
 
 ![Sign-in page with Demo Quick Login and Login as guest below the sign-in form](docs/screenshots/01-sign-in.png)
+
+## Sample meeting walkthrough
+
+Use these steps with a hosted account in **Personal** or with the local demo account. The screenshots show the local company workspace, so some labels differ in **Personal**.
 
 ### 1. Choose a workspace and add a transcript
 
@@ -67,7 +86,7 @@ The saved meeting opens in **Meeting history**, where you can see the minutes, s
 
 ![Meeting history displaying the saved meeting and its minutes](docs/screenshots/04-history.png)
 
-Open **Department board** to see company tasks by department. Choose **View details** on a card to see its owner, due date, notes and activity. Use **Mark done** where your role allows it. In **Personal**, the task view groups work by due date. Company employees can open an assigned task from **My tasks** and submit their work for review. Use **Ask MinitAI** for questions about workspace meetings and tasks, or **Insights** for a progress summary.
+Open **Department board** to find the tasks in your current workspace. Choose **View details** on a card to see its owner, due date, notes and activity. Use **Mark done** where your role allows it. Company employees can open an assigned task from **My tasks** and submit their work for review. Use **Ask MinitAI** for questions about workspace meetings and tasks, or **Insights** for a progress summary.
 
 ![Company task board with saved tasks grouped by Marketing, Finance, Engineering and Operations](docs/screenshots/05-board.png)
 
