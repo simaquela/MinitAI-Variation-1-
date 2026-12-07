@@ -10,8 +10,8 @@
   <div class="page" id="page">
     <header class="page-head">
       <div>
-        <h1 class="page__title" data-i18n="board.title">Department board</h1>
-        <p class="page__subtitle" data-i18n="board.sub">Each department can hold up to 5 open tasks, so nobody is overloaded.</p>
+        <h1 class="page__title" id="boardPageTitle">Department board</h1>
+        <p class="page__subtitle" id="boardPageSub">Each department can hold up to 5 open tasks, so nobody is overloaded.</p>
       </div>
       <div class="page-head__actions">
         <button type="button" class="btn btn--ghost" id="renameDeptBtn" onclick="openDepartmentRenameModal()" hidden>
@@ -66,7 +66,7 @@
 
     /* The dashboard preview links here with #dept-<key>: scroll that lane into view. */
     function focusDepartmentFromHash() {
-      const id = decodeURIComponent(location.hash.slice(1));
+      const id = decodeURIComponent(location.hash.slice(1)); // dept-<key> or lane-<bucket>
       if (!id) return;
       const lane = document.getElementById(id);
       if (lane) {
@@ -78,8 +78,50 @@
       }
     }
 
-    function renderBoard() {
+    /* Personal workspace: everything is the owner's own, so lanes follow the due date
+     * (Java's dueBucket) instead of departments; the department is a tag on the card. */
+    const PERSONAL_LANES = [
+      { key: 'OVERDUE', label: 'focus.group.overdue' },
+      { key: 'TODAY', label: 'focus.group.today' },
+      { key: 'THIS_WEEK', label: 'focus.group.week' },
+      { key: 'LATER', label: 'focus.group.later' },
+      { key: 'DONE', label: 'my.lane.done' },
+    ];
+    const DONE_SHOWN = 6;
+    let showAllDone = false;
+
+    function renderPersonalBoard() {
+      const all = [];
+      departments.forEach(dep => dep.tasks.forEach(task => all.push(task)));
       const board = document.getElementById('board');
+      board.classList.add('board--personal');
+      board.innerHTML = PERSONAL_LANES.map(lane => {
+        let tasks = all.filter(task => task.dueBucket === lane.key);
+        if (lane.key === 'DONE') {
+          tasks.sort((a, b) => String(b.completedDate || '').localeCompare(String(a.completedDate || '')));
+        } else {
+          tasks.sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
+        }
+        const total = tasks.length;
+        const hidden = lane.key === 'DONE' && !showAllDone ? Math.max(0, total - DONE_SHOWN) : 0;
+        if (hidden) tasks = tasks.slice(0, DONE_SHOWN);
+        return `
+          <section class="lane lane--${lane.key.toLowerCase()}" id="lane-${lane.key}" aria-label="${esc(t(lane.label))}">
+            <header class="lane__head">
+              <span class="lane__name">${esc(t(lane.label))}</span>
+              <span class="lane__count">${total}</span>
+            </header>
+            <div class="lane__list">${tasks.map(task => cardHtml(task, true)).join('') || `<p class="lane__empty">${esc(t('my.lane.empty'))}</p>`}
+              ${hidden ? `<button type="button" class="link-btn lane__more" onclick="showAllDone = true; renderBoard();">${esc(t('my.lane.more', { n: hidden }))}</button>` : ''}
+            </div>
+          </section>`;
+      }).join('');
+    }
+
+    function renderBoard() {
+      if (MinitAI.isPersonal()) { renderPersonalBoard(); return; }
+      const board = document.getElementById('board');
+      board.classList.remove('board--personal');
       board.innerHTML = departments.map(dep => {
         const active = dep.pendingCount; // counted by the Java backend
         const isFull = active >= dep.capacity;
@@ -90,8 +132,24 @@
           const db = b.status === 'COMPLETED' ? 1 : 0;
           return da - db || (a.daysLeft ?? 0) - (b.daysLeft ?? 0);
         });
-        // NOTE: task objects are named `task` — a `t` parameter would shadow t().
-        const cards = tasks.map(task => {
+        const cards = tasks.map(task => cardHtml(task, false)).join('');
+
+        const key = dep.routingKey || dep.name;
+        return `
+          <section class="lane ${isFull ? 'is-full' : ''}" id="dept-${esc(key)}" aria-label="${esc(dep.name)}">
+            <header class="lane__head">
+              <a class="lane__name" href="department.html?dept=${encodeURIComponent(key)}" title="${esc(t('dash.col.viewDept', { name: dep.name }))}">${esc(dep.name)}</a>
+              <span class="lane__count ${isFull ? 'is-full' : ''}">${esc(t('board.count', { n: active, cap: dep.capacity }))}</span>
+            </header>
+            <div class="capacity-bar" role="img" aria-label="${esc(t('board.count', { n: active, cap: dep.capacity }))}"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
+            <div class="lane__list">${cards || `<p class="lane__empty">${esc(t('dash.noTasks'))}</p>`}</div>
+          </section>`;
+      }).join('');
+    }
+
+    /* One task card. showDept: the Personal view tags each card with its department.
+     * NOTE: task objects are named `task` — a `t` parameter would shadow t(). */
+    function cardHtml(task, showDept) {
           const done = task.status === 'COMPLETED';
           return `
           <article class="task-card ${done ? 'is-done' : ''} ${MinitAI.isMine(task) && !done ? 'is-mine' : ''}" data-id="${esc(task.taskId)}">
@@ -100,6 +158,7 @@
               ${MinitAI.dueChip(task)}
             </div>
             <h3 class="task-card__title">${esc(task.title)}</h3>
+            ${showDept ? `<p class="task-card__dept">${esc(task.department || '')}</p>` : ''}
             ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
             ${MinitAI.ownerChip(task) ? `<div class="task-card__owner">${MinitAI.ownerChip(task)}</div>` : ''}
             <div class="task-card__actions">
@@ -120,19 +179,6 @@
               ${task.notes ? `<div class="task-card__detail-quote"><strong>${esc(t('task.notes'))}</strong> ${esc(task.notes)}</div>` : ''}
             </div>
           </article>`;
-        }).join('');
-
-        const key = dep.routingKey || dep.name;
-        return `
-          <section class="lane ${isFull ? 'is-full' : ''}" id="dept-${esc(key)}" aria-label="${esc(dep.name)}">
-            <header class="lane__head">
-              <a class="lane__name" href="department.html?dept=${encodeURIComponent(key)}" title="${esc(t('dash.col.viewDept', { name: dep.name }))}">${esc(dep.name)}</a>
-              <span class="lane__count ${isFull ? 'is-full' : ''}">${esc(t('board.count', { n: active, cap: dep.capacity }))}</span>
-            </header>
-            <div class="capacity-bar" role="img" aria-label="${esc(t('board.count', { n: active, cap: dep.capacity }))}"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
-            <div class="lane__list">${cards || `<p class="lane__empty">${esc(t('dash.noTasks'))}</p>`}</div>
-          </section>`;
-      }).join('');
     }
 
     /* Expand / collapse a task card's detail explanation. */
@@ -205,10 +251,18 @@
 
     /* ---------- Boot ---------- */
     renderShell('board');
-    if (MinitAI.canManage()) document.getElementById('renameDeptBtn').hidden = false;
+    /* Personal: "My tasks" by due date; teams: the department board with its 5-task limit. */
+    function renderHeader() {
+      const personal = MinitAI.isPersonal();
+      document.getElementById('boardPageTitle').textContent = t(personal ? 'my.title' : 'board.title');
+      document.getElementById('boardPageSub').textContent = t(personal ? 'my.sub' : 'board.sub');
+      document.title = t(personal ? 'doc.myTasks' : 'doc.board');
+    }
+    renderHeader();
+    if (MinitAI.canManage() && !MinitAI.isPersonal()) document.getElementById('renameDeptBtn').hidden = false;
     loadBoard();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) loadBoard(); });
-    window.addEventListener('minitai:langchange', () => { if (departments.length) renderBoard(); });
+    window.addEventListener('minitai:langchange', () => { renderHeader(); if (departments.length) renderBoard(); });
     window.addEventListener('minitai:deptschange', () => loadBoard());
   </script>
 </body>

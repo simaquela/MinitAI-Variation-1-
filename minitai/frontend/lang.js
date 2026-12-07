@@ -10,6 +10,14 @@ const MINITAI_LANG_KEY = 'minitai.lang';
 
 const I18N = {
   en: {
+    "shell.nav.myTasks": "My tasks",
+    "my.title": "My tasks",
+    "my.sub": "Everything in your Personal workspace, by due date. The department is shown on each card.",
+    "my.lane.done": "Done",
+    "my.lane.empty": "Nothing here",
+    "my.lane.more": "Show {n} more",
+    "my.open": "Open my tasks",
+    "doc.myTasks": "My Tasks · MinitAI",
     "dash.mine.title": "My work",
     "dash.mine.none": "Nothing assigned to you",
     "dash.mine.noneTeam": "Take a free task on the board when you have time.",
@@ -719,6 +727,14 @@ const I18N = {
   },
 
   ms: {
+    "shell.nav.myTasks": "Tugasan saya",
+    "my.title": "Tugasan saya",
+    "my.sub": "Semua tugasan dalam ruang kerja Peribadi anda, mengikut tarikh akhir. Jabatan ditunjukkan pada setiap kad.",
+    "my.lane.done": "Selesai",
+    "my.lane.empty": "Tiada apa-apa",
+    "my.lane.more": "Tunjuk {n} lagi",
+    "my.open": "Buka tugasan saya",
+    "doc.myTasks": "Tugasan Saya · MinitAI",
     "dash.mine.title": "Kerja saya",
     "dash.mine.none": "Tiada tugasan untuk anda",
     "dash.mine.noneTeam": "Ambil tugasan bebas di papan apabila anda ada masa.",
@@ -1427,6 +1443,14 @@ const I18N = {
     'hist.loadFail': 'Tidak dapat memuatkan arkib mesyuarat daripada bahagian belakang Java di localhost:8090.',
   },
   zh: {
+    "shell.nav.myTasks": "我的任务",
+    "my.title": "我的任务",
+    "my.sub": "个人工作区里的所有任务，按截止时间排列。每张卡片上标有所属部门。",
+    "my.lane.done": "已完成",
+    "my.lane.empty": "暂无任务",
+    "my.lane.more": "再显示 {n} 项",
+    "my.open": "打开我的任务",
+    "doc.myTasks": "我的任务 · MinitAI",
     "dash.mine.title": "我的工作",
     "dash.mine.none": "没有指派给你的任务",
     "dash.mine.noneTeam": "有空时可以在看板上接一项无人负责的任务。",

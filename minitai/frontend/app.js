@@ -196,6 +196,11 @@ const ICONS = {
   },
 
   /** May create meetings, delete tasks and rename departments here (team managers, Personal owner). */
+  /** True in the private Personal workspace, where every task is the owner's own. */
+  isPersonal() {
+    return !!this.ws && this.ws.kind === 'PERSONAL';
+  },
+
   canManage() {
     if (this.ws) return !!this.ws.canManage;
     return !!this.user && String(this.user.role || '').startsWith('Meeting Host');
@@ -404,7 +409,9 @@ function renderShell(activeId) {
           </div>
           <div class="sidebar__nav">
             ${navLink('dashboard', 'dashboard', 'shell.nav.dashboard', 'Dashboard', 'dashboard.html')}
-            ${navLink('board', 'departments', 'shell.nav.board', 'Department board', 'board.html')}
+            ${MinitAI.isPersonal()
+              ? navLink('board', 'check', 'shell.nav.myTasks', 'My tasks', 'board.html')
+              : navLink('board', 'departments', 'shell.nav.board', 'Department board', 'board.html')}
             ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
             ${navLink('ask', 'ask', 'shell.nav.ask', 'Ask MinitAI', 'ask.html')}
             ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}

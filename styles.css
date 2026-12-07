@@ -2404,3 +2404,14 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
 @media (max-width: 640px) {
   .dash-today { grid-template-columns: 1fr; gap: var(--space-3); }
 }
+
+/* ---- board.html in Personal: "My tasks" lanes by due date ---- */
+.board--personal { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.board--personal .lane__count { font-weight: 600; }
+.lane--overdue .lane__name { color: var(--red-600); }
+.lane--done { opacity: .9; }
+.task-card__dept { margin: -2px 0 6px; font-size: 12.5px; color: var(--ink-muted); }
+.lane__more { align-self: flex-start; font-size: 13px; }
+@media (max-width: 1280px) { .board--personal { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .board--personal { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .board--personal { grid-template-columns: 1fr; } }

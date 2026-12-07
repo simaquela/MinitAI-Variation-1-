@@ -268,7 +268,7 @@
                     : '<span class="check-btn check-btn--static" aria-hidden="true"></span>'}
                   <div class="focus-row__main">
                     <span class="focus-row__title">${esc(task.title)}</span>
-                    <span class="focus-row__meta">${esc(task.department)} · ${esc(MinitAI.typeLabel(task))} · ${esc(task.taskId)}${task.assignee && focusMode !== 'mine' ? ' · ' + esc(task.assigneeName || task.assignee) : ''}</span>
+                    <span class="focus-row__meta">${esc(task.department)} · ${esc(MinitAI.typeLabel(task))} · ${esc(task.taskId)}${task.assignee && focusMode !== 'mine' && !MinitAI.isPersonal() ? ' · ' + esc(task.assigneeName || task.assignee) : ''}</span>
                   </div>
                   ${MinitAI.dueChip(task)}
                 </li>`).join('')}
@@ -279,7 +279,32 @@
 
     /* One row per department: how full it is, what is overdue and the next task due.
      * Counts and order come from the Java backend; this only picks what to show. */
+    /* Personal workspace: the side panel counts my tasks by due date instead of departments. */
+    function renderMyTasksPreview() {
+      const all = [];
+      departments.forEach(dep => dep.tasks.forEach(task => all.push(task)));
+      const rows = [
+        { key: 'OVERDUE', label: 'focus.group.overdue', alert: true },
+        { key: 'TODAY', label: 'focus.group.today' },
+        { key: 'THIS_WEEK', label: 'focus.group.week' },
+        { key: 'LATER', label: 'focus.group.later' },
+        { key: 'DONE', label: 'my.lane.done' },
+      ];
+      document.getElementById('boardTitle').textContent = t('my.title');
+      document.getElementById('openBoardBtn').querySelector('span').textContent = t('my.open');
+      document.getElementById('boardPreview').innerHTML = rows.map(r => {
+        const n = all.filter(task => task.dueBucket === r.key).length;
+        return `<a class="side-row" href="board.html#lane-${r.key}">
+            <span class="side-row__title ${r.alert && n ? 'side-panel__alert' : ''}">${esc(t(r.label))}</span>
+            <span class="side-row__value">${n}</span>
+          </a>`;
+      }).join('');
+    }
+
     function renderBoardPreview() {
+      if (MinitAI.isPersonal()) { renderMyTasksPreview(); return; }
+      document.getElementById('boardTitle').textContent = t('board.title');
+      document.getElementById('openBoardBtn').querySelector('span').textContent = t('board.open');
       const box = document.getElementById('boardPreview');
       box.innerHTML = departments.map(dep => {
         const active = dep.pendingCount;
