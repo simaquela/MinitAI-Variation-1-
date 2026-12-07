@@ -19,10 +19,10 @@ async function test() {
   let server;
   let output;
   const sessions = {};
-  async function stop() {
+  async function stop(input = '0' + String.fromCharCode(10)) {
     if (!server || server.exitCode !== null) return;
     const done = new Promise(resolve => server.once('close', resolve));
-    server.stdin.end('0\n');
+    server.stdin.end(input);
     const timeout = setTimeout(() => server.kill(), 2500);
     await done;
     clearTimeout(timeout);
@@ -31,7 +31,10 @@ async function test() {
     output = '';
     server = spawn(java, ['-Dminitai.legacyCharset=windows-1252', '-cp', out, 'minitai.server.AppServer'], { cwd: dir, stdio: 'pipe' });
     server.on('error', err => { output += err.message; });
-    for (const stream of [server.stdout, server.stderr]) stream.on('data', data => { output += data; });
+    for (const stream of [server.stdout, server.stderr]) {
+      stream.setEncoding('utf8');
+      stream.on('data', data => { output += data; });
+    }
     for (let retry = 0; retry < 80; retry++) {
       if (output.includes('MinitAI server running')) return;
       await new Promise(resolve => setTimeout(resolve, 100));
@@ -74,10 +77,12 @@ async function test() {
     const legacy = await login('admin', 'admin123');
     assert.equal(legacy.fullName, 'André Admin');
     await login('staff', 'staff123');
+    await login('lead', 'lead123');
     await request('dashboard?ws=T-1&username=admin', null, undefined, 401);
     const guest = await request('login/guest', null, {});
     sessions.guest = guest.sessionToken;
     await request('dashboard', 'guest');
+    await request('ask', 'guest', { question: 'What is due this week?' });
     await request('meetings/commit?ws=T-1', 'guest', { username: 'admin' }, 403);
     await request('logout', 'guest', {});
     await request('dashboard', 'guest', undefined, 401);
@@ -142,6 +147,13 @@ async function test() {
     await request('meetings/commit?ws=T-1', 'admin', {
       ...commit, title: 'Full department', tasks: Array.from({ length: 5 }, (_, i) => ({ ...task, title: 'Extra ' + i })),
     }, [400, 409]);
+    const capacity = await request('capacity/check?ws=T-1', 'lead', {
+      tasks: [{ title: 'Foreign task fixture', department: 'Finance' }],
+    });
+    assert.deepEqual(capacity.departments.map(item => item.name), ['Marketing']);
+    await request('capacity/advice?ws=T-1', 'lead', { department: 'Finance' }, 403);
+    const weekly = await request('report/weekly?ws=T-1', 'staff', {});
+    assert.ok(!JSON.stringify(weekly).includes('Budget 财务'));
     const staff = await request('dashboard?ws=T-1', 'staff');
     const staffJson = JSON.stringify(staff);
     assert.ok(staffJson.includes(task.title));
@@ -216,9 +228,13 @@ async function test() {
     await login('admin', 'admin123');
     await new Promise(resolve => setTimeout(resolve, 1100));
     await request('session', 'admin', undefined, 401);
+    await stop(['1', 'staff', 'staff123', '1', '4', created.meetingId, '0', '0', ''].join(String.fromCharCode(10)));
+    assert.match(output, /Siapkan poster 海报/);
+    assert.doesNotMatch(output, /Budget|InvalidCredentialsException/);
+    assert.match(output, /Goodbye/);
     console.log('Passed write-failure rollback, journal recovery after restart, and idempotent meeting and human approval retries.');
     console.log('Passed session issuance, expiry, logout, guest restrictions, restart revocation, companion origin, and server-derived identity.');
-    console.log('Passed alternate port, Scanner shutdown, offline analysis, workspace routing, capacity, department isolation, and UTF-8 / owner / date persistence after restart.');
+    console.log('Passed alternate port, Scanner sign-in, board and meeting history, offline analysis, workspace routing, capacity, department isolation, and UTF-8 / owner / date persistence after restart.');
   } finally {
     await stop();
     await fs.rm(dir, { recursive: true, force: true });

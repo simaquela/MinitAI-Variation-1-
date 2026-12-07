@@ -41,7 +41,7 @@ public class ConsoleMenu {
     private FileManager fileManager; // data of the current workspace (sample data for guests)
     private Workspace current;       // workspace the logged-in user is working in
     private final AIHelper aiHelper;
-    private final Scanner scanner = new Scanner(System.in);
+    private final Scanner scanner = new Scanner(System.in, java.nio.charset.StandardCharsets.UTF_8);
 
     public ConsoleMenu(WorkspaceService workspace, AIHelper aiHelper) {
         this.workspace = workspace;
@@ -208,7 +208,7 @@ public class ConsoleMenu {
             if (choice == null) return;
             try {
                 switch (choice) {
-                    case 1: showBoard(); break;
+                    case 1: showBoard(user); break;
                     case 2: showHistory(user, workspace.searchMeetings(user, current, "")); break;
                     case 3: searchMeetings(user); break;
                     case 4: showMeeting(user); break;
@@ -217,7 +217,7 @@ public class ConsoleMenu {
                     case 7: printReport(workspace.exportSummaryReport(user, current)); break;
                     case 8: newMeeting(user); break;   // a Department Lead gets UnauthorizedActionException
                     case 9: deleteTask(user); break;   // a Department Lead gets UnauthorizedActionException
-                    case 10: showFocus(); break;
+                    case 10: showFocus(user); break;
                     case 11: askQuestion(user); break;
                     case 12: switchWorkspace(user); break;
                     case 13: teamChannel(user); break;
@@ -246,12 +246,13 @@ public class ConsoleMenu {
 
     // ---------------- viewing ----------------
 
-    /** Prints every department with its tasks (priority uses polymorphism). */
-    private void showBoard() {
+    /** Prints the departments this caller can read, with polymorphic task priorities. */
+    private void showBoard(User user) {
         fileManager.rebuildDepartmentTasks();
         Department[] departments = fileManager.getDepartments();
         for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
             Department dept = departments[d];
+            if (!current.canSeeDepartment(user, dept.getRoutingKey())) continue;
             System.out.println(LINE);
             System.out.println(dept.getName() + "  [" + dept.getPendingCount() + "/" + Department.CAPACITY
                     + " pending" + (dept.isFull() ? " - FULL" : "") + "]");
@@ -272,8 +273,9 @@ public class ConsoleMenu {
     }
 
     /** Overdue, due-today and due-this-week tasks, most urgent first (sorted in FileManager). */
-    private void showFocus() {
+    private void showFocus(User user) {
         Task[] open = fileManager.getOpenTasksByDueDate();
+        open = WorkspaceService.visibleTasks(user, current, open, open.length);
         System.out.println(LINE);
         System.out.println("TODAY'S FOCUS - " + Task.today());
         System.out.println(LINE);

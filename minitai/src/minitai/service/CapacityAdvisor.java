@@ -3,6 +3,8 @@ package minitai.service;
 import minitai.exception.AIServiceException;
 import minitai.model.Department;
 import minitai.model.Task;
+import minitai.model.User;
+import minitai.model.Workspace;
 import minitai.storage.FileManager;
 
 /**
@@ -30,16 +32,21 @@ public class CapacityAdvisor {
      * @param incomingDepts department (display name or routing key) of each new task
      * @param closingIds    earlier tasks the meeting will close (they free a slot)
      */
-    public static CapacityCheck check(FileManager data, String[] incomingDepts, int incomingCount,
+    public static CapacityCheck check(User user, Workspace workspace, FileManager data, String[] incomingDepts, int incomingCount,
                                       String[] closingIds, int closingCount) {
         data.rebuildDepartmentTasks();
-        int n = data.getDepartmentCount();
+        int n = 0;
+        for (int i = 0; i < data.getDepartmentCount(); i++) {
+            if (workspace.canLeadDepartment(user, data.getDepartments()[i].getRoutingKey())) n++;
+        }
         String[] names = new String[n];
         int[][] counts = new int[n][CapacityCheck.COLUMNS];
-        for (int d = 0; d < n; d++) {
-            Department dept = data.getDepartments()[d];
-            names[d] = dept.getName();
-            counts[d][CapacityCheck.PENDING] = dept.getPendingCount();
+        int row = 0;
+        for (int i = 0; i < data.getDepartmentCount(); i++) {
+            Department dept = data.getDepartments()[i];
+            if (!workspace.canLeadDepartment(user, dept.getRoutingKey())) continue;
+            names[row] = dept.getName();
+            counts[row++][CapacityCheck.PENDING] = dept.getPendingCount();
         }
         for (int i = 0; i < incomingCount; i++) {
             Department dept = data.resolveDepartment(incomingDepts[i]);

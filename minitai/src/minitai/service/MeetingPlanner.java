@@ -6,6 +6,8 @@ import minitai.exception.AIServiceException;
 import minitai.model.Department;
 import minitai.model.Meeting;
 import minitai.model.Task;
+import minitai.model.User;
+import minitai.model.Workspace;
 import minitai.model.UpcomingMeeting;
 import minitai.storage.FileManager;
 
@@ -59,12 +61,13 @@ public class MeetingPlanner {
      * @param people {username, display name} pairs of the workspace
      * @return { agenda text, aiSource (ILMU_LIVE / OFFLINE_FALLBACK), fallback message or null }
      */
-    public String[] draftAgenda(FileManager data, UpcomingMeeting plan, String lang, String[][] people) {
+    public String[] draftAgenda(User user, Workspace workspace, FileManager data, UpcomingMeeting plan, String lang, String[][] people) {
         LocalDate meetingDay = Task.parseDate(plan.getDate());
         if (meetingDay == null) meetingDay = Task.today();
 
         // ---- facts, gathered with loops over the task array ----
         Task[] open = data.getOpenTasksByDueDate();
+        open = WorkspaceService.visibleTasks(user, workspace, open, open.length);
         Task[] overdue = new Task[open.length];
         int overdueCount = 0;
         Task[] dueSoon = new Task[open.length];
@@ -77,7 +80,9 @@ public class MeetingPlanner {
         Meeting last = data.getMeetingCount() > 0 ? data.getMeetings()[data.getMeetingCount() - 1] : null;
         Task[] lastOpen = new Task[0];
         if (last != null) {
+            last = WorkspaceService.visibleMeeting(user, workspace, last);
             Task[] fromLast = data.getTasksForMeeting(last.getMeetingId());
+            fromLast = WorkspaceService.visibleTasks(user, workspace, fromLast, fromLast.length);
             int n = 0;
             for (int i = 0; i < fromLast.length; i++) if (!fromLast[i].isCompleted()) n++;
             lastOpen = new Task[n];
@@ -88,7 +93,7 @@ public class MeetingPlanner {
         StringBuilder full = new StringBuilder();
         for (int d = 0; d < data.getDepartmentCount(); d++) {
             Department dep = data.getDepartments()[d];
-            if (dep.isFull()) full.append(full.length() > 0 ? ", " : "").append(dep.getName());
+            if (workspace.canSeeDepartment(user, dep.getRoutingKey()) && dep.isFull()) full.append(full.length() > 0 ? ", " : "").append(dep.getName());
         }
 
         StringBuilder facts = new StringBuilder();
@@ -208,12 +213,12 @@ public class MeetingPlanner {
      *
      * @return { report text, aiSource, fallback message or null }; the numbers are in the text
      */
-    public String[] weeklyReport(FileManager data, String workspaceName, String[][] people, String lang) {
+    public String[] weeklyReport(User user, Workspace workspace, FileManager data, String[][] people, String lang) {
         LocalDate today = Task.today();
         LocalDate start = today.minusDays(6);
         data.rebuildDepartmentTasks();
-        Task[] tasks = data.getTasks();
-        int taskCount = data.getTaskCount();
+        Task[] tasks = WorkspaceService.visibleTasks(user, workspace, data.getTasks(), data.getTaskCount());
+        int taskCount = tasks.length;
 
         int doneOnTime = 0, doneLate = 0, created = 0, overdueNow = 0, dueNext = 0;
         Task[] overdueList = new Task[taskCount];
@@ -283,7 +288,9 @@ public class MeetingPlanner {
         body.append(pick(lang, "BY DEPARTMENT (finished this week / open / overdue)",
                 "MENGIKUT JABATAN (siap minggu ini / terbuka / lewat)", "按部门（本周完成 / 未完成 / 逾期）")).append('\n');
         for (int d = 0; d < deptCount; d++) {
-            body.append("   ").append(data.getDepartments()[d].getName()).append(": ")
+            Department department = data.getDepartments()[d];
+            if (!workspace.canSeeDepartment(user, department.getRoutingKey())) continue;
+            body.append("   ").append(department.getName()).append(": ")
                 .append(perDept[d][0]).append(" / ").append(perDept[d][1]).append(" / ").append(perDept[d][2]).append('\n');
         }
         body.append('\n').append(pick(lang, "MEETINGS HELD", "MESYUARAT DIADAKAN", "本周会议")).append('\n');
@@ -297,7 +304,7 @@ public class MeetingPlanner {
 
         String period = start + " - " + today;
         String header = pick(lang, "WEEKLY PROGRESS REPORT", "LAPORAN KEMAJUAN MINGGUAN", "每周进度报告")
-                + "\n" + workspaceName + " · " + period + "\n\n";
+                + "\n" + workspace.getName() + " · " + period + "\n\n";
 
         String prompt = "You are MinitAI. Write a 2 to 3 sentence summary of this team's week for its manager, in "
                 + langName(lang) + ". Use ONLY the numbers and tasks below; say what went well, what is at risk "

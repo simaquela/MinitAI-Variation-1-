@@ -1020,7 +1020,7 @@ public class WorkspaceService {
             people = peopleOf(ws);
         }
         // the AI call runs outside the lock, like the other AI features
-        return planner.draftAgenda(ws.getData(), plan, lang, people);
+        return planner.draftAgenda(user, ws, ws.getData(), plan, lang, people);
     }
 
     /** Saves the (edited) agenda on a planned meeting (managers). */
@@ -1048,7 +1048,7 @@ public class WorkspaceService {
         synchronized (this) {
             people = peopleOf(ws);
         }
-        String[] r = planner.weeklyReport(ws.getData(), ws.getName(), people, lang);
+        String[] r = planner.weeklyReport(user, ws, ws.getData(), people, lang);
         String path = "";
         if (!user.isGuest()) {
             synchronized (this) {
@@ -1263,7 +1263,7 @@ public class WorkspaceService {
             criteria = data.criteriaForDepartment(task.getDepartmentName());
         }
         // the AI call runs outside the lock, like the other AI features
-        Object[] result = reviewer.review(ws.getData(), ws.getName(), task, sub, criteria, lang, now());
+        Object[] result = reviewer.review(ws.getData(), ws, user, task, sub, criteria, lang, now());
         AIReview review = (AIReview) result[0];
         synchronized (this) {
             FileManager data = ws.getData();
@@ -1449,7 +1449,7 @@ public class WorkspaceService {
                         + " characters at most). Paste the most important rules.");
             }
         }
-        String[] r = reviewer.inferCriteria(ws.getData(), ws.getName(), key, references, lang);
+        String[] r = reviewer.inferCriteria(ws.getData(), ws, user, key, references, lang);
         return new String[] { key, r[0], r[1], r[2] };
     }
 
@@ -1850,7 +1850,7 @@ public class WorkspaceService {
                                                     String[] closingIds, int closingCount)
             throws UnauthorizedActionException {
         requireManager(user, ws, "check department capacity");
-        return CapacityAdvisor.check(ws.getData(), incomingDepts, incomingCount, closingIds, closingCount);
+        return CapacityAdvisor.check(user, ws, ws.getData(), incomingDepts, incomingCount, closingIds, closingCount);
     }
 
     /** Tasks that could make room in a full department, lowest priority first. */
@@ -1871,7 +1871,10 @@ public class WorkspaceService {
         synchronized (this) {
             check = capacityCheck(user, ws, incomingDepts, incomingDepts.length, closingIds, closingCount);
             Department d = ws.getData().resolveDepartment(department);
-            dept = d == null ? department : d.getName();
+            if (d == null || !ws.canLeadDepartment(user, d.getRoutingKey())) {
+                throw new UnauthorizedActionException("Choose a department you lead.");
+            }
+            dept = d.getName();
         }
         // the AI call runs outside the lock so other requests are not blocked
         return capacityAdvisor.advise(ws.getData(), check, dept, incomingTitles, incomingCount);

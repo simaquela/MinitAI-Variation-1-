@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -90,6 +91,7 @@ public class AppServer {
 
     /** Starts the web server, then the console menu on the same data. */
     public static void main(String[] args) {
+        System.setOut(new PrintStream(System.out, true, StandardCharsets.UTF_8));
         AppServer app = new AppServer();
         try {
             app.start();
@@ -158,9 +160,7 @@ public class AppServer {
                 trySendError(exchange, 401, "SessionExpired", "Sign in to continue.");
                 return;
             }
-            if (caller instanceof GuestUser && !"GET".equals(method)
-                    && !"/api/logout".equals(path)
-                    && !"/api/reports/meeting".equals(path) && !"/api/reports/summary".equals(path)) {
+            if (caller instanceof GuestUser && !guestRoute(path, method)) {
                 trySendError(exchange, 403, "UnauthorizedActionException", "Guest access is read-only.");
                 return;
             }
@@ -1668,6 +1668,14 @@ public class AppServer {
             return "/api/login".equals(path) || "/api/login/guest".equals(path) || "/api/register".equals(path);
         }
         return "GET".equals(method) && ("/api/status".equals(path) || "/api/asr/status".equals(path));
+    }
+
+    /** Guests can query sample data, export sample reports, and end their session. */
+    private static boolean guestRoute(String path, String method) {
+        if ("GET".equals(method)) return true;
+        return "POST".equals(method) && ("/api/logout".equals(path) || "/api/ask".equals(path)
+                || "/api/assistant".equals(path) || "/api/report/weekly".equals(path)
+                || "/api/reports/meeting".equals(path) || "/api/reports/summary".equals(path));
     }
 
     private void sendSession(HttpExchange exchange, int status, User user) throws IOException {
