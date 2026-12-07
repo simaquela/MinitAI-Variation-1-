@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!minitai/
+!minitai/src/
+!minitai/src/**
+!minitai/frontend/
+!minitai/frontend/**
+!minitai/demo/
+!minitai/demo/**

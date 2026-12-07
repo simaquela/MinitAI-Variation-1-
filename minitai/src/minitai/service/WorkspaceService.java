@@ -95,7 +95,7 @@ public class WorkspaceService {
                             IlmuAiService aiService, ReportGenerator reportGenerator,
                             MeetingAssistant assistant, TeamStore teams, CapacityAdvisor capacityAdvisor,
                             AssistantAgent assistantAgent, MeetingPlanner planner,
-                            SubmissionReviewer reviewer) {
+                            SubmissionReviewer reviewer, boolean migrateDefaultTeam) {
         this.fileManager = fileManager;
         this.demoFileManager = demoFileManager;
         this.aiService = aiService;
@@ -108,7 +108,7 @@ public class WorkspaceService {
         this.reviewer = reviewer;
         this.sample = new SampleWorkspace(demoFileManager);
         // first start after the upgrade: the shared data becomes "Default team"
-        teams.ensureDefaultTeam(fileManager.getUsers(), fileManager.getUserCount());
+        if (migrateDefaultTeam) teams.ensureDefaultTeam(fileManager.getUsers(), fileManager.getUserCount());
     }
 
     /**

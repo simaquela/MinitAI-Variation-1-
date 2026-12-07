@@ -152,7 +152,8 @@
           <button type="button" class="login-text-link" id="toggleRegister">${t(registerMode ? 'login.signin' : 'login.create.account')}</button>
         </p>
         <div class="login-alternatives__actions">
-          <button type="button" class="btn btn--subtle" id="demoLogin">${t('login.demo')}</button>
+          ${['localhost', '127.0.0.1'].includes(location.hostname)
+            ? `<button type="button" class="btn btn--subtle" id="demoLogin">${t('login.demo')}</button>` : ''}
           <button type="button" class="btn btn--subtle" id="guestLogin" aria-describedby="guestLoginHint">${t('login.guest')}</button>
         </div>
         <p id="guestLoginHint" class="muted">${t('login.guest.hint')}</p>`;

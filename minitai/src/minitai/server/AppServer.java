@@ -71,8 +71,10 @@ import minitai.storage.TeamStore;
  */
 public class AppServer {
 
+    private final String renderHostname = System.getenv("RENDER_EXTERNAL_HOSTNAME");
+    private final boolean hosted = renderHostname != null && !renderHostname.isBlank();
     private final ConfigLoader config = new ConfigLoader();
-    private final FileManager fileManager = new FileManager();
+    private final FileManager fileManager = new FileManager(!hosted);
     private final AIHelper aiHelper = new AIHelper(config);
     private final IlmuAiService aiService = new IlmuAiService(aiHelper);
     private final IlmuAsrService asrService = new IlmuAsrService(aiHelper);
@@ -84,7 +86,7 @@ public class AppServer {
             new WorkspaceService(fileManager, demoFileManager, aiService, new ReportGenerator(),
                     new MeetingAssistant(aiHelper), teamStore, new CapacityAdvisor(aiHelper),
                     new AssistantAgent(aiHelper), new MeetingPlanner(aiHelper),
-                    new SubmissionReviewer(aiHelper));
+                    new SubmissionReviewer(aiHelper), !hosted);
 
     private final ThreadLocal<User> requestUser = new ThreadLocal<>();
     private final WebSessions sessions = new WebSessions(config.getInt("SESSION_TTL_SECONDS", 28800));
@@ -96,23 +98,27 @@ public class AppServer {
         try {
             app.start();
         } catch (IOException e) {
+            if (app.hosted) throw new IllegalStateException("Could not start the hosted web server.", e);
             System.out.println("Could not start the web server (" + e.getMessage() + "). "
                     + "Is the port in config.txt (SERVER_PORT) already in use? The console menu still works.");
         }
-        new ConsoleMenu(app.workspace, app.aiHelper).run();
+        if (!app.hosted) new ConsoleMenu(app.workspace, app.aiHelper).run();
     }
 
     private void start() throws IOException {
-        int port = config.getInt("SERVER_PORT", 8090);
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        int port = hosted ? Integer.parseInt(System.getenv().getOrDefault("PORT", "10000"))
+                : config.getInt("SERVER_PORT", 8090);
+        String bindHost = hosted ? "0.0.0.0" : "127.0.0.1";
+        HttpServer server = HttpServer.create(new InetSocketAddress(bindHost, port), 0);
         server.createContext("/", this::handleRoot);
         server.setExecutor(null); // default dispatcher; no java.util thread pools
         server.start();
-        System.out.println("MinitAI server running at http://localhost:" + port);
-        if (!config.isFileFound()) {
+        System.out.println(hosted ? "MinitAI server running at https://" + renderHostname
+                : "MinitAI server running at http://localhost:" + port);
+        if (!hosted && !config.isFileFound()) {
             System.out.println("config.txt not found - copy config.example.txt to config.txt and add your ILMU_API_KEY.");
         }
-        System.out.println("ILMU AI mode: " + (aiService.isLiveConfigured() ? "LIVE (key loaded from config.txt)" : "OFFLINE FALLBACK"));
+        System.out.println("ILMU AI mode: " + (aiService.isLiveConfigured() ? "LIVE" : "OFFLINE FALLBACK"));
         System.out.println("Model: " + aiService.getModel());
         System.out.println("ILMU ASR: " + (asrService.isLiveConfigured() ? "LIVE" : "OFFLINE FALLBACK")
                 + " (engine " + asrService.getModel() + ", en + ms + manglish)");
@@ -125,8 +131,9 @@ public class AppServer {
             String method = exchange.getRequestMethod();
             String path = exchange.getRequestURI().getPath();
 
-            if (!localHost(exchange) || !allowedOrigin(exchange)) {
-                trySendError(exchange, 403, "UnauthorizedActionException", "Open MinitAI on localhost.");
+            if (!allowedHost(exchange) || !allowedOrigin(exchange)) {
+                trySendError(exchange, 403, "UnauthorizedActionException",
+                        hosted ? "Open MinitAI at https://" + renderHostname + "." : "Open MinitAI on localhost.");
                 return;
             }
             // CORS preflight
@@ -972,7 +979,7 @@ public class AppServer {
         res.put("asrEngine", aiHelper.getAsrModel());
         res.put("message", aiHelper.isConfigured()
                 ? "ILMU AI connected"
-                : "ILMU AI unavailable: no API key in config.txt. Offline fallback is active.");
+                : "ILMU AI unavailable: no API key configured. Offline fallback is active.");
         sendJson(exchange, 200, res);
     }
 
@@ -2476,16 +2483,19 @@ public class AppServer {
     /** The public key in the unpacked companion's manifest fixes its origin. */
     private static final String COMPANION_ORIGIN = "chrome-extension://fcghiicekbfkbjedhkdggbmjdpbaoclj";
 
-    private static boolean localHost(HttpExchange exchange) {
-        int port = exchange.getLocalAddress().getPort();
+    private boolean allowedHost(HttpExchange exchange) {
         String host = exchange.getRequestHeaders().getFirst("Host");
+        if (hosted) return renderHostname.equalsIgnoreCase(host) || (renderHostname + ":443").equalsIgnoreCase(host);
+        int port = exchange.getLocalAddress().getPort();
         return ("localhost:" + port).equalsIgnoreCase(host)
                 || ("127.0.0.1:" + port).equals(host);
     }
 
-    private static boolean allowedOrigin(HttpExchange exchange) {
+    private boolean allowedOrigin(HttpExchange exchange) {
         String origin = exchange.getRequestHeaders().getFirst("Origin");
-        return origin == null || COMPANION_ORIGIN.equals(origin)
+        if (origin == null) return true;
+        if (hosted) return ("https://" + renderHostname).equalsIgnoreCase(origin);
+        return COMPANION_ORIGIN.equals(origin)
                 || ("http://" + exchange.getRequestHeaders().getFirst("Host")).equals(origin);
     }
 

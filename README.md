@@ -1,5 +1,18 @@
 # MinitAI
 
+**[Open MinitAI on Render](https://minitai-variation-1.onrender.com/)** · **[Download the judging ZIP](docs/downloads/MinitAI-Judging.zip?raw=1)**
+
+Choose **Log in as guest** on Render to explore the sample workspace.
+
+## Enable the Chrome extension
+
+1. Extract the judging ZIP. Install **JDK 17 or newer**, run `start-minitai.bat` on Windows, and leave the server window open. The Chrome companion uses the local app at [http://localhost:8090](http://localhost:8090). On macOS or Linux, use the [terminal commands below](#start-the-app).
+2. Open `chrome://extensions` in desktop Chrome. Enable **Developer mode**, click **Load unpacked**, and select the extracted `MinitAI/minitai/chrome-extension` folder that contains `manifest.json`.
+3. Open **MinitAI Meeting Companion** from the Chrome Extensions menu and sign in with `admin` / `admin123` on the fresh local demo.
+4. In a Google Meet, Microsoft Teams or Zoom test meeting, turn on captions and enable **Sync live captions** in the side panel. Click **Send transcript to web app**, then review and save the draft locally. The caption demo works without an ILMU API key.
+
+For live audio, configure ILMU and enable **Share tab audio** when selecting the meeting tab to include remote speakers.
+
 MinitAI turns meeting transcripts into editable minutes and action items. It supports Bahasa Melayu, English, Manglish and Chinese. Review the draft before saving it to a private **Personal** workspace or a company workspace. Company tasks go to the Marketing, Finance, Engineering or Operations board.
 
 ## Evaluator walkthrough
@@ -58,17 +71,17 @@ Open **Department board** to see company tasks by department. Choose **View deta
 
 ![Company task board with saved tasks grouped by Marketing, Finance, Engineering and Operations](docs/screenshots/05-board.png)
 
-## Chrome companion
-
-1. Keep the Java server running at `http://localhost:8090`. In Chrome, open `chrome://extensions`, enable **Developer mode** and choose **Load unpacked**. Select `minitai/chrome-extension/`.
-2. Open the MinitAI side panel from the Chrome toolbar and sign in. For captions, turn them on in the meeting tab and enable **Sync live captions** in the side panel. For audio, start recording and choose the meeting tab with **Share tab audio** enabled to include remote speakers.
-3. Choose **Send transcript to web app**, check what was captured, and follow the same review and save steps above.
-
 ## Drafts and saved data
 
 - Unsaved drafts stay in the current browser or companion for up to **24 hours**. Return with the same account and workspace to resume. Extension handoff expires after **10 minutes**. **Discard draft** or signing out clears the corresponding local draft.
 - Saved meetings and tasks are stored locally under `minitai/`. Back up the relevant workspace folder before editing or removing its files. If a save fails, keep the draft, fix the workspace folder issue and retry. Leave any `.minitai-pending/` folder in place so the server can finish an interrupted save.
 - With ILMU configured, live transcription sends audio to ILMU and draft analysis sends the transcript and meeting context. The optional Chrome speech recognition fallback uses Chrome's speech service.
+
+## Render deployment
+
+Create a Render **Web Service** from the project branch, select **Docker**, and use `/` as the health check path. Render supplies the service hostname and port. The hosted app starts with the sample guest workspace and fresh account storage. Use **Create an account** to try saving a meeting.
+
+On Render Free, server data resets when the service restarts or redeploys. Use sample data on that plan. The hosted app uses offline drafting unless you configure `ILMU_API_KEY` in Render. The unpacked Chrome companion connects to the local server on port 8090.
 
 ## Project notes
 
