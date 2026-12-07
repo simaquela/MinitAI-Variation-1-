@@ -123,6 +123,9 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
 - UI polish rules (hallmark / tasteskill pass): text ≥ 12px, no tracked caps, no pure white
   (`--on-brand`), no `transition: all`, no em dashes in copy, focus outline, reduced motion;
   the extension's side panel follows the same rules.
+- Motion layer (end of `styles.css`): view transitions between pages and for the theme switch,
+  entry animations only while `<html>` lacks `.is-settled` (set 1.4s after load), everything inside
+  `prefers-reduced-motion: no-preference`.
 - UI follows the impeccable design rules: OKLCH tokens in `styles.css` (`--brand-*`; legacy
   `--indigo-*` names are aliases), no gradients / hero-metric cards / nested cards, plain
   product language (never Java class names) in the GUI, every string in `lang.js` (EN + BM + 中文).
