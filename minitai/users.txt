@@ -1,2 +1,3 @@
 admin|admin123|Ahmad Fariz|Meeting Host
 lead|lead123|Nurul Aina|Department Lead
+staff|staff123|Siti Rahman|Department Lead

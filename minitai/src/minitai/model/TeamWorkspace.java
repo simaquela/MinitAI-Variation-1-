@@ -3,9 +3,10 @@ package minitai.model;
 import minitai.storage.FileManager;
 
 /**
- * A team's shared workspace. Members see the same meetings, tasks and
- * channel; only members with the MANAGER role run meetings, delete tasks
- * and manage the member list.
+ * A company's shared workspace. Everyone sees the same meetings and channel;
+ * what each person may do with the tasks comes from their CompanyRole and
+ * department: management sees and runs everything, a department supervisor
+ * leads one department, an employee works in one department.
  */
 public class TeamWorkspace extends Workspace {
 
@@ -37,9 +38,35 @@ public class TeamWorkspace extends Workspace {
     @Override
     public boolean canManage(User user) {
         TeamMember m = memberOf(user);
-        return m != null && m.isManager();
+        return m != null && m.getCompanyRole().canLead()
+                && (m.getCompanyRole().seesAllDepartments() || !m.getDepartment().isEmpty());
     }
 
+    @Override
+    public boolean canAdminister(User user) {
+        TeamMember m = memberOf(user);
+        return m != null && m.getCompanyRole().canAdminister();
+    }
+
+    @Override
+    public boolean canSeeDepartment(User user, String routingKey) {
+        TeamMember m = memberOf(user);
+        return m != null && m.coversDepartment(routingKey);
+    }
+
+    @Override
+    public boolean canLeadDepartment(User user, String routingKey) {
+        TeamMember m = memberOf(user);
+        return m != null && m.getCompanyRole().canLead() && m.coversDepartment(routingKey);
+    }
+
+    @Override
+    public String departmentOf(User user) {
+        TeamMember m = memberOf(user);
+        return m == null || m.getCompanyRole().seesAllDepartments() ? "" : m.getDepartment();
+    }
+
+    /** ADMIN, SUPERVISOR or EMPLOYEE. */
     @Override
     public String roleOf(User user) {
         TeamMember m = memberOf(user);
@@ -57,7 +84,6 @@ public class TeamWorkspace extends Workspace {
 
     @Override
     public String manageRefusal(User user, String action) {
-        return "Only a team manager can " + action + " in " + team.getName()
-                + ". Ask a manager of this team, or use your Personal workspace.";
+        return "Only management or a department supervisor can " + action + " in " + team.getName() + ".";
     }
 }

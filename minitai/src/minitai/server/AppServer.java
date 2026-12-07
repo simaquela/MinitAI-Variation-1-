@@ -22,11 +22,15 @@ import minitai.exception.MeetingNotFoundException;
 import minitai.exception.TaskNotFoundException;
 import minitai.exception.TeamNotFoundException;
 import minitai.exception.UnauthorizedActionException;
+import minitai.model.AIReview;
 import minitai.model.ChatTurn;
 import minitai.model.Department;
 import minitai.model.Meeting;
 import minitai.model.Message;
 import minitai.model.Report;
+import minitai.model.Review;
+import minitai.model.ReviewCriteria;
+import minitai.model.Submission;
 import minitai.model.Task;
 import minitai.model.TaskEvent;
 import minitai.model.Team;
@@ -36,6 +40,7 @@ import minitai.model.UpcomingMeeting;
 import minitai.model.User;
 import minitai.model.Workspace;
 import minitai.service.AIHelper;
+import minitai.service.SubmissionReviewer;
 import minitai.service.AnalyzeResult;
 import minitai.service.AskResult;
 import minitai.service.AsrChunk;
@@ -75,7 +80,8 @@ public class AppServer {
     private final WorkspaceService workspace =
             new WorkspaceService(fileManager, demoFileManager, aiService, new ReportGenerator(),
                     new MeetingAssistant(aiHelper), teamStore, new CapacityAdvisor(aiHelper),
-                    new AssistantAgent(aiHelper), new MeetingPlanner(aiHelper));
+                    new AssistantAgent(aiHelper), new MeetingPlanner(aiHelper),
+                    new SubmissionReviewer(aiHelper));
 
     /** Starts the web server, then the console menu on the same data. */
     public static void main(String[] args) {
@@ -239,8 +245,291 @@ public class AppServer {
             handleCalendar(exchange);
         } else if ("/api/demo/load".equals(path) && "POST".equals(method)) {
             handleDemoLoad(exchange);
+        } else if ("/api/work".equals(path) && "GET".equals(method)) {
+            handleWorkList(exchange);
+        } else if ("/api/work/task".equals(path) && "GET".equals(method)) {
+            handleWorkTask(exchange);
+        } else if ("/api/work/submit".equals(path) && "POST".equals(method)) {
+            handleWorkSubmit(exchange);
+        } else if ("/api/work/forward".equals(path) && "POST".equals(method)) {
+            handleWorkForward(exchange);
+        } else if ("/api/work/queue".equals(path) && "GET".equals(method)) {
+            handleWorkQueue(exchange);
+        } else if ("/api/work/review".equals(path) && "POST".equals(method)) {
+            handleWorkReview(exchange);
+        } else if ("/api/criteria".equals(path) && "GET".equals(method)) {
+            handleCriteriaList(exchange);
+        } else if ("/api/criteria/draft".equals(path) && "POST".equals(method)) {
+            handleCriteriaDraft(exchange);
+        } else if ("/api/criteria".equals(path) && "POST".equals(method)) {
+            handleCriteriaSave(exchange);
         } else {
             trySendError(exchange, 404, "RouteNotFoundException", "No route for " + method + " " + path);
+        }
+    }
+
+    // ---------------- work submissions and reviews ----------------
+
+    /** One review stage as JSON; AI reviews add score, source and criteria checks. */
+    private Json reviewToJson(Workspace ws, Review r) {
+        Json o = Json.newObject();
+        o.put("kind", r.getKind());
+        o.put("headline", r.getHeadline());             // polymorphic
+        o.put("reviewer", r.getReviewer());
+        o.put("reviewerName", r instanceof AIReview ? r.getReviewer() : workspace.displayNameIn(ws, r.getReviewer()));
+        o.put("timestamp", r.getTimestamp());
+        o.put("passed", Json.ofBool(r.isPassed()));
+        o.put("feedback", r.getFeedback());
+        Json sug = Json.newArray();
+        String[] list = r.getSuggestionList();
+        for (int i = 0; i < list.length; i++) sug.add(Json.ofString(list[i]));
+        o.put("suggestions", sug);
+        if (r instanceof AIReview) {
+            AIReview ai = (AIReview) r;
+            o.put("score", ai.getScore());
+            o.put("passScore", AIReview.PASS_SCORE);
+            o.put("aiSource", ai.getSource());
+            Json checks = Json.newArray();
+            String[] lines = ai.getCheckList();
+            for (int i = 0; i < lines.length; i++) {
+                Json c = Json.newObject();
+                String line = lines[i];
+                boolean ok = !line.toUpperCase().startsWith("MISSING");
+                int colon = line.indexOf(':');
+                String head = colon > 0 ? line.substring(0, colon).trim().toUpperCase() : "";
+                if (colon > 0 && (head.equals("OK") || head.equals("MISSING"))) line = line.substring(colon + 1).trim();
+                c.put("ok", Json.ofBool(ok));
+                c.put("text", line);
+                checks.add(c);
+            }
+            o.put("checks", checks);
+        }
+        return o;
+    }
+
+    /** A submission with its reviews (AI stage first). */
+    private Json submissionToJson(Workspace ws, Submission s) {
+        Json o = Json.newObject();
+        o.put("id", s.getId());
+        o.put("taskId", s.getTaskId());
+        o.put("username", s.getUsername());
+        o.put("name", workspace.displayNameIn(ws, s.getUsername()));
+        o.put("attempt", s.getAttempt());
+        o.put("submittedAt", s.getSubmittedAt());
+        o.put("content", s.getContent());
+        o.put("link", s.getLink());
+        o.put("status", s.getStatus());
+        o.put("forced", Json.ofBool(s.isForced()));
+        o.put("needsRevision", Json.ofBool(s.needsRevision()));
+        Review[] reviews = workspace.reviewsOf(ws, s.getId());
+        Json arr = Json.newArray();
+        for (int i = 0; i < reviews.length; i++) arr.add(reviewToJson(ws, reviews[i]));
+        o.put("reviews", arr);
+        return o;
+    }
+
+    private static Json criteriaToJson(ReviewCriteria c) {
+        Json o = Json.newObject();
+        o.put("scope", c.getScope());
+        o.put("references", c.getReferences());
+        o.put("criteria", c.getCriteria());
+        o.put("source", c.getSource());
+        o.put("updatedBy", c.getUpdatedBy());
+        o.put("updatedAt", c.getUpdatedAt());
+        return o;
+    }
+
+    /**
+     * GET /api/work?username=&ws= : the tasks the user can hand in work for, each
+     * with its newest submission, plus how many submissions wait for review.
+     */
+    private void handleWorkList(HttpExchange exchange) throws IOException {
+        User user = viewUser(exchange);
+        Workspace ws = viewWorkspace(exchange, user);
+        if (ws == null) return;
+        try {
+            Task[] list = workspace.submittableTasks(user, ws);
+            Json arr = Json.newArray();
+            for (int i = 0; i < list.length; i++) {
+                Json t = taskToJson(list[i], ws);
+                Submission latest = workspace.latestSubmission(ws, list[i].getTaskId());
+                if (latest != null) t.put("latest", submissionToJson(ws, latest));
+                arr.add(t);
+            }
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("tasks", arr);
+            res.put("workspace", workspaceToJson(user, ws));
+            res.put("canSubmit", Json.ofBool(ws.canEdit(user)));
+            res.put("canReview", Json.ofBool(ws.canManage(user)));
+            res.put("waiting", ws.canManage(user) ? workspace.reviewQueue(user, ws).length : 0);
+            res.put("passScore", AIReview.PASS_SCORE);
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** GET /api/work/task?username=&ws=&taskId= : a task with every attempt and the criteria that apply. */
+    private void handleWorkTask(HttpExchange exchange) throws IOException {
+        User user = viewUser(exchange);
+        Workspace ws = viewWorkspace(exchange, user);
+        if (ws == null) return;
+        try {
+            String taskId = queryParam(exchange, "taskId");
+            Submission[] subs = workspace.submissionsFor(user, ws, taskId);
+            Task task = ws.getData().findTask(taskId);
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("task", taskToJson(task, ws, user));
+            Json arr = Json.newArray();
+            for (int i = subs.length - 1; i >= 0; i--) arr.add(submissionToJson(ws, subs[i])); // newest first
+            res.put("submissions", arr);
+            ReviewCriteria c = ws.getData().criteriaForDepartment(task.getDepartmentName());
+            if (c != null) res.put("criteria", criteriaToJson(c));
+            res.put("canSubmit", Json.ofBool(ws.canEdit(user) && !task.isCompleted()
+                    && (task.getAssignee().isEmpty() || task.isAssignedTo(user.getUsername()))));
+            res.put("canReview", Json.ofBool(WorkspaceService.canLeadTask(user, ws, task)));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST /api/work/submit?ws= {username, taskId, content, link, lang}: hand in work; the AI reviews it at once. */
+    private void handleWorkSubmit(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            Object[] r = workspace.submitWork(user, ws, body.getString("taskId"), body.getString("content"),
+                    body.getString("link"), body.getString("lang"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("submission", submissionToJson(ws, (Submission) r[0]));
+            if (r[2] != null) res.put("fallbackMessage", (String) r[2]);
+            sendJson(exchange, 201, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST /api/work/forward?ws= {username, submissionId}: send AI-returned work to a human anyway. */
+    private void handleWorkForward(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            Submission s = workspace.sendToReviewer(user, ws, body.getString("submissionId"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("submission", submissionToJson(ws, s));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** GET /api/work/queue?username=&ws= : work waiting for a human reviewer (managers). */
+    private void handleWorkQueue(HttpExchange exchange) throws IOException {
+        User user = viewUser(exchange);
+        Workspace ws = viewWorkspace(exchange, user);
+        if (ws == null) return;
+        try {
+            Submission[] list = workspace.reviewQueue(user, ws);
+            Json arr = Json.newArray();
+            for (int i = 0; i < list.length; i++) {
+                Json o = submissionToJson(ws, list[i]);
+                Task t = ws.getData().findTask(list[i].getTaskId());
+                if (t != null) o.put("task", taskToJson(t, ws));
+                arr.add(o);
+            }
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("queue", arr);
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST /api/work/review?ws= {username, submissionId, approve, feedback, suggestions} (managers). */
+    private void handleWorkReview(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            boolean approve = "true".equals(body.getString("approve"));
+            workspace.reviewSubmission(user, ws, body.getString("submissionId"), approve,
+                    body.getString("feedback"), body.getString("suggestions"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("submission", submissionToJson(ws, workspace.findSubmission(ws, body.getString("submissionId"))));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** GET /api/criteria?username=&ws= : saved review criteria and the departments they can be set for. */
+    private void handleCriteriaList(HttpExchange exchange) throws IOException {
+        User user = viewUser(exchange);
+        Workspace ws = viewWorkspace(exchange, user);
+        if (ws == null) return;
+        try {
+            ReviewCriteria[] list = workspace.reviewCriteria(ws);
+            Json arr = Json.newArray();
+            for (int i = 0; i < list.length; i++) arr.add(criteriaToJson(list[i]));
+            Json scopes = Json.newArray();
+            scopes.add(Json.ofString(ReviewCriteria.ALL));
+            Department[] deps = ws.getData().getDepartments();
+            for (int i = 0; i < ws.getData().getDepartmentCount(); i++) scopes.add(Json.ofString(deps[i].getName()));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("criteria", arr);
+            res.put("scopes", scopes);
+            res.put("canEdit", Json.ofBool(ws.canManage(user)));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST /api/criteria/draft?ws= {username, scope, references, lang}: AI-inferred criteria (managers, not saved). */
+    private void handleCriteriaDraft(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            String[] r = workspace.draftReviewCriteria(user, ws, body.getString("scope"), body.getString("references"),
+                    body.getString("lang"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("scope", r[0]);
+            res.put("criteria", r[1]);
+            res.put("aiSource", r[2]);
+            if (r[3] != null) res.put("fallbackMessage", r[3]);
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** POST /api/criteria?ws= {username, scope, references, criteria, source}: save (empty criteria = remove). */
+    private void handleCriteriaSave(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = workspace.requireUser(body == null ? null : body.getString("username"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            ReviewCriteria c = workspace.saveReviewCriteria(user, ws, body.getString("scope"),
+                    body.getString("references"), body.getString("criteria"), body.getString("source"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            if (c != null) res.put("saved", criteriaToJson(c));
+            else res.put("removed", Json.ofBool(true));
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
         }
     }
 
@@ -558,8 +847,9 @@ public class AppServer {
         res.put("canManageMeetings", Json.ofBool(user.canManageMeetings()));
         res.put("canCreateTeams", Json.ofBool(user.canCreateTeams()));
         Workspace ws = workspace.defaultWorkspaceFor(user);
-        res.put("defaultWorkspace", ws.getWorkspaceId());
-        res.put("workspace", workspaceToJson(user, ws));
+        res.put("defaultWorkspace", ws == null ? "" : ws.getWorkspaceId());
+        if (ws != null) res.put("workspace", workspaceToJson(user, ws));
+        res.put("needsCompany", Json.ofBool(ws == null)); // the GUI then opens "join or create a company"
         return res;
     }
 
@@ -591,6 +881,7 @@ public class AppServer {
         Json departments = Json.newArray();
         for (int d = 0; d < data.getDepartmentCount(); d++) {
             Department dept = data.getDepartments()[d];
+            if (!ws.canSeeDepartment(user, dept.getRoutingKey())) continue; // other departments stay hidden
             Json deptObj = Json.newObject();
             deptObj.put("name", dept.getName());
             deptObj.put("routingKey", dept.getRoutingKey());
@@ -599,8 +890,9 @@ public class AppServer {
             deptObj.put("pendingCount", dept.getPendingCount());
             Json taskArr = Json.newArray();
             for (int i = 0; i < dept.getTaskCount(); i++) {
-                taskArr.add(taskToJson(dept.getTasks()[i], ws));
+                taskArr.add(taskToJson(dept.getTasks()[i], ws, user));
             }
+            deptObj.put("canLead", Json.ofBool(ws.canLeadDepartment(user, dept.getRoutingKey())));
             deptObj.put("tasks", taskArr);
             departments.add(deptObj);
         }
@@ -611,19 +903,20 @@ public class AppServer {
             meetings.add(meetingToJson(data.getMeetings()[i]));
         }
         res.put("meetings", meetings);
-        res.put("stats", dashboardStats(data));
+        res.put("stats", dashboardStats(user, ws));
         // "Today's focus": overdue, due today and due this week, most urgent first (sorted in Java).
         Json focus = Json.newArray();
-        Task[] open = data.getOpenTasksByDueDate();
+        Task[] allOpen = data.getOpenTasksByDueDate();
+        Task[] open = WorkspaceService.visibleTasks(user, ws, allOpen, allOpen.length);
         for (int i = 0; i < open.length; i++) {
             if ("LATER".equals(open[i].getDueBucket())) break; // sorted, so the rest are later too
-            focus.add(taskToJson(open[i], ws));
+            focus.add(taskToJson(open[i], ws, user));
         }
         res.put("focus", focus);
         // "Assigned to you": open tasks owned by this user, most urgent first
         Json mine = Json.newArray();
         Task[] myTasks = workspace.myOpenTasks(user, ws);
-        for (int i = 0; i < myTasks.length; i++) mine.add(taskToJson(myTasks[i], ws));
+        for (int i = 0; i < myTasks.length; i++) mine.add(taskToJson(myTasks[i], ws, user));
         res.put("mine", mine);
         res.put("today", Task.today().toString());
         res.put("sampleData", Json.ofBool(data.isReadOnly()));
@@ -637,7 +930,8 @@ public class AppServer {
      * meetings, active/completed tasks, high-priority alerts (pending URGENT
      * tasks or pending tasks due within 2 days) and full departments.
      */
-    private Json dashboardStats(FileManager data) {
+    private Json dashboardStats(User user, Workspace ws) {
+        FileManager data = ws.getData();
         int active = 0;
         int completed = 0;
         int alerts = 0;
@@ -646,6 +940,7 @@ public class AppServer {
         int dueThisWeek = 0;
         for (int i = 0; i < data.getTaskCount(); i++) {
             Task t = data.getTasks()[i];
+            if (!WorkspaceService.canSeeTask(user, ws, t)) continue;
             if (t.isCompleted()) {
                 completed++;
             } else {
@@ -660,7 +955,8 @@ public class AppServer {
         }
         int full = 0;
         for (int d = 0; d < data.getDepartmentCount(); d++) {
-            if (data.getDepartments()[d].isFull()) full++;
+            Department dept = data.getDepartments()[d];
+            if (dept.isFull() && ws.canSeeDepartment(user, dept.getRoutingKey())) full++;
         }
         Json stats = Json.newObject();
         stats.put("meetings", data.getMeetingCount());
@@ -694,12 +990,27 @@ public class AppServer {
         return o;
     }
 
+    /**
+     * Task fields plus what this person may do with it (decided in Java):
+     * canLead = may assign / edit / delete / review it (management, or the
+     * supervisor of its department); isMine = they own it and may hand in work.
+     */
+    private Json taskToJson(Task t, Workspace ws, User user) {
+        Json o = taskToJson(t, ws);
+        o.put("canLead", Json.ofBool(user != null && WorkspaceService.canLeadTask(user, ws, t)));
+        o.put("isMine", Json.ofBool(user != null && t.isAssignedTo(user.getUsername())));
+        return o;
+    }
+
     /** Task fields plus its owner's name and how many comments it has in its workspace. */
     private Json taskToJson(Task t, Workspace ws) {
         Json o = taskToJson(t);
         o.put("assignee", t.getAssignee());
         o.put("assigneeName", workspace.displayNameIn(ws, t.getAssignee()));
+        o.put("departmentKey", WorkspaceService.departmentKeyOf(ws, t));
         o.put("commentCount", ws.getData().countCommentsFor(t.getTaskId()));
+        Submission latest = ws.getData().latestSubmissionFor(t.getTaskId());
+        o.put("reviewStatus", latest == null ? "" : latest.getStatus()); // "" = nothing handed in yet
         return o;
     }
 
@@ -733,7 +1044,8 @@ public class AppServer {
      * lists and task notes) are visible after a restart.
      */
     private void handleListMeetings(HttpExchange exchange) throws IOException {
-        Workspace ws = viewWorkspace(exchange, viewUser(exchange));
+        User user = viewUser(exchange);
+        Workspace ws = viewWorkspace(exchange, user);
         if (ws == null) return;
         FileManager data = ws.getData();
         Json res = Json.newObject();
@@ -746,8 +1058,9 @@ public class AppServer {
             Json mo = meetingToJson(m);
             Json taskArr = Json.newArray();
             for (int j = 0; j < data.getTaskCount(); j++) {
-                if (data.getTasks()[j].getMeetingId().equals(m.getMeetingId())) {
-                    taskArr.add(taskToJson(data.getTasks()[j], ws));
+                Task tj = data.getTasks()[j];
+                if (tj.getMeetingId().equals(m.getMeetingId()) && WorkspaceService.canSeeTask(user, ws, tj)) {
+                    taskArr.add(taskToJson(tj, ws, user));
                 }
             }
             mo.put("tasks", taskArr);
@@ -940,7 +1253,9 @@ public class AppServer {
     private void handleOpenTasks(HttpExchange exchange) throws IOException {
         try {
             User user = workspace.requireUser(queryParam(exchange, "username"));
-            Task[] open = workspace.openTasksFor(workspace.workspaceFor(user, queryParam(exchange, "ws")));
+            Workspace ws = workspace.workspaceFor(user, queryParam(exchange, "ws"));
+            Task[] all = workspace.openTasksFor(ws);
+            Task[] open = WorkspaceService.visibleTasks(user, ws, all, all.length);
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
             Json arr = Json.newArray();
@@ -1249,7 +1564,7 @@ public class AppServer {
 
     /**
      * The workspace a GET request reads (?ws=, default = the user's first
-     * team or Personal; guests always get the sample data). Sends the error
+     * company; guests always get the sample data). Sends the error
      * and returns null when the user is not logged in or not a member.
      */
     private Workspace viewWorkspace(HttpExchange exchange, User user) throws IOException {
@@ -1276,8 +1591,11 @@ public class AppServer {
         o.put("id", ws.getWorkspaceId());
         o.put("name", ws.getName());
         o.put("kind", ws.getKind());                       // PERSONAL / TEAM / SAMPLE
-        o.put("role", ws.roleOf(user));                    // OWNER / MANAGER / MEMBER / VIEWER
-        o.put("canManage", Json.ofBool(ws.canManage(user)));
+        o.put("role", ws.roleOf(user));                    // ADMIN / SUPERVISOR / EMPLOYEE / VIEWER
+        o.put("canManage", Json.ofBool(ws.canManage(user)));        // leads work: meetings, assign, review
+        o.put("canAdminister", Json.ofBool(ws.canAdminister(user))); // runs the company: members, departments
+        o.put("department", ws.departmentOf(user));                  // routing key, "" = all / none
+        o.put("departmentName", workspace.departmentName(ws, ws.departmentOf(user)));
         o.put("canEdit", Json.ofBool(ws.canEdit(user)));
         o.put("hasChannel", Json.ofBool(ws.hasChannel()));
         if (ws instanceof TeamWorkspace) {
@@ -1304,7 +1622,7 @@ public class AppServer {
 
     // ---------------- GET /api/workspaces?username= ----------------
 
-    /** The workspace switcher: Personal + every team, with unread channel posts and @mentions. */
+    /** The workspace switcher: every company of the user, with unread channel posts and @mentions. */
     /**
      * GET /api/tasks/teams?username= : the tasks this person owns in all of
      * their teams, each with "workspaceId" and "workspaceName" (My tasks, Team tab).
@@ -1319,7 +1637,7 @@ public class AppServer {
         Json arr = Json.newArray();
         for (int i = 0; i < list.getCount(); i++) {
             Workspace ws = list.getWorkspace(i);
-            Json o = taskToJson(list.getTask(i), ws);
+            Json o = taskToJson(list.getTask(i), ws, user);
             o.put("workspaceId", ws.getWorkspaceId());
             o.put("workspaceName", ws.getName());
             o.put("canEdit", Json.ofBool(ws.canEdit(user)));
@@ -1352,7 +1670,9 @@ public class AppServer {
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
         res.put("workspaces", arr);
-        res.put("defaultWorkspace", workspace.defaultWorkspaceFor(user).getWorkspaceId());
+        Workspace first = workspace.defaultWorkspaceFor(user);
+        res.put("defaultWorkspace", first == null ? "" : first.getWorkspaceId());
+        res.put("needsCompany", Json.ofBool(first == null));   // no company yet: only "join" is shown
         res.put("canCreateTeams", Json.ofBool(user.canCreateTeams()));
         sendJson(exchange, 200, res);
     }
@@ -1404,7 +1724,16 @@ public class AppServer {
         res.put("ok", Json.ofBool(true));
         res.put("owner", team.getOwnerUsername());
         res.put("createdDate", team.getCreatedDate());
-        if (ws.canManage(user)) res.put("inviteCode", team.getInviteCode());
+        if (ws.canAdminister(user)) res.put("inviteCode", team.getInviteCode());
+        Json deps = Json.newArray();
+        for (int d = 0; d < ws.getData().getDepartmentCount(); d++) {
+            Department dep = ws.getData().getDepartments()[d];
+            Json o = Json.newObject();
+            o.put("key", dep.getRoutingKey());
+            o.put("name", dep.getName());
+            deps.add(o);
+        }
+        res.put("departments", deps);
         Json arr = Json.newArray();
         for (int i = 0; i < team.getMemberCount(); i++) {
             TeamMember m = team.getMembers()[i];
@@ -1412,6 +1741,8 @@ public class AppServer {
             o.put("username", m.getUsername());
             o.put("fullName", workspace.fullNameOf(m.getUsername()));
             o.put("role", m.getRole());
+            o.put("department", m.getDepartment());
+            o.put("departmentName", workspace.departmentName(ws, m.getDepartment()));
             o.put("joinedDate", m.getJoinedDate());
             o.put("isOwner", Json.ofBool(team.isOwner(m.getUsername())));
             o.put("isYou", Json.ofBool(m.getUsername().equalsIgnoreCase(user.getUsername())));
@@ -1421,17 +1752,21 @@ public class AppServer {
         sendJson(exchange, 200, res);
     }
 
-    /** Body: {username, member, role}. Promotes / demotes a member (managers only). */
+    /** Body: {username, member, role, department}. Places a member: position + department (management only). */
     private void handleMemberRole(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
             User user = workspace.requireUser(body == null ? null : body.getString("username"));
-            TeamMember m = workspace.setMemberRole(user, requestWorkspace(exchange, user, body),
-                    body.getString("member"), body.getString("role"));
+            Workspace ws = requestWorkspace(exchange, user, body);
+            String dept = body.getString("department");
+            TeamMember m = dept == null
+                    ? workspace.setMemberRole(user, ws, body.getString("member"), body.getString("role"))
+                    : workspace.setMemberRole(user, ws, body.getString("member"), body.getString("role"), dept);
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
             res.put("username", m.getUsername());
             res.put("role", m.getRole());
+            res.put("department", m.getDepartment());
             sendJson(exchange, 200, res);
         } catch (Exception e) {
             sendException(exchange, e);
@@ -1446,7 +1781,8 @@ public class AppServer {
             workspace.removeMember(user, requestWorkspace(exchange, user, body), body.getString("member"));
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
-            res.put("defaultWorkspace", workspace.defaultWorkspaceFor(user).getWorkspaceId());
+            Workspace first = workspace.defaultWorkspaceFor(user);
+            res.put("defaultWorkspace", first == null ? "" : first.getWorkspaceId());
             sendJson(exchange, 200, res);
         } catch (Exception e) {
             sendException(exchange, e);
@@ -1526,7 +1862,13 @@ public class AppServer {
         User user = viewUser(exchange);
         Workspace ws = viewWorkspace(exchange, user);
         if (ws == null) return;
-        String[][] people = workspace.peopleOf(ws);
+        // ?taskId= limits the list to the people who may own that task (its department)
+        // ?department= gives the people of one department (a supervisor's review screen)
+        Task forTask = ws.getData().findTask(queryParam(exchange, "taskId"));
+        String deptParam = queryParam(exchange, "department");
+        String[][] people = forTask != null ? workspace.peopleOfDepartment(ws, forTask.getDepartmentName())
+                : deptParam != null && !deptParam.trim().isEmpty() ? workspace.peopleOfDepartment(ws, deptParam)
+                : workspace.peopleOf(ws);
         Json arr = Json.newArray();
         for (int i = 0; i < people.length; i++) {
             Json o = Json.newObject();
@@ -1538,8 +1880,9 @@ public class AppServer {
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
         res.put("people", arr);
-        res.put("canManage", Json.ofBool(ws.canManage(user)));
-        res.put("assignable", Json.ofBool(!"PERSONAL".equals(ws.getKind())));
+        res.put("canManage", Json.ofBool(forTask == null ? ws.canManage(user)
+                : WorkspaceService.canLeadTask(user, ws, forTask)));
+        res.put("assignable", Json.ofBool(true));
         sendJson(exchange, 200, res);
     }
 
@@ -1639,7 +1982,7 @@ public class AppServer {
         User user = viewUser(exchange);
         Workspace ws = viewWorkspace(exchange, user);
         if (ws == null) return;
-        InsightsReport r = workspace.insights(ws);
+        InsightsReport r = workspace.insights(user, ws);
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
         res.put("totals", statsRow(r.getTotals()));
@@ -1794,7 +2137,7 @@ public class AppServer {
         Workspace ws = viewWorkspace(exchange, user);
         if (ws == null) return;
         try {
-            Message[] list = workspace.taskComments(ws, queryParam(exchange, "taskId"));
+            Message[] list = workspace.taskComments(user, ws, queryParam(exchange, "taskId"));
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
             Json arr = Json.newArray();
@@ -1814,8 +2157,8 @@ public class AppServer {
             }
             res.put("history", hist);
             Task task = ws.getData().findTask(queryParam(exchange, "taskId"));
-            if (task != null) res.put("task", taskToJson(task, ws));
-            res.put("canManage", Json.ofBool(ws.canManage(user)));
+            if (task != null) res.put("task", taskToJson(task, ws, user));
+            res.put("canManage", Json.ofBool(task != null && WorkspaceService.canLeadTask(user, ws, task)));
             sendJson(exchange, 200, res);
         } catch (Exception e) {
             sendException(exchange, e);
@@ -1985,7 +2328,8 @@ public class AppServer {
         int status = 400;
         if (e instanceof UnauthorizedActionException) status = 403;
         else if (e instanceof TaskNotFoundException || e instanceof MeetingNotFoundException
-                || e instanceof TeamNotFoundException) status = 404;
+                || e instanceof TeamNotFoundException
+                || e instanceof minitai.exception.SubmissionNotFoundException) status = 404;
         else if (e instanceof DepartmentCapacityExceededException || e instanceof InvalidActionException) status = 409;
         else if (e instanceof AIServiceException) status = 503;
         else if (e instanceof IOException) status = 500;

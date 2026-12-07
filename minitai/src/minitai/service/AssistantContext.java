@@ -86,7 +86,9 @@ public class AssistantContext {
         this.relatedRecords = relatedRecords == null ? "" : relatedRecords;
         this.history = history == null ? new ChatTurn[0] : history;
 
-        taskCount = data.getTaskCount();
+        // only the tasks of the departments this person may see
+        Task[] visible = WorkspaceService.visibleTasks(user, ws, data.getTasks(), data.getTaskCount());
+        taskCount = visible.length;
         taskId = new String[taskCount];
         taskTitle = new String[taskCount];
         taskDept = new String[taskCount];
@@ -98,7 +100,7 @@ public class AssistantContext {
         taskDaysLeft = new int[taskCount];
         taskPriority = new int[taskCount];
         for (int i = 0; i < taskCount; i++) {
-            Task t = data.getTasks()[i];
+            Task t = visible[i];
             taskId[i] = t.getTaskId();
             taskTitle[i] = t.getTitle();
             taskDept[i] = t.getDepartmentName();

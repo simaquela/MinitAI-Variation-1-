@@ -2620,3 +2620,79 @@ table, dd, time, .kpi__value, .tl__count, .due, [class*="__count"], [class*="__d
   .status-pill .dot, .status-pill__dot { animation: breathe 2.4s ease-in-out infinite; }
   @keyframes breathe { 50% { opacity: .45; } }
 }
+
+/* ================= Work review page (work.html) ================= */
+.work-split { display: grid; grid-template-columns: minmax(240px, 340px) 1fr; gap: var(--space-6); align-items: start; }
+@media (max-width: 860px) { .work-split { grid-template-columns: 1fr; } }
+.work-list { list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
+.work-list__empty { padding: var(--space-4) 0; }
+.work-item {
+  width: 100%; text-align: left; display: grid; grid-template-columns: 1fr auto; gap: 4px var(--space-2);
+  padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-m);
+  background: var(--surface); color: var(--ink); cursor: pointer;
+  transition: border-color .15s var(--ease-out), background-color .15s var(--ease-out);
+}
+.work-item:hover { border-color: var(--border-strong); }
+.work-item.is-current { border-color: var(--brand-600); background: var(--brand-050); }
+.work-item__title { font-weight: 600; font-size: 14px; line-height: 1.4; }
+.work-item__meta { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-muted); }
+.work-detail { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-l); padding: var(--space-6); min-height: 200px; }
+.work-detail__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.work-block { border-top: 1px solid var(--border); margin-top: var(--space-6); padding-top: var(--space-5); }
+.work-block__title { font-size: 15px; font-weight: 700; }
+.work-text { font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; margin-top: var(--space-2); }
+.work-link { color: var(--brand-700); font-weight: 600; word-break: break-all; }
+.work-note { font-size: 13px; color: var(--ink-secondary); margin-top: var(--space-2); }
+.work-state {
+  flex-shrink: 0; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px;
+  background: var(--surface-sunken); color: var(--ink-secondary); white-space: nowrap;
+}
+.work-state.is-ok { background: var(--green-100); color: var(--green-600); }
+.work-state.is-wait { background: var(--blue-100); color: var(--blue-600); }
+.work-state.is-fix { background: var(--amber-100); color: var(--amber-500); }
+.work-state.is-busy { background: var(--brand-100); color: var(--brand-700); }
+.work-count { margin-left: 4px; font-size: 12px; }
+.work-review { border-left: 3px solid var(--border-strong); padding: var(--space-2) 0 var(--space-2) var(--space-4); margin-top: var(--space-4); }
+.work-review.is-pass { border-left-color: var(--green-600); }
+.work-review.is-fail { border-left-color: var(--amber-500); }
+.work-review__head { font-weight: 700; font-size: 14px; }
+.work-review__time { font-size: 12.5px; color: var(--ink-muted); }
+.work-review__label { font-size: 12.5px; font-weight: 700; color: var(--ink-secondary); margin-top: var(--space-3); }
+.work-checks, .work-suggest { list-style: none; margin-top: 4px; }
+.work-checks li, .work-suggest li { position: relative; padding: 3px 0 3px 22px; font-size: 13.5px; line-height: 1.45; }
+.work-checks li::before, .work-suggest li::before { position: absolute; left: 2px; font-weight: 700; }
+.work-checks li.is-ok::before { content: '✓'; color: var(--green-600); }
+.work-checks li.is-miss::before { content: '✗'; color: var(--red-600); }
+.work-suggest li::before { content: '→'; color: var(--brand-700); }
+.work-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-3); }
+.work-actions label.btn { cursor: pointer; }
+.work-history { margin-top: var(--space-6); }
+.work-history summary { cursor: pointer; font-weight: 600; color: var(--ink-secondary); }
+.work-queue { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-l); padding: var(--space-6); margin: 0 0 var(--space-4); }
+.work-queue__cols { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--space-6); margin-top: var(--space-3); }
+@media (max-width: 860px) { .work-queue__cols { grid-template-columns: 1fr; } }
+.work-criteria { max-width: 760px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-l); padding: var(--space-6); }
+
+/* ================= Company positions (team.html) and work inside a task ================= */
+.member__place { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: 6px; }
+.select--sm { width: auto; min-width: 0; padding: 4px 8px; font-size: 13px; }
+.member-note {
+  list-style: none; font-size: 13px; color: var(--amber-500); background: var(--amber-100);
+  border-radius: var(--radius-m); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2);
+}
+.role-tag--supervisor { color: var(--blue-600); font-weight: 600; }
+.task-panel__work { border-top: 1px solid var(--border); padding: var(--space-4) 0 var(--space-2); }
+.task-panel__work .textarea { margin-top: var(--space-2); }
+
+/* Review screen: a supervisor's rows that ILMU AI put in another department */
+.task-row.is-foreign { border-color: var(--amber-500); }
+.task-row__foreign {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+  font-size: 13px; color: var(--amber-500); background: var(--amber-100);
+  border-radius: var(--radius-m); padding: var(--space-2) var(--space-3);
+}
+.task-row__foreign span { flex: 1; min-width: 200px; }
+.task-row__dept-fixed { display: inline-block; padding: 8px 0; font-weight: 600; color: var(--ink-secondary); }
+
+/* Until app.js has built the shell around it (see boot.js), the page content stays hidden. */
+html.booting body > #page { visibility: hidden; }

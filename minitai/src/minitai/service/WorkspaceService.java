@@ -11,12 +11,21 @@ import minitai.exception.InvalidQuestionException;
 import minitai.exception.InvalidTeamException;
 import minitai.exception.InvalidMeetingException;
 import minitai.exception.InvalidRegistrationException;
+import minitai.exception.InvalidSubmissionException;
+import minitai.exception.SubmissionNotFoundException;
 import minitai.exception.InvalidTranscriptException;
 import minitai.exception.MeetingNotFoundException;
+import minitai.exception.NoCompanyException;
 import minitai.exception.TaskNotFoundException;
 import minitai.exception.TeamNotFoundException;
 import minitai.exception.UnauthorizedActionException;
+import minitai.model.AIReview;
 import minitai.model.ChannelMessage;
+import minitai.model.CompanyRole;
+import minitai.model.HumanReview;
+import minitai.model.Review;
+import minitai.model.ReviewCriteria;
+import minitai.model.Submission;
 import minitai.model.ChatTurn;
 import minitai.model.Department;
 import minitai.model.DepartmentLead;
@@ -24,7 +33,6 @@ import minitai.model.GuestUser;
 import minitai.model.Meeting;
 import minitai.model.MeetingHost;
 import minitai.model.Message;
-import minitai.model.PersonalWorkspace;
 import minitai.model.Report;
 import minitai.model.SampleWorkspace;
 import minitai.model.Task;
@@ -42,7 +50,8 @@ import minitai.storage.TeamStore;
 /**
  * All MinitAI business rules in one place, shared by the web GUI
  * (AppServer REST API) and the Scanner console menu (ConsoleMenu):
- * login / registration, workspaces (personal + teams), role permissions,
+ * login / registration, companies with departments and three positions
+ * (management, department supervisor, employee), role permissions,
  * meeting analysis and commit, task status changes, deletion, report export,
  * and team communication (channel messages and task comments).
  *
@@ -72,11 +81,13 @@ public class WorkspaceService {
     private final CapacityAdvisor capacityAdvisor;
     private final AssistantAgent assistantAgent;   // Lambtae, the in-app assistant
     private final MeetingPlanner planner;          // agenda drafts, weekly report, calendar
+    private final SubmissionReviewer reviewer;     // AI review of submitted work + review criteria
 
     public WorkspaceService(FileManager fileManager, FileManager demoFileManager,
                             IlmuAiService aiService, ReportGenerator reportGenerator,
                             MeetingAssistant assistant, TeamStore teams, CapacityAdvisor capacityAdvisor,
-                            AssistantAgent assistantAgent, MeetingPlanner planner) {
+                            AssistantAgent assistantAgent, MeetingPlanner planner,
+                            SubmissionReviewer reviewer) {
         this.fileManager = fileManager;
         this.demoFileManager = demoFileManager;
         this.aiService = aiService;
@@ -86,6 +97,7 @@ public class WorkspaceService {
         this.capacityAdvisor = capacityAdvisor;
         this.assistantAgent = assistantAgent;
         this.planner = planner;
+        this.reviewer = reviewer;
         this.sample = new SampleWorkspace(demoFileManager);
         // first start after the upgrade: the shared data becomes "Default team"
         teams.ensureDefaultTeam(fileManager.getUsers(), fileManager.getUserCount());
@@ -116,25 +128,22 @@ public class WorkspaceService {
     // ---------------- workspaces ----------------
 
     /**
-     * Opens the workspace a request names, after checking the user may see it.
-     * Guests always get the sample workspace. A blank id means the user's
-     * default workspace (first team, otherwise Personal).
+     * Opens the company workspace a request names, after checking the user
+     * belongs to it. Guests always get the sample workspace. A blank id means
+     * the user's first company; an account without a company gets a
+     * NoCompanyException (the GUI then offers "join a company").
      *
-     * @param workspaceId "P-<username>" (personal), a team id like "T-2", or blank
+     * @param workspaceId a company id like "T-2", or blank
      */
     public synchronized Workspace workspaceFor(User user, String workspaceId)
             throws UnauthorizedActionException, TeamNotFoundException {
         if (user == null) throw new UnauthorizedActionException("Please log in first.");
         if (user.isGuest()) return sample;
-        if (workspaceId == null || workspaceId.trim().isEmpty() || SampleWorkspace.ID.equals(workspaceId.trim())) {
-            return defaultWorkspaceFor(user);
-        }
-        String id = workspaceId.trim();
-        if (id.startsWith(PersonalWorkspace.PREFIX)) {
-            if (!id.substring(PersonalWorkspace.PREFIX.length()).equalsIgnoreCase(user.getUsername())) {
-                throw new UnauthorizedActionException("A personal workspace is visible only to its owner.");
-            }
-            return personalWorkspace(user);
+        String id = workspaceId == null ? "" : workspaceId.trim();
+        if (id.isEmpty() || SampleWorkspace.ID.equals(id) || id.startsWith("P-")) { // P- = old personal id
+            Workspace first = defaultWorkspaceFor(user);
+            if (first == null) throw new NoCompanyException();
+            return first;
         }
         Team team = teams.findTeam(id);
         if (team == null) throw new TeamNotFoundException("No team with id '" + id + "' exists.");
@@ -145,20 +154,19 @@ public class WorkspaceService {
         return ws;
     }
 
-    /** First team the user belongs to, otherwise their personal workspace. */
+    /** First company the user belongs to; null when they are in none yet. */
     public synchronized Workspace defaultWorkspaceFor(User user) {
         if (user.isGuest()) return sample;
         Team[] mine = teams.teamsOf(user.getUsername());
-        return mine.length > 0 ? teamWorkspace(mine[0]) : personalWorkspace(user);
+        return mine.length > 0 ? teamWorkspace(mine[0]) : null;
     }
 
-    /** Every workspace a user can switch to: Personal first, then their teams. */
+    /** Every company a user can switch to (empty until they join or create one). */
     public synchronized Workspace[] workspacesOf(User user) {
         if (user.isGuest()) return new Workspace[] { sample };
         Team[] mine = teams.teamsOf(user.getUsername());
-        Workspace[] result = new Workspace[mine.length + 1];
-        result[0] = personalWorkspace(user);
-        for (int i = 0; i < mine.length; i++) result[i + 1] = teamWorkspace(mine[i]);
+        Workspace[] result = new Workspace[mine.length];
+        for (int i = 0; i < mine.length; i++) result[i] = teamWorkspace(mine[i]);
         return result;
     }
 
@@ -166,7 +174,7 @@ public class WorkspaceService {
     private static final int RECENT_DONE_DAYS = 14;
 
     /**
-     * Tasks this person owns in every team they belong to (Personal is not
+     * Tasks this person owns in every company they belong to (
      * included): open ones, plus the ones they finished in the last two weeks.
      * Each task keeps its team so the GUI can label it and act in that team.
      */
@@ -201,15 +209,6 @@ public class WorkspaceService {
 
     private void remember(Workspace ws) {
         if (openCount < MAX_OPEN) open[openCount++] = ws;
-    }
-
-    private Workspace personalWorkspace(User user) {
-        Workspace ws = findOpen(PersonalWorkspace.PREFIX + user.getUsername());
-        if (ws != null) return ws;
-        String dir = "personal/" + FileManager.safeFolderName(user.getUsername());
-        ws = new PersonalWorkspace(user.getUsername(), new FileManager(dir, false, false));
-        remember(ws);
-        return ws;
     }
 
     private Workspace teamWorkspace(Team team) {
@@ -262,7 +261,10 @@ public class WorkspaceService {
         return teamWorkspace(team);
     }
 
-    /** Joins the team that uses this invite code, as a MEMBER. */
+    /**
+     * Joins the company that uses this invite code as an employee without a
+     * department; management then places them (setMemberRole).
+     */
     public synchronized Workspace joinTeam(User user, String inviteCode)
             throws UnauthorizedActionException, TeamNotFoundException, InvalidTeamException {
         if (user.isGuest()) throw new UnauthorizedActionException("Guests cannot join teams. Log in first.");
@@ -279,12 +281,12 @@ public class WorkspaceService {
         }
         // new members start with the channel "read", so old posts do not all show as unread
         Workspace ws = teamWorkspace(team);
-        if (!team.addMember(new TeamMember(user.getUsername(), TeamMember.MEMBER, TeamStore.today(),
+        if (!team.addMember(new TeamMember(user.getUsername(), CompanyRole.EMPLOYEE, "", TeamStore.today(),
                 ws.getData().getLatestMessageSeq()))) {
             throw new InvalidTeamException(team.getName() + " is full (" + Team.MAX_MEMBERS + " members).");
         }
         teams.save();
-        postSystemNote(ws, user.getFullName() + " joined the team.");
+        postSystemNote(ws, user.getFullName() + " joined the company and is waiting for a department.");
         return ws;
     }
 
@@ -294,19 +296,50 @@ public class WorkspaceService {
         return ((TeamWorkspace) ws).getTeam();
     }
 
-    /** Promotes a member to MANAGER or makes a manager a MEMBER (managers only). */
+    /** Old two-argument form: keeps the member's department. */
     public synchronized TeamMember setMemberRole(User user, Workspace ws, String username, String role)
             throws UnauthorizedActionException, InvalidTeamException {
         Team team = teamOf(ws);
-        requireManager(user, ws, "change member roles");
         TeamMember target = team.findMember(username);
-        if (target == null) throw new InvalidTeamException("'" + username + "' is not in this team.");
-        String newRole = TeamMember.MANAGER.equals(role) ? TeamMember.MANAGER : TeamMember.MEMBER;
-        if (TeamMember.MEMBER.equals(newRole) && team.isOwner(target.getUsername())) {
-            throw new InvalidTeamException("The team owner always stays a manager.");
+        return setMemberRole(user, ws, username, role, target == null ? "" : target.getDepartment());
+    }
+
+    /**
+     * Places a member in the company (management only): their position
+     * (ADMIN, SUPERVISOR or EMPLOYEE) and department. Supervisors and
+     * employees need a department; management works across all of them.
+     * The owner always stays in management.
+     */
+    public synchronized TeamMember setMemberRole(User user, Workspace ws, String username, String role,
+                                                 String department)
+            throws UnauthorizedActionException, InvalidTeamException {
+        Team team = teamOf(ws);
+        requireAdministrator(user, ws, "change positions and departments");
+        TeamMember target = team.findMember(username);
+        if (target == null) throw new InvalidTeamException("'" + username + "' is not in this company.");
+        String key = role == null ? "" : role.trim().toUpperCase();
+        if ("MANAGER".equals(key)) key = CompanyRole.ADMIN;   // older GUI value
+        if ("MEMBER".equals(key)) key = CompanyRole.EMPLOYEE;
+        if (!CompanyRole.isValidKey(key)) throw new InvalidTeamException("Unknown position '" + role + "'.");
+        CompanyRole newRole = CompanyRole.of(key);
+        if (!newRole.canAdminister() && team.isOwner(target.getUsername())) {
+            throw new InvalidTeamException("The company owner always stays in management.");
         }
-        target.setRole(newRole);
+        String dept = "";
+        if (newRole.needsDepartment()) {
+            Department d = ws.getData().resolveDepartment(department);
+            if (d == null) throw new InvalidTeamException("Choose a department for a " + newRole.getTitle().toLowerCase() + ".");
+            dept = d.getRoutingKey();
+        }
+        String before = target.getRole() + "/" + target.getDepartment();
+        target.setRole(newRole.getKey());
+        target.setDepartment(dept);
         teams.save();
+        if (!before.equals(target.getRole() + "/" + target.getDepartment())) {
+            Department d = ws.getData().resolveDepartment(dept);
+            postSystemNote(ws, fullNameOf(target.getUsername()) + " is now " + newRole.getTitle().toLowerCase()
+                    + (d == null ? "" : " in " + d.getName()) + ".");
+        }
         return target;
     }
 
@@ -318,7 +351,7 @@ public class WorkspaceService {
             throws UnauthorizedActionException, InvalidTeamException {
         Team team = teamOf(ws);
         boolean self = username != null && username.equalsIgnoreCase(user.getUsername());
-        if (!self) requireManager(user, ws, "remove members");
+        if (!self) requireAdministrator(user, ws, "remove members");
         TeamMember target = team.findMember(username);
         if (target == null) throw new InvalidTeamException("'" + username + "' is not in this team.");
         if (team.isOwner(target.getUsername())) {
@@ -353,7 +386,7 @@ public class WorkspaceService {
     public synchronized String resetInviteCode(User user, Workspace ws)
             throws UnauthorizedActionException, InvalidTeamException {
         Team team = teamOf(ws);
-        requireManager(user, ws, "change the invite code");
+        requireAdministrator(user, ws, "change the invite code");
         team.setInviteCode(teams.newInviteCode());
         teams.save();
         return team.getInviteCode();
@@ -387,7 +420,7 @@ public class WorkspaceService {
         data.addMessage(new ChannelMessage(data.nextMessageSeq(), "minitai", "MinitAI", now(), text));
     }
 
-    /** Posts to the team channel (any member; not in Personal or the sample). */
+    /** Posts to the company channel (any member; not in the sample). */
     public synchronized Message postChannelMessage(User user, Workspace ws, String text)
             throws UnauthorizedActionException, InvalidMessageException {
         if (!ws.hasChannel()) throw new InvalidMessageException("Only team workspaces have a channel.");
@@ -424,12 +457,17 @@ public class WorkspaceService {
         return ws.getData().getCommentsForTask(taskId.trim());
     }
 
+    /** The comments of a task this person may see (other departments stay hidden). */
+    public synchronized Message[] taskComments(User user, Workspace ws, String taskId) throws TaskNotFoundException {
+        requireVisible(user, ws, ws.getData().findTask(taskId), taskId);
+        return taskComments(ws, taskId);
+    }
+
     /** Adds a comment under a task (anyone who can edit the workspace). */
     public synchronized Message addTaskComment(User user, Workspace ws, String taskId, String text)
             throws UnauthorizedActionException, InvalidMessageException, TaskNotFoundException {
         requireEditor(user, ws);
-        Task task = ws.getData().findTask(taskId);
-        if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        Task task = requireVisible(user, ws, ws.getData().findTask(taskId), taskId);
         String clean = validateMessage(text);
         FileManager data = ws.getData();
         Message m = new TaskComment(data.nextMessageSeq(), task.getTaskId(), user.getUsername(),
@@ -504,7 +542,56 @@ public class WorkspaceService {
         }
     }
 
-    /** Business rule: the workspace decides who may manage it (polymorphic canManage). */
+    /** Business rule: only company management may run the company itself (members, departments, invite code). */
+    public static void requireAdministrator(User user, Workspace ws, String action) throws UnauthorizedActionException {
+        if (!ws.canAdminister(user)) {
+            throw new UnauthorizedActionException("Only company management can " + action + ".");
+        }
+    }
+
+    // ---------------- departments and task visibility ----------------
+
+    /** Routing key of the department a task belongs to (its name when the department is unknown). */
+    public static String departmentKeyOf(Workspace ws, Task task) {
+        Department d = ws.getData().resolveDepartment(task.getDepartmentName());
+        return d == null ? task.getDepartmentName() : d.getRoutingKey();
+    }
+
+    /** May this person see the task? Management: all; supervisors and employees: their department. */
+    public static boolean canSeeTask(User user, Workspace ws, Task task) {
+        return task != null && ws.canSeeDepartment(user, departmentKeyOf(ws, task));
+    }
+
+    /** May this person assign, edit, delete and review the task (leaders of its department)? */
+    public static boolean canLeadTask(User user, Workspace ws, Task task) {
+        return task != null && ws.canLeadDepartment(user, departmentKeyOf(ws, task));
+    }
+
+    /** Only the tasks this person may see, in the same order. */
+    public static Task[] visibleTasks(User user, Workspace ws, Task[] tasks, int count) {
+        int n = 0;
+        for (int i = 0; i < count; i++) if (canSeeTask(user, ws, tasks[i])) n++;
+        Task[] out = new Task[n];
+        int k = 0;
+        for (int i = 0; i < count; i++) if (canSeeTask(user, ws, tasks[i])) out[k++] = tasks[i];
+        return out;
+    }
+
+    /** Throws TaskNotFoundException for a task outside the person's departments (it stays invisible). */
+    private static Task requireVisible(User user, Workspace ws, Task task, String taskId) throws TaskNotFoundException {
+        if (task == null || !canSeeTask(user, ws, task)) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        return task;
+    }
+
+    /** Leaders of the task's department only. */
+    private static void requireTaskLeader(User user, Workspace ws, Task task, String action) throws UnauthorizedActionException {
+        if (!canLeadTask(user, ws, task)) {
+            throw new UnauthorizedActionException("Only management or the supervisor of " + task.getDepartmentName()
+                    + " can " + action + ".");
+        }
+    }
+
+    /** Business rule: the workspace decides who may lead work in it (polymorphic canManage). */
     public static void requireManager(User user, Workspace ws, String action) throws UnauthorizedActionException {
         if (!ws.canManage(user)) {
             throw new UnauthorizedActionException(ws.manageRefusal(user, action));
@@ -543,8 +630,8 @@ public class WorkspaceService {
     /**
      * Turns each draft task's owner hint (a participant name from ILMU AI) into
      * the username of a person in this team; without a hint, a person named in
-     * the task title or description is suggested. Personal workspaces stay
-     * unassigned (there is only one person).
+     * the task title or description is suggested, but only someone who works
+     * in the task's department.
      */
     private void suggestOwners(Workspace ws, Task[] drafts, int count) {
         String[][] people = peopleOf(ws);
@@ -556,7 +643,8 @@ public class WorkspaceService {
             if (!(ws instanceof TeamWorkspace) && !(ws instanceof SampleWorkspace)) continue;
             String who = matchPerson(people, hint);
             if (who == null) who = matchPerson(people, d.getTitle() + " " + d.getDescription());
-            if (who != null) d.setAssignee(who);
+            // an owner has to work in (or oversee) the task's department
+            if (who != null && canOwn(ws, who, resolveLiveDepartment(ws, d.getDepartmentName()))) d.setAssignee(who);
         }
     }
 
@@ -623,7 +711,7 @@ public class WorkspaceService {
         int closingCount = 0;
         for (int i = 0; i < completeCount; i++) {
             Task t = fileManager.findTask(completeIds[i]);
-            if (t == null || t.isCompleted()) continue;
+            if (t == null || t.isCompleted() || !canLeadTask(user, ws, t)) continue;
             boolean duplicate = false;
             for (int j = 0; j < closingCount; j++) {
                 if (closing[j] == t) duplicate = true;
@@ -673,6 +761,15 @@ public class WorkspaceService {
             if (drafts[i] == null || drafts[i].getTitle() == null || drafts[i].getTitle().trim().isEmpty()) continue;
             String live = resolveLiveDepartment(ws, drafts[i].getDepartmentName());
             drafts[i].setDepartmentName(live);
+            if (!canLeadTask(user, ws, drafts[i])) {
+                throw new UnauthorizedActionException("You lead " + departmentName(ws, ws.departmentOf(user))
+                        + " only, so the task \"" + drafts[i].getTitle() + "\" (" + live + ") cannot be saved by you. "
+                        + "Move it to your department or remove it; management can create it.");
+            }
+            if (!drafts[i].getAssignee().isEmpty() && !canOwn(ws, drafts[i].getAssignee(), live)) {
+                throw new InvalidMeetingException(displayNameIn(ws, drafts[i].getAssignee()) + " does not work in "
+                        + live + ", so they cannot own \"" + drafts[i].getTitle() + "\".");
+            }
             for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
                 if (departments[d].getName().equals(live)) {
                     incoming[d]++;
@@ -852,6 +949,8 @@ public class WorkspaceService {
     /** The planned meetings and open-task due dates as an .ics calendar. */
     public synchronized String calendar(User user, Workspace ws, String tasks, String lang) {
         String scope = "mine".equals(tasks) || "none".equals(tasks) ? tasks : "all";
+        // only management sees every department; others export their own due dates
+        if ("all".equals(scope) && !ws.canAdminister(user) && ws instanceof TeamWorkspace) scope = "mine";
         return MeetingPlanner.calendar(ws.getData(), ws.getName(), user.getUsername(), scope, lang);
     }
 
@@ -871,7 +970,7 @@ public class WorkspaceService {
      */
     public synchronized int[] loadDemoHistory(User user, Workspace ws)
             throws UnauthorizedActionException, InvalidMeetingException {
-        requireManager(user, ws, "load demo meetings");
+        requireAdministrator(user, ws, "load demo meetings");
         DemoHistoryLoader preset;
         try {
             preset = new DemoHistoryLoader();
@@ -960,6 +1059,12 @@ public class WorkspaceService {
         FileManager fileManager = ws.getData();
         Task task = fileManager.findTask(taskId);
         if (task == null) throw new TaskNotFoundException(taskId);
+        requireVisible(user, ws, task, taskId);
+        if (ws instanceof TeamWorkspace && !canLeadTask(user, ws, task)) {
+            throw new UnauthorizedActionException(task.isCompleted()
+                    ? "Only management or the supervisor of " + task.getDepartmentName() + " can re-open a task."
+                    : "A task is done when its work is approved. Open the task and hand in your work for review.");
+        }
         if ("COMPLETED".equals(task.getStatus())) {
             fileManager.rebuildDepartmentTasks();
             Department dept = fileManager.resolveDepartment(task.getDepartmentName());
@@ -978,9 +1083,11 @@ public class WorkspaceService {
             throws UnauthorizedActionException, TaskNotFoundException {
         requireManager(user, ws, "delete tasks");
         FileManager fileManager = ws.getData();
-        Task gone = fileManager.findTask(taskId);
+        Task gone = requireVisible(user, ws, fileManager.findTask(taskId), taskId);
+        requireTaskLeader(user, ws, gone, "delete this task");
         fileManager.deleteTask(taskId == null ? "" : taskId.trim());
         fileManager.deleteCommentsFor(taskId == null ? "" : taskId.trim());
+        fileManager.deleteSubmissionsFor(taskId == null ? "" : taskId.trim());
         fileManager.rebuildDepartmentTasks();
         record(ws, taskId.trim(), user, TaskEvent.DELETED, gone == null ? "" : "\"" + gone.getTitle() + "\"");
     }
@@ -989,15 +1096,264 @@ public class WorkspaceService {
     public synchronized Department renameDepartment(User user, Workspace ws, String routingKey, String newName)
             throws UnauthorizedActionException, minitai.exception.DepartmentNotFoundException,
                    minitai.exception.InvalidDepartmentNameException {
-        requireManager(user, ws, "rename departments");
+        requireAdministrator(user, ws, "rename departments");
         return ws.getData().renameDepartment(routingKey, newName);
+    }
+
+    // ---------------- work submissions and reviews ----------------
+
+    /**
+     * Hands in work for a task. The submitter must own the task (an unassigned
+     * task is taken by the submitter). The work then goes through the AI review
+     * stage at once: a score of AIReview.PASS_SCORE or more sends it on to a
+     * human reviewer, a lower score returns it with feedback and suggestions.
+     * A newer attempt replaces an older one that is still open.
+     *
+     * @return { Submission, AIReview, fallback message or null }
+     */
+    public Object[] submitWork(User user, Workspace ws, String taskId, String content, String link, String lang)
+            throws UnauthorizedActionException, TaskNotFoundException, InvalidSubmissionException {
+        Submission sub;
+        Task task;
+        ReviewCriteria criteria;
+        synchronized (this) {
+            requireEditor(user, ws);
+            FileManager data = ws.getData();
+            task = requireVisible(user, ws, data.findTask(taskId), taskId);
+            if (task.isCompleted()) throw new InvalidSubmissionException("Task " + task.getTaskId() + " is already done.");
+            if (!task.getAssignee().isEmpty() && !task.isAssignedTo(user.getUsername())) {
+                throw new InvalidSubmissionException("Task " + task.getTaskId() + " belongs to "
+                        + displayNameIn(ws, task.getAssignee()) + ". Only the owner of a task can hand in its work.");
+            }
+            String text = content == null ? "" : content.trim();
+            String url = link == null ? "" : link.trim();
+            if (text.isEmpty()) throw new InvalidSubmissionException("Describe the work you did before submitting.");
+            if (text.length() > Submission.MAX_CONTENT) {
+                throw new InvalidSubmissionException("The submission is too long (" + Submission.MAX_CONTENT + " characters at most).");
+            }
+            if (url.length() > Submission.MAX_LINK) throw new InvalidSubmissionException("The link is too long.");
+            if (!url.isEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
+                throw new InvalidSubmissionException("The link must start with http:// or https://.");
+            }
+            Submission[] earlier = data.getSubmissionsFor(task.getTaskId());
+            for (int i = 0; i < earlier.length; i++) {
+                if (earlier[i].isOpen()) earlier[i].setStatus(Submission.SUPERSEDED);
+            }
+            if (task.getAssignee().isEmpty()) {
+                task.setAssignee(user.getUsername());
+                data.saveTasks();
+                record(ws, task.getTaskId(), user, TaskEvent.ASSIGNED, "to " + displayNameIn(ws, user.getUsername()));
+            }
+            sub = new Submission(data.nextSubmissionId(), task.getTaskId(), user.getUsername(), earlier.length + 1,
+                    now(), text, url, Submission.AI_CHECKING, false);
+            if (!data.addSubmission(sub)) throw new InvalidSubmissionException("This workspace has no room for more submissions.");
+            record(ws, task.getTaskId(), user, TaskEvent.SUBMITTED, sub.getId() + ", attempt " + sub.getAttempt());
+            criteria = data.criteriaForDepartment(task.getDepartmentName());
+        }
+        // the AI call runs outside the lock, like the other AI features
+        Object[] result = reviewer.review(ws.getData(), ws.getName(), task, sub, criteria, lang, now());
+        AIReview review = (AIReview) result[0];
+        synchronized (this) {
+            FileManager data = ws.getData();
+            data.addReview(review);
+            if (Submission.AI_CHECKING.equals(sub.getStatus())) sub.setStatus(review.nextStatus());
+            data.saveSubmissions();
+            record(ws, task.getTaskId(), user, TaskEvent.AI_REVIEWED, sub.getId() + ": " + review.getScore() + "/100, "
+                    + (review.isPassed() ? "sent to a reviewer" : "changes needed"));
+        }
+        return new Object[] { sub, review, result[1] };
+    }
+
+    /**
+     * After the AI asked for changes, the submitter may still send the same work
+     * to a human reviewer (the reviewer sees that the AI disagreed).
+     */
+    public synchronized Submission sendToReviewer(User user, Workspace ws, String submissionId)
+            throws UnauthorizedActionException, SubmissionNotFoundException, InvalidSubmissionException {
+        requireEditor(user, ws);
+        Submission sub = ws.getData().findSubmission(submissionId);
+        if (sub == null) throw new SubmissionNotFoundException(submissionId == null ? "(blank)" : submissionId);
+        if (!sub.getUsername().equalsIgnoreCase(user.getUsername())) {
+            throw new UnauthorizedActionException("Only the person who submitted the work can send it on.");
+        }
+        if (!Submission.AI_RETURNED.equals(sub.getStatus())) {
+            throw new InvalidSubmissionException("Only work the AI returned can be sent to a reviewer this way.");
+        }
+        sub.setStatus(Submission.WAITING_REVIEW);
+        sub.setForced(true);
+        ws.getData().saveSubmissions();
+        record(ws, sub.getTaskId(), user, TaskEvent.SUBMITTED, sub.getId() + " sent to a reviewer despite the AI check");
+        return sub;
+    }
+
+    /**
+     * The human review stage (workspace managers). Approving marks the task
+     * COMPLETED; returning needs feedback so the submitter knows what to change.
+     */
+    public synchronized HumanReview reviewSubmission(User user, Workspace ws, String submissionId, boolean approve,
+                                                     String feedback, String suggestions)
+            throws UnauthorizedActionException, SubmissionNotFoundException, InvalidSubmissionException,
+                   TaskNotFoundException {
+        requireManager(user, ws, "review submitted work");
+        FileManager data = ws.getData();
+        Submission sub = data.findSubmission(submissionId);
+        if (sub == null) throw new SubmissionNotFoundException(submissionId == null ? "(blank)" : submissionId);
+        if (!sub.isWaitingForHuman()) {
+            throw new InvalidSubmissionException("Submission " + sub.getId() + " is not waiting for a review.");
+        }
+        String fb = feedback == null ? "" : feedback.trim();
+        String sg = suggestions == null ? "" : suggestions.trim();
+        if (!approve && fb.isEmpty()) {
+            throw new InvalidSubmissionException("Write feedback so the submitter knows what to change.");
+        }
+        if (fb.length() > Review.MAX_TEXT || sg.length() > Review.MAX_TEXT) {
+            throw new InvalidSubmissionException("Feedback and suggestions can be at most " + Review.MAX_TEXT + " characters each.");
+        }
+        Task task = data.findTask(sub.getTaskId());
+        if (task == null) throw new TaskNotFoundException(sub.getTaskId());
+        requireTaskLeader(user, ws, task, "review work for this task");
+        HumanReview review = new HumanReview(sub.getId(), user.getUsername(), now(), approve, fb, sg);
+        data.addReview(review);
+        sub.setStatus(review.nextStatus());
+        data.saveSubmissions();
+        record(ws, task.getTaskId(), user, TaskEvent.REVIEWED, sub.getId() + (approve ? " approved" : " returned for changes"));
+        if (approve && !task.isCompleted()) {
+            data.toggleTask(task.getTaskId());
+            data.rebuildDepartmentTasks();
+            record(ws, task.getTaskId(), user, TaskEvent.COMPLETED, "work " + sub.getId() + " approved");
+        }
+        return review;
+    }
+
+    /**
+     * Work waiting for a human reviewer, oldest first: management sees every
+     * department, a supervisor only the work of their own department.
+     */
+    public synchronized Submission[] reviewQueue(User user, Workspace ws) throws UnauthorizedActionException {
+        requireManager(user, ws, "review submitted work");
+        Submission[] all = ws.getData().getWaitingSubmissions();
+        int n = 0;
+        for (int i = 0; i < all.length; i++) if (canLeadTask(user, ws, ws.getData().findTask(all[i].getTaskId()))) n++;
+        Submission[] out = new Submission[n];
+        int k = 0;
+        for (int i = 0; i < all.length; i++) if (canLeadTask(user, ws, ws.getData().findTask(all[i].getTaskId()))) out[k++] = all[i];
+        return out;
+    }
+
+    /** Every attempt handed in for a task this person may see, oldest first. */
+    public synchronized Submission[] submissionsFor(User user, Workspace ws, String taskId) throws TaskNotFoundException {
+        requireVisible(user, ws, ws.getData().findTask(taskId), taskId);
+        return ws.getData().getSubmissionsFor(taskId.trim());
+    }
+
+    public synchronized Submission findSubmission(Workspace ws, String submissionId) throws SubmissionNotFoundException {
+        Submission sub = ws.getData().findSubmission(submissionId);
+        if (sub == null) throw new SubmissionNotFoundException(submissionId == null ? "(blank)" : submissionId);
+        return sub;
+    }
+
+    public synchronized Review[] reviewsOf(Workspace ws, String submissionId) {
+        return ws.getData().getReviewsFor(submissionId);
+    }
+
+    /** The newest submission of a task, or null. */
+    public synchronized Submission latestSubmission(Workspace ws, String taskId) {
+        return ws.getData().latestSubmissionFor(taskId);
+    }
+
+    /**
+     * Tasks the user can hand in work for: their own open tasks plus the
+     * unassigned open ones of their department, most urgent first.
+     */
+    public synchronized Task[] submittableTasks(User user, Workspace ws) {
+        Task[] all = ws.getData().getOpenTasksByDueDate();
+        Task[] open = visibleTasks(user, ws, all, all.length);
+        int n = 0;
+        for (int i = 0; i < open.length; i++) {
+            if (open[i].isAssignedTo(user.getUsername()) || open[i].getAssignee().isEmpty()) n++;
+        }
+        Task[] out = new Task[n];
+        int k = 0;
+        for (int i = 0; i < open.length; i++) {
+            if (open[i].isAssignedTo(user.getUsername()) || open[i].getAssignee().isEmpty()) out[k++] = open[i];
+        }
+        return out;
+    }
+
+    // ---------------- review criteria ----------------
+
+    /**
+     * ALL or the name of an existing department, else InvalidSubmissionException.
+     * Management may set any scope; a supervisor only their own department.
+     */
+    private String checkScope(User user, Workspace ws, String scope)
+            throws InvalidSubmissionException, UnauthorizedActionException {
+        String s = scope == null || scope.trim().isEmpty() ? ReviewCriteria.ALL : scope.trim();
+        if (ReviewCriteria.ALL.equalsIgnoreCase(s)) {
+            if (!ws.canAdminister(user)) throw new UnauthorizedActionException("Only management can set criteria for every department.");
+            return ReviewCriteria.ALL;
+        }
+        Department d = ws.getData().resolveDepartment(s);
+        if (d == null) throw new InvalidSubmissionException("There is no department called '" + s + "'.");
+        if (!ws.canLeadDepartment(user, d.getRoutingKey())) {
+            throw new UnauthorizedActionException("You can only set review criteria for your own department.");
+        }
+        return d.getName();
+    }
+
+    /** The saved criteria of the workspace (anyone who can open it). */
+    public synchronized ReviewCriteria[] reviewCriteria(Workspace ws) {
+        return ws.getData().getAllCriteria();
+    }
+
+    /**
+     * Drafts review criteria from the manager's references and what MinitAI
+     * knows about the company (managers). Only returned; saveReviewCriteria keeps it.
+     *
+     * @return { scope, criteria, aiSource, fallback message or null }
+     */
+    public String[] draftReviewCriteria(User user, Workspace ws, String scope, String references, String lang)
+            throws UnauthorizedActionException, InvalidSubmissionException {
+        String key;
+        synchronized (this) {
+            requireManager(user, ws, "set review criteria");
+            key = checkScope(user, ws, scope);
+            if (references != null && references.length() > ReviewCriteria.MAX_REFERENCES) {
+                throw new InvalidSubmissionException("The references are too long (" + ReviewCriteria.MAX_REFERENCES
+                        + " characters at most). Paste the most important rules.");
+            }
+        }
+        String[] r = reviewer.inferCriteria(ws.getData(), ws.getName(), key, references, lang);
+        return new String[] { key, r[0], r[1], r[2] };
+    }
+
+    /** Saves (or, with an empty checklist, removes) the criteria of one scope (managers). */
+    public synchronized ReviewCriteria saveReviewCriteria(User user, Workspace ws, String scope, String references,
+                                                          String criteria, String source)
+            throws UnauthorizedActionException, InvalidSubmissionException {
+        requireManager(user, ws, "set review criteria");
+        String key = checkScope(user, ws, scope);
+        String refs = references == null ? "" : references.trim();
+        String list = criteria == null ? "" : criteria.trim();
+        if (refs.length() > ReviewCriteria.MAX_REFERENCES) throw new InvalidSubmissionException("The references are too long.");
+        if (list.length() > ReviewCriteria.MAX_CRITERIA) {
+            throw new InvalidSubmissionException("The criteria are too long (" + ReviewCriteria.MAX_CRITERIA + " characters at most).");
+        }
+        if (list.isEmpty()) {
+            ws.getData().removeCriteria(key);
+            return null;
+        }
+        String src = IlmuAiService.SOURCE_LIVE.equals(source) || IlmuAiService.SOURCE_OFFLINE.equals(source) ? source : "MANUAL";
+        ReviewCriteria c = new ReviewCriteria(key, refs, list, src, user.getUsername(), now());
+        if (!ws.getData().putCriteria(c)) throw new InvalidSubmissionException("No room for more review criteria.");
+        return c;
     }
 
     // ---------------- people, owners and task history ----------------
 
     /**
      * The people a task can be assigned to, as {username, fullName} pairs:
-     * team members, the owner of a Personal workspace, or the sample team's
+     * company members, or the sample team's
      * people (everyone named on a sample task or in the sample channel).
      */
     public synchronized String[][] peopleOf(Workspace ws) {
@@ -1009,10 +1365,6 @@ public class WorkspaceService {
                 people[i] = new String[] { u, fullNameOf(u) };
             }
             return people;
-        }
-        if (ws instanceof PersonalWorkspace) {
-            String u = ((PersonalWorkspace) ws).getOwnerUsername();
-            return new String[][] { { u, fullNameOf(u) } };
         }
         // sample team: collect usernames from tasks and channel authors (no duplicates)
         FileManager data = ws.getData();
@@ -1030,6 +1382,35 @@ public class WorkspaceService {
         String[][] result = new String[n][];
         for (int i = 0; i < n; i++) result[i] = found[i];
         return result;
+    }
+
+    /**
+     * May this person own a task of this department? In a company: people
+     * who work in it, its supervisor, and management. The sample team has
+     * no departments per person, so anyone there may.
+     */
+    public synchronized boolean canOwn(Workspace ws, String username, String departmentRef) {
+        if (!(ws instanceof TeamWorkspace)) return true;
+        TeamMember m = ((TeamWorkspace) ws).getTeam().findMember(username);
+        Department d = ws.getData().resolveDepartment(departmentRef);
+        return m != null && m.coversDepartment(d == null ? departmentRef : d.getRoutingKey());
+    }
+
+    /** The people who may own tasks of a department, as {username, fullName} pairs. */
+    public synchronized String[][] peopleOfDepartment(Workspace ws, String departmentRef) {
+        String[][] all = peopleOf(ws);
+        int n = 0;
+        for (int i = 0; i < all.length; i++) if (canOwn(ws, all[i][0], departmentRef)) n++;
+        String[][] out = new String[n][];
+        int k = 0;
+        for (int i = 0; i < all.length; i++) if (canOwn(ws, all[i][0], departmentRef)) out[k++] = all[i];
+        return out;
+    }
+
+    /** Display name of a department routing key ("" stays ""). */
+    public synchronized String departmentName(Workspace ws, String routingKey) {
+        Department d = ws.getData().resolveDepartment(routingKey);
+        return d == null ? (routingKey == null ? "" : routingKey) : d.getName();
     }
 
     /** Full name of a username in a workspace: the account's name, else a channel author's name. */
@@ -1132,13 +1513,16 @@ public class WorkspaceService {
     public synchronized Task assignTask(User user, Workspace ws, String taskId, String assignee)
             throws UnauthorizedActionException, TaskNotFoundException, InvalidMeetingException {
         requireEditor(user, ws);
-        Task task = ws.getData().findTask(taskId);
-        if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        Task task = requireVisible(user, ws, ws.getData().findTask(taskId), taskId);
         String target = assignee == null ? "" : assignee.trim();
         if (!target.isEmpty() && personIndex(peopleOf(ws), target) < 0) {
             throw new InvalidMeetingException("'" + target + "' is not a member of " + ws.getName() + ".");
         }
-        if (!ws.canManage(user)) {
+        if (!target.isEmpty() && !canOwn(ws, target, departmentKeyOf(ws, task))) {
+            throw new InvalidMeetingException(displayNameIn(ws, target) + " does not work in "
+                    + task.getDepartmentName() + ". Place them in that department first.");
+        }
+        if (!canLeadTask(user, ws, task)) {
             boolean takeFree = task.getAssignee().isEmpty() && target.equalsIgnoreCase(user.getUsername());
             boolean giveBack = task.isAssignedTo(user.getUsername()) && target.isEmpty();
             if (!takeFree && !giveBack) {
@@ -1163,8 +1547,8 @@ public class WorkspaceService {
             throws UnauthorizedActionException, TaskNotFoundException, InvalidMeetingException {
         requireManager(user, ws, "edit tasks");
         FileManager data = ws.getData();
-        Task task = data.findTask(taskId);
-        if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        Task task = requireVisible(user, ws, data.findTask(taskId), taskId);
+        requireTaskLeader(user, ws, task, "edit this task");
         StringBuilder changed = new StringBuilder();
         if (title != null && !title.trim().isEmpty() && !title.trim().equals(task.getTitle())) {
             if (title.contains("|")) throw new InvalidMeetingException("A task title cannot contain '|'.");
@@ -1204,10 +1588,13 @@ public class WorkspaceService {
                    minitai.exception.DepartmentNotFoundException {
         requireManager(user, ws, "move tasks");
         FileManager data = ws.getData();
-        Task task = data.findTask(taskId);
-        if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        Task task = requireVisible(user, ws, data.findTask(taskId), taskId);
+        requireTaskLeader(user, ws, task, "move this task");
         Department target = data.resolveDepartment(department);
         if (target == null) throw new minitai.exception.DepartmentNotFoundException(department == null ? "" : department);
+        if (!ws.canLeadDepartment(user, target.getRoutingKey())) {
+            throw new UnauthorizedActionException("Only management can move a task into " + target.getName() + ".");
+        }
         if (target.getName().equals(task.getDepartmentName())) return task;
         data.rebuildDepartmentTasks();
         if (!task.isCompleted() && target.isFull()) {
@@ -1238,7 +1625,7 @@ public class WorkspaceService {
         data.rebuildDepartmentTasks();
         return reportGenerator.writeSummaryReport(data.getDepartments(), data.getDepartmentCount(),
                 data.getTasks(), data.getTaskCount(), data.getMeetingCount(),
-                user.getFullName(), ws.getName(), ws.getReportPrefix(), user.isGuest(), insights(ws).toText());
+                user.getFullName(), ws.getName(), ws.getReportPrefix(), user.isGuest(), insights(user, ws).toText());
     }
 
     // ---------------- share, insights, capacity ----------------
@@ -1267,10 +1654,32 @@ public class WorkspaceService {
         return postChannelMessage(user, ws, text);
     }
 
-    /** Productivity numbers for the Insights page, the console and the summary report. */
+    /** Productivity numbers of the whole workspace (every department). */
     public synchronized InsightsReport insights(Workspace ws) {
-        String[][] people = (ws instanceof PersonalWorkspace) ? new String[0][] : peopleOf(ws);
+        String[][] people = peopleOf(ws);
         return ProductivityAnalyzer.analyze(ws.getData(), people);
+    }
+
+    /**
+     * Productivity numbers this person may see: management the whole company,
+     * a supervisor or employee only their department and its people.
+     */
+    public synchronized InsightsReport insights(User user, Workspace ws) {
+        FileManager data = ws.getData();
+        if (ws.departmentOf(user).isEmpty() && ws.canSeeDepartment(user, "")) return insights(ws);
+        Task[] tasks = visibleTasks(user, ws, data.getTasks(), data.getTaskCount());
+        int n = 0;
+        for (int d = 0; d < data.getDepartmentCount(); d++) {
+            if (ws.canSeeDepartment(user, data.getDepartments()[d].getRoutingKey())) n++;
+        }
+        String[] names = new String[n];
+        int k = 0;
+        for (int d = 0; d < data.getDepartmentCount(); d++) {
+            Department dep = data.getDepartments()[d];
+            if (ws.canSeeDepartment(user, dep.getRoutingKey())) names[k++] = dep.getName();
+        }
+        String[][] people = peopleOfDepartment(ws, ws.departmentOf(user));
+        return ProductivityAnalyzer.analyze(data, people, tasks, tasks.length, names);
     }
 
     /** Projected department load for a meeting on the review screen (managers only). */
@@ -1324,7 +1733,7 @@ public class WorkspaceService {
             FileManager data = ws.getData();
             ChatTurn[] past = user.isGuest() ? new ChatTurn[0]
                     : data.getChatFor(user.getUsername(), AssistantAgent.MAX_CONTEXT);
-            ctx = new AssistantContext(user, ws, data, peopleOf(ws), insights(ws),
+            ctx = new AssistantContext(user, ws, data, peopleOf(ws), insights(user, ws),
                     MeetingAssistant.relatedRecords(data, hl + " " + q, 2, 6), past, page, lang);
         }
         AssistantReply reply = assistantAgent.answer(ctx, q, hl, section);

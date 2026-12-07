@@ -16,6 +16,9 @@ public class TaskEvent {
     public static final String MOVED = "MOVED";
     public static final String DELETED = "DELETED";
     public static final String EDITED = "EDITED";
+    public static final String SUBMITTED = "SUBMITTED";   // work handed in for review
+    public static final String AI_REVIEWED = "AI_REVIEWED";
+    public static final String REVIEWED = "REVIEWED";     // a manager approved or returned the work
 
     private String timestamp;         // yyyy-MM-dd HH:mm
     private final String taskId;

@@ -27,7 +27,7 @@ import minitai.storage.FileManager;
  * Text menu for MinitAI that reads input with Scanner. It runs in the same
  * program as the web GUI and uses the same WorkspaceService, so every
  * business rule and file is shared. The user works in one workspace at a
- * time (Personal or a team) and can switch. Menus differ by role in that
+ * time (one of their companies) and can switch. Menus differ by role in that
  * workspace: a manager sees the meeting and delete options, a member sees
  * tracking, comments and the team channel, a guest only views.
  * Invalid input is caught and the menu is shown again (no crashes).
@@ -113,10 +113,34 @@ public class ConsoleMenu {
 
     // ---------------- role menus ----------------
 
-    /** Opens the user's default workspace (first team, Personal, or the sample for guests) and shows the menu. */
+    /**
+     * Opens the user's first company (the sample for guests) and shows the
+     * menu. An account without a company can only join or create one first.
+     */
     private void openUserMenu(User user) {
         System.out.println(user.getWelcomeMessage());
-        useWorkspace(workspace.defaultWorkspaceFor(user));
+        Workspace first = workspace.defaultWorkspaceFor(user);
+        while (first == null) {
+            System.out.println("You are not in a company yet.");
+            System.out.println(" J. Join a company with an invite code");
+            if (user.canCreateTeams()) System.out.println(" C. Create a company (you become its management)");
+            System.out.println(" 0. Logout");
+            String answer = readLine("Choose: ");
+            if (answer == null || answer.trim().equals("0")) return;
+            try {
+                if (answer.trim().equalsIgnoreCase("J")) {
+                    first = workspace.joinTeam(user, readLine("Invite code: "));
+                    System.out.println("You joined " + first.getName() + ". Management will place you in a department.");
+                } else if (answer.trim().equalsIgnoreCase("C")) {
+                    first = workspace.createTeam(user, readLine("Company name: "));
+                    System.out.println("Created " + first.getName() + ". Invite code: "
+                            + ((TeamWorkspace) first).getTeam().getInviteCode());
+                }
+            } catch (Exception e) {
+                printError(e);
+            }
+        }
+        useWorkspace(first);
         userMenu(user);
         current = null;
         fileManager = workspace.getFileManager();
@@ -172,8 +196,14 @@ public class ConsoleMenu {
             System.out.println("22. Upcoming meetings" + (current.canManage(user) ? ": list, plan, draft an agenda or remove" : ""));
             System.out.println("23. Weekly progress report (saved to reports/)");
             System.out.println("24. Export the calendar (.ics) of planned meetings and due dates");
+            if (current.canEdit(user)) {
+                System.out.println("25. Submit work for a task (AI review, then a manager approves it)");
+            }
+            if (current.canManage(user)) {
+                System.out.println("26. Review submitted work / set review criteria");
+            }
             System.out.println(" 0. Logout");
-            Integer choice = readInt("Choose an option: ", 0, 24);
+            Integer choice = readInt("Choose an option: ", 0, 26);
             if (choice == null) return;
             try {
                 switch (choice) {
@@ -193,7 +223,7 @@ public class ConsoleMenu {
                     case 14: taskComments(user); break;
                     case 15: teamMembers(user); break;
                     case 16: myTasks(user); break;
-                    case 17: showInsights(); break;
+                    case 17: showInsights(user); break;
                     case 18: shareFollowUp(user); break;
                     case 19: editSavedTask(user); break;
                     case 20: chatWithAssistant(user); break;
@@ -201,6 +231,8 @@ public class ConsoleMenu {
                     case 22: upcomingMeetings(user); break;
                     case 23: weeklyReport(user); break;
                     case 24: exportCalendar(user); break;
+                    case 25: submitWork(user); break;      // guests get UnauthorizedActionException
+                    case 26: reviewWork(user); break;      // members get UnauthorizedActionException
                     default:
                         System.out.println("Logged out.");
                         return;
@@ -471,15 +503,17 @@ public class ConsoleMenu {
 
     // ---------------- workspaces and teams ----------------
 
-    /** Lists Personal + the user's teams; switch, create a team or join one with an invite code. */
+    /** Lists the user's companies; switch, create a company or join one with an invite code. */
     private void switchWorkspace(User user) throws Exception {
         Workspace[] list = workspace.workspacesOf(user);
         System.out.println(LINE);
-        System.out.println("YOUR WORKSPACES");
+        System.out.println("YOUR COMPANIES");
         for (int i = 0; i < list.length; i++) {
             int unread = workspace.unreadFor(user, list[i]);
             String role = list[i].roleOf(user);
-            System.out.println(String.format(" %d. %-24s %-8s %s%s", i + 1, list[i].getName(), role,
+            String dept = workspace.departmentName(list[i], list[i].departmentOf(user));
+            if (!dept.isEmpty()) role += " / " + dept;
+            System.out.println(String.format(" %d. %-24s %-22s %s%s", i + 1, list[i].getName(), role,
                     list[i] == current ? "(current)" : "", unread > 0 ? "  " + unread + " unread" : ""));
         }
         System.out.println(LINE);
@@ -582,13 +616,15 @@ public class ConsoleMenu {
         System.out.println("MEMBERS OF " + team.getName() + " (" + team.getMemberCount() + ")");
         for (int i = 0; i < team.getMemberCount(); i++) {
             TeamMember m = team.getMembers()[i];
-            System.out.println(String.format(" %-12s %-20s %-8s%s", m.getUsername(), workspace.fullNameOf(m.getUsername()),
-                    m.getRole(), team.isOwner(m.getUsername()) ? " (owner)" : ""));
+            String dept = workspace.departmentName(current, m.getDepartment());
+            System.out.println(String.format(" %-12s %-20s %-22s %-12s%s", m.getUsername(), workspace.fullNameOf(m.getUsername()),
+                    m.getCompanyRole().getTitle(), dept.isEmpty() && m.getCompanyRole().needsDepartment() ? "(no dept.)" : dept,
+                    team.isOwner(m.getUsername()) ? " (owner)" : ""));
         }
-        boolean manager = current.canManage(user);
+        boolean manager = current.canAdminister(user);
         if (manager) System.out.println("Invite code: " + team.getInviteCode());
         System.out.println(LINE);
-        System.out.println(manager ? "P = promote/demote, R = remove a member, N = new invite code, L = leave, Enter = back"
+        System.out.println(manager ? "P = set position and department, R = remove a member, N = new invite code, L = leave, Enter = back"
                                    : "L = leave this team, Enter = back");
         String answer = readLine("Choose: ");
         if (answer == null || answer.trim().isEmpty()) return;
@@ -597,15 +633,32 @@ public class ConsoleMenu {
             String confirm = readLine("Type YES to leave " + team.getName() + ": ");
             if (!"YES".equals(confirm)) return;
             workspace.removeMember(user, current, user.getUsername());
-            useWorkspace(workspace.defaultWorkspaceFor(user));
-            System.out.println("You left the team. Now working in " + current.getName() + ".");
+            Workspace next = workspace.defaultWorkspaceFor(user);
+            if (next == null) {
+                System.out.println("You left the company. Log in again to join or create one.");
+                throw new minitai.exception.NoCompanyException();
+            }
+            useWorkspace(next);
+            System.out.println("You left the company. Now working in " + current.getName() + ".");
         } else if ("P".equals(answer) && manager) {
             String who = readLine("Username: ");
             if (who == null) return;
-            TeamMember m = team.findMember(who);
-            String role = m != null && m.isManager() ? TeamMember.MEMBER : TeamMember.MANAGER;
-            TeamMember changed = workspace.setMemberRole(user, current, who, role);
-            System.out.println(changed.getUsername() + " is now " + changed.getRole() + ".");
+            System.out.println("Position: 1. Management   2. Department supervisor   3. Employee");
+            Integer pos = readInt("Choose: ", 1, 3);
+            if (pos == null) return;
+            String role = pos == 1 ? minitai.model.CompanyRole.ADMIN
+                    : pos == 2 ? minitai.model.CompanyRole.SUPERVISOR : minitai.model.CompanyRole.EMPLOYEE;
+            String dept = "";
+            if (pos != 1) {
+                for (int d = 0; d < current.getData().getDepartmentCount(); d++) {
+                    System.out.print("  " + current.getData().getDepartments()[d].getName());
+                }
+                System.out.println();
+                dept = readLine("Department: ");
+            }
+            TeamMember changed = workspace.setMemberRole(user, current, who, role, dept);
+            System.out.println(changed.getUsername() + " is now " + changed.getCompanyRole().getTitle().toLowerCase()
+                    + (changed.getDepartment().isEmpty() ? "" : " in " + workspace.departmentName(current, changed.getDepartment())) + ".");
         } else if ("R".equals(answer) && manager) {
             String who = readLine("Username to remove: ");
             if (who == null) return;
@@ -645,6 +698,115 @@ public class ConsoleMenu {
                 : " is now assigned to " + workspace.displayNameIn(current, t.getAssignee()) + "."));
     }
 
+    // ---------------- work submissions ----------------
+
+    /** Prints one review stage (AI or human, polymorphic headline). */
+    private void printReview(minitai.model.Review r) {
+        System.out.println("   " + r.getHeadline() + "  [" + r.getTimestamp() + "]");
+        if (!r.getFeedback().isEmpty()) System.out.println("   Feedback: " + r.getFeedback());
+        if (r instanceof minitai.model.AIReview) {
+            String[] checks = ((minitai.model.AIReview) r).getCheckList();
+            for (int i = 0; i < checks.length; i++) System.out.println("     " + checks[i]);
+        }
+        String[] tips = r.getSuggestionList();
+        for (int i = 0; i < tips.length; i++) System.out.println("   * " + tips[i]);
+    }
+
+    /** Hands in work for one of the user's tasks; the AI reviews it at once. */
+    private void submitWork(User user) throws Exception {
+        WorkspaceService.requireEditor(user, current);
+        Task[] list = workspace.submittableTasks(user, current);
+        System.out.println(LINE);
+        System.out.println("TASKS YOU CAN SUBMIT WORK FOR - " + current.getName());
+        if (list.length == 0) System.out.println("(no open tasks assigned to you or unassigned)");
+        for (int i = 0; i < list.length; i++) {
+            minitai.model.Submission last = workspace.latestSubmission(current, list[i].getTaskId());
+            System.out.println(String.format(" %-6s %-12s %-15s %s", list[i].getTaskId(), list[i].getDepartmentName(),
+                    last == null ? "not submitted" : last.getStatus(), list[i].getTitle()));
+        }
+        System.out.println(LINE);
+        String id = readLine("Task ID (Enter to go back): ");
+        if (id == null || id.trim().isEmpty()) return;
+        minitai.model.Submission last = workspace.latestSubmission(current, id.trim());
+        if (last != null && "AI_RETURNED".equals(last.getStatus())) {
+            String send = readLine("The AI asked for changes on " + last.getId() + ". Send it to a reviewer anyway? (y/N): ");
+            if (send != null && send.trim().equalsIgnoreCase("y")) {
+                workspace.sendToReviewer(user, current, last.getId());
+                System.out.println(last.getId() + " is now waiting for a reviewer.");
+                return;
+            }
+        }
+        System.out.println("Describe the work you did. End with a line containing only a dot (.)");
+        StringBuilder sb = new StringBuilder();
+        while (true) {
+            String line = readLine("");
+            if (line == null || line.trim().equals(".")) break;
+            sb.append(line).append('\n');
+        }
+        String link = readLine("Link to the file or document (optional): ");
+        System.out.println("ILMU AI is reviewing your work...");
+        Object[] r = workspace.submitWork(user, current, id, sb.toString(), link, "en");
+        minitai.model.Submission sub = (minitai.model.Submission) r[0];
+        if (r[2] != null) System.out.println("Note: " + r[2]);
+        System.out.println(sub.getId() + " (attempt " + sub.getAttempt() + ") -> " + sub.getStatus());
+        printReview((minitai.model.Review) r[1]);
+    }
+
+    /** Managers: approve or return waiting work, or set the review criteria of a department. */
+    private void reviewWork(User user) throws Exception {
+        WorkspaceService.requireManager(user, current, "review submitted work");
+        minitai.model.Submission[] queue = workspace.reviewQueue(user, current);
+        System.out.println(LINE);
+        System.out.println("WORK WAITING FOR REVIEW - " + current.getName());
+        if (queue.length == 0) System.out.println("(nothing is waiting)");
+        for (int i = 0; i < queue.length; i++) {
+            System.out.println(String.format(" %-6s %-6s by %-14s attempt %d%s", queue[i].getId(), queue[i].getTaskId(),
+                    workspace.displayNameIn(current, queue[i].getUsername()), queue[i].getAttempt(),
+                    queue[i].isForced() ? "  (sent on despite the AI check)" : ""));
+        }
+        System.out.println(LINE);
+        String id = readLine("Submission ID to review, C for review criteria (Enter to go back): ");
+        if (id == null || id.trim().isEmpty()) return;
+        if (id.trim().equalsIgnoreCase("c")) {
+            reviewCriteria(user);
+            return;
+        }
+        minitai.model.Submission sub = workspace.findSubmission(current, id);
+        System.out.println("Work handed in by " + workspace.displayNameIn(current, sub.getUsername()) + ":");
+        System.out.println(sub.getContent());
+        if (!sub.getLink().isEmpty()) System.out.println("Link: " + sub.getLink());
+        minitai.model.Review[] reviews = workspace.reviewsOf(current, sub.getId());
+        for (int i = 0; i < reviews.length; i++) printReview(reviews[i]);
+        String decision = readLine("A = approve (task becomes done), R = return for changes: ");
+        if (decision == null || decision.trim().isEmpty()) return;
+        boolean approve = decision.trim().equalsIgnoreCase("a");
+        String feedback = readLine(approve ? "Feedback (optional): " : "Feedback (what is wrong): ");
+        String suggestions = approve ? "" : readLine("Suggestions (separate with ;): ");
+        workspace.reviewSubmission(user, current, sub.getId(), approve, feedback,
+                suggestions == null ? "" : suggestions.replace(";", "\n"));
+        System.out.println(sub.getId() + (approve ? " approved, the task is done." : " returned with your feedback."));
+    }
+
+    /** Managers: paste rules / references, let ILMU AI infer the criteria, then save them. */
+    private void reviewCriteria(User user) throws Exception {
+        String scope = readLine("Department (blank = every department): ");
+        System.out.println("Paste your references and rules. End with a line containing only a dot (.)");
+        StringBuilder refs = new StringBuilder();
+        while (true) {
+            String line = readLine("");
+            if (line == null || line.trim().equals(".")) break;
+            refs.append(line).append('\n');
+        }
+        String[] draft = workspace.draftReviewCriteria(user, current, scope, refs.toString(), "en");
+        if (draft[3] != null) System.out.println("Note: " + draft[3]);
+        System.out.println("Criteria for " + draft[0] + ":");
+        System.out.println(draft[1]);
+        String ok = readLine("Save these criteria? (y/N): ");
+        if (ok == null || !ok.trim().equalsIgnoreCase("y")) return;
+        workspace.saveReviewCriteria(user, current, draft[0], refs.toString(), draft[1], draft[2]);
+        System.out.println("Saved. New submissions in " + draft[0] + " are reviewed against them.");
+    }
+
     /** Corrects a saved task; Enter keeps a value (managers only, checked in Java). */
     private void editSavedTask(User user) throws Exception {
         WorkspaceService.requireManager(user, current, "edit tasks");
@@ -663,11 +825,11 @@ public class ConsoleMenu {
     }
 
     /** Productivity table counted with 2D int arrays (ProductivityAnalyzer). */
-    private void showInsights() {
+    private void showInsights(User user) {
         System.out.println(LINE);
         System.out.println("PRODUCTIVITY INSIGHTS - " + current.getName());
         System.out.println(LINE);
-        System.out.print(workspace.insights(current).toText());
+        System.out.print(workspace.insights(user, current).toText());
         System.out.println(LINE);
     }
 

@@ -5,7 +5,12 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.PrintWriter;
 
+import minitai.model.AIReview;
 import minitai.model.ChatTurn;
+import minitai.model.HumanReview;
+import minitai.model.Review;
+import minitai.model.ReviewCriteria;
+import minitai.model.Submission;
 import minitai.model.Department;
 import minitai.model.Meeting;
 import minitai.model.Message;
@@ -33,6 +38,12 @@ public class FileManager {
     public static final String CHAT_FILE = "assistant_chat.txt";
     public static final String UPCOMING_FILE = "upcoming_meetings.txt";
     private static final int MAX_UPCOMING = 200;
+    public static final String SUBMISSIONS_FILE = "submissions.txt";
+    public static final String REVIEWS_FILE = "reviews.txt";
+    public static final String CRITERIA_FILE = "review_criteria.txt";
+    private static final int MAX_SUBMISSIONS = 1000;
+    private static final int MAX_REVIEWS = 2000;
+    private static final int MAX_CRITERIA = 20;
 
     // ---- capacity-bounded arrays ----
     private static final int MAX_MESSAGES = 5000;
@@ -73,6 +84,15 @@ public class FileManager {
     private UpcomingMeeting[] upcoming = new UpcomingMeeting[MAX_UPCOMING];
     private int upcomingCount = 0;
     private int upcomingSeq = 0;
+
+    // work handed in for tasks, their reviews, and each department's review criteria
+    private Submission[] submissions = new Submission[MAX_SUBMISSIONS];
+    private int submissionCount = 0;
+    private int submissionSeq = 0;
+    private Review[] reviews = new Review[MAX_REVIEWS];
+    private int reviewCount = 0;
+    private ReviewCriteria[] criteria = new ReviewCriteria[MAX_CRITERIA];
+    private int criteriaCount = 0;
 
     private int meetingSeq = 0;
     private int taskSeq = 0;
@@ -168,6 +188,259 @@ public class FileManager {
         loadHistory();
         loadChat();
         loadUpcoming();
+        loadSubmissions();
+        loadReviews();
+        loadCriteria();
+    }
+
+    /** submissions.txt: id|taskId|username|attempt|submittedAt|status|forced|link|content */
+    private void loadSubmissions() {
+        String[] lines = readLines(SUBMISSIONS_FILE);
+        for (int i = 0; i < lines.length && submissionCount < MAX_SUBMISSIONS; i++) {
+            String[] p = lines[i].split("\\|", -1);
+            if (p.length < 9) continue;
+            int attempt;
+            try {
+                attempt = Integer.parseInt(p[3].trim());
+            } catch (NumberFormatException e) {
+                continue; // skip a corrupt line instead of crashing
+            }
+            submissions[submissionCount++] = new Submission(p[0].trim(), p[1].trim(), p[2].trim(), attempt,
+                    p[4].trim(), unescape(p[8]), unescape(p[7]), p[5].trim(), "1".equals(p[6].trim()));
+            submissionSeq = Math.max(submissionSeq, idNumber(p[0].trim()));
+        }
+    }
+
+    /**
+     * reviews.txt: kind|submissionId|reviewer|timestamp|passed|score|source|feedback|suggestions|checks
+     * kind AI makes an AIReview, HUMAN a HumanReview (score/source/checks stay empty).
+     */
+    private void loadReviews() {
+        String[] lines = readLines(REVIEWS_FILE);
+        for (int i = 0; i < lines.length && reviewCount < MAX_REVIEWS; i++) {
+            String[] p = lines[i].split("\\|", -1);
+            if (p.length < 10) continue;
+            boolean passed = "1".equals(p[4].trim());
+            if ("AI".equals(p[0].trim())) {
+                int score = 0;
+                try {
+                    score = Integer.parseInt(p[5].trim());
+                } catch (NumberFormatException ignored) {
+                    // an unreadable score counts as 0
+                }
+                reviews[reviewCount++] = new AIReview(p[1].trim(), unescape(p[2]), p[3].trim(), passed, score,
+                        p[6].trim(), unescape(p[7]), unescape(p[8]), unescape(p[9]));
+            } else {
+                reviews[reviewCount++] = new HumanReview(p[1].trim(), unescape(p[2]), p[3].trim(), passed,
+                        unescape(p[7]), unescape(p[8]));
+            }
+        }
+    }
+
+    /** review_criteria.txt: scope|source|updatedBy|updatedAt|references|criteria */
+    private void loadCriteria() {
+        String[] lines = readLines(CRITERIA_FILE);
+        for (int i = 0; i < lines.length && criteriaCount < MAX_CRITERIA; i++) {
+            String[] p = lines[i].split("\\|", -1);
+            if (p.length < 6) continue;
+            criteria[criteriaCount++] = new ReviewCriteria(unescape(p[0]), unescape(p[4]), unescape(p[5]),
+                    p[1].trim(), p[2].trim(), p[3].trim());
+        }
+    }
+
+    // ---- submissions and reviews ----
+
+    public void saveSubmissions() {
+        String[] lines = new String[submissionCount];
+        for (int i = 0; i < submissionCount; i++) {
+            Submission s = submissions[i];
+            lines[i] = s.getId() + "|" + s.getTaskId() + "|" + s.getUsername() + "|" + s.getAttempt() + "|"
+                    + s.getSubmittedAt() + "|" + s.getStatus() + "|" + (s.isForced() ? "1" : "0") + "|"
+                    + escape(s.getLink()) + "|" + escape(s.getContent());
+        }
+        writeLines(SUBMISSIONS_FILE, lines, submissionCount);
+    }
+
+    public void saveReviews() {
+        String[] lines = new String[reviewCount];
+        for (int i = 0; i < reviewCount; i++) {
+            Review r = reviews[i];
+            String score = "";
+            String source = "";
+            String checks = "";
+            if (r instanceof AIReview) {
+                AIReview ai = (AIReview) r;
+                score = String.valueOf(ai.getScore());
+                source = ai.getSource();
+                checks = ai.getChecks();
+            }
+            lines[i] = r.getKind() + "|" + r.getSubmissionId() + "|" + escape(r.getReviewer()) + "|"
+                    + r.getTimestamp() + "|" + (r.isPassed() ? "1" : "0") + "|" + score + "|" + source + "|"
+                    + escape(r.getFeedback()) + "|" + escape(r.getSuggestions()) + "|" + escape(checks);
+        }
+        writeLines(REVIEWS_FILE, lines, reviewCount);
+    }
+
+    public void saveCriteria() {
+        String[] lines = new String[criteriaCount];
+        for (int i = 0; i < criteriaCount; i++) {
+            ReviewCriteria c = criteria[i];
+            lines[i] = escape(c.getScope()) + "|" + c.getSource() + "|" + escape(c.getUpdatedBy()) + "|"
+                    + c.getUpdatedAt() + "|" + escape(c.getReferences()) + "|" + escape(c.getCriteria());
+        }
+        writeLines(CRITERIA_FILE, lines, criteriaCount);
+    }
+
+    public String nextSubmissionId() {
+        return "S-" + (submissionSeq + 1);
+    }
+
+    /** Adds a submission and saves the file; false when the workspace is full. */
+    public boolean addSubmission(Submission s) {
+        if (submissionCount >= MAX_SUBMISSIONS) return false;
+        submissions[submissionCount++] = s;
+        submissionSeq = Math.max(submissionSeq, idNumber(s.getId()));
+        saveSubmissions();
+        return true;
+    }
+
+    public Submission findSubmission(String id) {
+        String key = id == null ? "" : id.trim();
+        for (int i = 0; i < submissionCount; i++) {
+            if (submissions[i].getId().equalsIgnoreCase(key)) return submissions[i];
+        }
+        return null;
+    }
+
+    /** Every submission of one task, oldest first. */
+    public Submission[] getSubmissionsFor(String taskId) {
+        String key = taskId == null ? "" : taskId.trim();
+        int n = 0;
+        for (int i = 0; i < submissionCount; i++) if (submissions[i].getTaskId().equalsIgnoreCase(key)) n++;
+        Submission[] out = new Submission[n];
+        int k = 0;
+        for (int i = 0; i < submissionCount; i++) if (submissions[i].getTaskId().equalsIgnoreCase(key)) out[k++] = submissions[i];
+        return out;
+    }
+
+    /** The newest submission of a task, or null. */
+    public Submission latestSubmissionFor(String taskId) {
+        String key = taskId == null ? "" : taskId.trim();
+        for (int i = submissionCount - 1; i >= 0; i--) {
+            if (submissions[i].getTaskId().equalsIgnoreCase(key)) return submissions[i];
+        }
+        return null;
+    }
+
+    /** Submissions waiting for a human reviewer, oldest first. */
+    public Submission[] getWaitingSubmissions() {
+        int n = 0;
+        for (int i = 0; i < submissionCount; i++) if (submissions[i].isWaitingForHuman()) n++;
+        Submission[] out = new Submission[n];
+        int k = 0;
+        for (int i = 0; i < submissionCount; i++) if (submissions[i].isWaitingForHuman()) out[k++] = submissions[i];
+        return out;
+    }
+
+    /** Removes the submissions and reviews of a deleted task. */
+    public void deleteSubmissionsFor(String taskId) {
+        String key = taskId == null ? "" : taskId.trim();
+        boolean changed = false;
+        int i = 0;
+        while (i < submissionCount) {
+            if (submissions[i].getTaskId().equalsIgnoreCase(key)) {
+                String sid = submissions[i].getId();
+                int j = 0;
+                while (j < reviewCount) {
+                    if (reviews[j].getSubmissionId().equalsIgnoreCase(sid)) {
+                        for (int m = j; m < reviewCount - 1; m++) reviews[m] = reviews[m + 1];
+                        reviews[--reviewCount] = null;
+                    } else {
+                        j++;
+                    }
+                }
+                for (int m = i; m < submissionCount - 1; m++) submissions[m] = submissions[m + 1];
+                submissions[--submissionCount] = null;
+                changed = true;
+            } else {
+                i++;
+            }
+        }
+        if (changed) {
+            saveSubmissions();
+            saveReviews();
+        }
+    }
+
+    /** Adds a review; when full, the oldest one is dropped (left shift). */
+    public void addReview(Review r) {
+        if (reviewCount >= MAX_REVIEWS) {
+            for (int i = 0; i < reviewCount - 1; i++) reviews[i] = reviews[i + 1];
+            reviewCount--;
+        }
+        reviews[reviewCount++] = r;
+        saveReviews();
+    }
+
+    /** The reviews of one submission, oldest first (AI stage before the human stage). */
+    public Review[] getReviewsFor(String submissionId) {
+        String key = submissionId == null ? "" : submissionId.trim();
+        int n = 0;
+        for (int i = 0; i < reviewCount; i++) if (reviews[i].getSubmissionId().equalsIgnoreCase(key)) n++;
+        Review[] out = new Review[n];
+        int k = 0;
+        for (int i = 0; i < reviewCount; i++) if (reviews[i].getSubmissionId().equalsIgnoreCase(key)) out[k++] = reviews[i];
+        return out;
+    }
+
+    // ---- review criteria ----
+
+    public ReviewCriteria findCriteria(String scope) {
+        String key = scope == null || scope.trim().isEmpty() ? ReviewCriteria.ALL : scope.trim();
+        for (int i = 0; i < criteriaCount; i++) {
+            if (criteria[i].getScope().equalsIgnoreCase(key)) return criteria[i];
+        }
+        return null;
+    }
+
+    /** Criteria for a department, else the workspace-wide (ALL) criteria, else null. */
+    public ReviewCriteria criteriaForDepartment(String department) {
+        ReviewCriteria own = findCriteria(department);
+        return own != null ? own : findCriteria(ReviewCriteria.ALL);
+    }
+
+    public ReviewCriteria[] getAllCriteria() {
+        ReviewCriteria[] out = new ReviewCriteria[criteriaCount];
+        for (int i = 0; i < criteriaCount; i++) out[i] = criteria[i];
+        return out;
+    }
+
+    /** Saves new criteria or replaces the ones with the same scope; false when full. */
+    public boolean putCriteria(ReviewCriteria c) {
+        for (int i = 0; i < criteriaCount; i++) {
+            if (criteria[i].getScope().equalsIgnoreCase(c.getScope())) {
+                criteria[i] = c;
+                saveCriteria();
+                return true;
+            }
+        }
+        if (criteriaCount >= MAX_CRITERIA) return false;
+        criteria[criteriaCount++] = c;
+        saveCriteria();
+        return true;
+    }
+
+    /** Deletes the criteria of one scope; false when there were none. */
+    public boolean removeCriteria(String scope) {
+        for (int i = 0; i < criteriaCount; i++) {
+            if (criteria[i].getScope().equalsIgnoreCase(scope == null ? "" : scope.trim())) {
+                for (int j = i; j < criteriaCount - 1; j++) criteria[j] = criteria[j + 1];
+                criteria[--criteriaCount] = null;
+                saveCriteria();
+                return true;
+            }
+        }
+        return false;
     }
 
     /** upcoming_meetings.txt: id|title|date|time|link|participants|agenda|createdBy */
@@ -472,6 +745,7 @@ public class FileManager {
         if (holdsAccounts && userCount == 0) {
             users[userCount++] = User.create("admin", "admin123", "Ahmad Fariz", "Meeting Host / Manager");
             users[userCount++] = User.create("lead", "lead123", "Nurul Aina", "Department Lead");
+            users[userCount++] = User.create("staff", "staff123", "Siti Rahman", "Department Lead");
             saveUsers();
         }
         if (departmentCount == 0) {

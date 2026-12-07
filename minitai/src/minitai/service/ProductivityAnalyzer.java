@@ -24,9 +24,21 @@ public class ProductivityAnalyzer {
      * @param people {username, fullName} pairs of the workspace (may be empty)
      */
     public static InsightsReport analyze(FileManager data, String[][] people) {
-        int deptCount = data.getDepartmentCount();
-        String[] deptNames = new String[deptCount];
-        for (int d = 0; d < deptCount; d++) deptNames[d] = data.getDepartments()[d].getName();
+        String[] all = new String[data.getDepartmentCount()];
+        for (int d = 0; d < all.length; d++) all[d] = data.getDepartments()[d].getName();
+        return analyze(data, people, data.getTasks(), data.getTaskCount(), all);
+    }
+
+    /**
+     * Counts only the given tasks and departments: a department supervisor or
+     * an employee sees the numbers of their own department, management all.
+     *
+     * @param tasks     the tasks this person may see
+     * @param deptNames the departments this person may see
+     */
+    public static InsightsReport analyze(FileManager data, String[][] people, Task[] tasks, int taskTotal,
+                                         String[] deptNames) {
+        int deptCount = deptNames.length;
         int[][] byDept = new int[deptCount][InsightsReport.COLUMNS];
 
         String[] usernames = new String[people.length];
@@ -37,8 +49,7 @@ public class ProductivityAnalyzer {
         }
         int[][] byPerson = new int[people.length][InsightsReport.COLUMNS];
 
-        Task[] tasks = data.getTasks();
-        for (int i = 0; i < data.getTaskCount(); i++) {
+        for (int i = 0; i < taskTotal; i++) {
             Task t = tasks[i];
             int d = indexOf(deptNames, t.getDepartmentName());
             int p = indexOfIgnoreCase(usernames, t.getAssignee());
@@ -59,6 +70,7 @@ public class ProductivityAnalyzer {
             dates[k] = m.getDate();
             Task[] mt = data.getTasksForMeeting(m.getMeetingId());
             for (int i = 0; i < mt.length; i++) {
+                if (indexOf(deptNames, mt[i].getDepartmentName()) < 0) continue; // a department this person cannot see
                 byMeeting[k][InsightsReport.M_TASKS]++;
                 if (mt[i].isCompleted()) byMeeting[k][InsightsReport.M_DONE]++;
                 else byMeeting[k][InsightsReport.M_OPEN]++;

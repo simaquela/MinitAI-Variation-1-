@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>To review · MinitAI</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="boot.js"></script>
+</head>
+<body>
+  <!-- For management and department supervisors: the work ILMU AI has already
+       checked, waiting for a person to approve or return it, and the review
+       criteria. Employees hand in work inside each task instead. Every rule,
+       score and AI call is in Java (/api/work/*, /api/criteria). -->
+  <div class="page work" id="page">
+    <header class="page-head">
+      <div>
+        <h1 class="page__title" data-i18n="review.title">To review</h1>
+        <p class="page__subtitle" id="workSub" data-i18n="review.sub">Work that passed the ILMU AI check (or was sent on by its owner) waits here for your decision.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Views" id="workSeg">
+        <button type="button" class="seg__btn" data-pane="queue" aria-pressed="true"><span data-i18n="work.queue">To review</span> <span class="work-count tabular" id="queueCount">0</span></button>
+        <button type="button" class="seg__btn" data-pane="criteria" aria-pressed="false" data-i18n="work.criteria">Review criteria</button>
+      </div>
+    </header>
+
+    <!-- Work waiting for a person -->
+    <section id="paneQueue">
+      <div id="queueList"><p class="muted" data-i18n="common.loading">Loading…</p></div>
+    </section>
+
+    <!-- Review criteria per department -->
+    <section id="paneCriteria" hidden>
+      <div class="work-criteria">
+        <div class="field">
+          <label class="field__label" for="critScope" data-i18n="c.scope">Applies to</label>
+          <select class="select" id="critScope"></select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="critRefs" data-i18n="c.refs">Your references and rules</label>
+          <textarea class="textarea" id="critRefs" rows="7" data-i18n-placeholder="c.refsPh" placeholder="Paste a style guide, checklist, policy or examples of good work."></textarea>
+          <div class="work-actions">
+            <label class="btn btn--subtle btn--sm"><span data-i18n="work.file">Load a .txt / .md file</span>
+              <input type="file" id="critFile" accept=".txt,.md,.csv,text/plain" hidden /></label>
+            <button type="button" class="btn btn--subtle btn--sm" id="critInfer" data-i18n="c.infer">Infer criteria with ILMU AI</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field__label" for="critList" data-i18n="c.list">Criteria (one per line, edit freely)</label>
+          <textarea class="textarea" id="critList" rows="8"></textarea>
+          <p class="work-note" id="critInfo" role="status"></p>
+        </div>
+        <button type="button" class="btn btn--primary" id="critSave" data-i18n="c.save">Save criteria</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="lang.js"></script>
+  <script src="app.js"></script>
+  <script>
+    const API = 'http://localhost:8090';
+    const state = { pane: 'queue', criteria: [], source: 'MANUAL' };
+    const $ = (id) => document.getElementById(id);
+    const W = MinitAIWork; // shared rendering of submissions and reviews (app.js)
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    async function getJson(path) {
+      const res = await fetch(`${API}${path}${path.includes('?') ? '&' : '?'}username=${encodeURIComponent(MinitAI.username())}`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || body.ok === false) throw new Error(body.message || `HTTP ${res.status}`);
+      return body;
+    }
+    const toastErr = (err) => showToast({ title: esc(t('work.err')), message: esc(err.message || t('hub.serverDown')) });
+
+    function showPane(pane) {
+      state.pane = pane;
+      document.querySelectorAll('#workSeg .seg__btn').forEach(b => b.setAttribute('aria-pressed', b.dataset.pane === pane ? 'true' : 'false'));
+      $('paneQueue').hidden = pane !== 'queue';
+      $('paneCriteria').hidden = pane !== 'criteria';
+      if (pane === 'queue') loadQueue();
+      if (pane === 'criteria') loadCriteria();
+    }
+    document.querySelectorAll('#workSeg .seg__btn').forEach(b => b.addEventListener('click', () => showPane(b.dataset.pane)));
+
+    // ---------------- Waiting work ----------------
+
+    async function loadQueue() {
+      const box = $('queueList');
+      try {
+        const data = await getJson('/api/work/queue');
+        const list = data.queue || [];
+        $('queueCount').textContent = list.length;
+        if (!list.length) {
+          box.innerHTML = `<div class="empty-state">${ICONS.check}<p>${esc(t('q.none'))}</p></div>`;
+          return;
+        }
+        box.innerHTML = list.map(s => `
+          <article class="work-queue" data-sub="${esc(s.id)}">
+            <div class="work-detail__head"><h2 class="section-title">${esc(s.task ? s.task.title : s.taskId)}</h2>${W.badge(s.status)}</div>
+            <p class="work-item__meta">${esc(s.taskId)}${s.task ? ' · ' + esc(s.task.department) : ''} · ${esc(t('q.by', { name: s.name, n: s.attempt, time: s.submittedAt }))}</p>
+            <div class="work-queue__cols">
+              <div>${W.body(s)}${(s.reviews || []).map(r => W.review(r)).join('')}</div>
+              <div>
+                <div class="field"><label class="field__label" for="fb-${esc(s.id)}">${esc(t('q.fb', { name: s.name }))}</label>
+                  <textarea class="textarea" id="fb-${esc(s.id)}" data-f="fb" rows="4" placeholder="${esc(t('q.fbPh'))}"></textarea></div>
+                <div class="field"><label class="field__label" for="sg-${esc(s.id)}">${esc(t('q.sg'))}</label>
+                  <textarea class="textarea" id="sg-${esc(s.id)}" data-f="sg" rows="3"></textarea></div>
+                <div class="work-actions">
+                  <button type="button" class="btn btn--subtle" data-act="return">${esc(t('q.return'))}</button>
+                  <button type="button" class="btn btn--primary" data-act="approve">${esc(t('q.approve'))}</button>
+                </div>
+              </div>
+            </div>
+          </article>`).join('');
+        box.querySelectorAll('[data-sub]').forEach(card => card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', async () => {
+          const approve = b.dataset.act === 'approve';
+          b.disabled = true;
+          try {
+            await W.post('/api/work/review', {
+              submissionId: card.dataset.sub, approve,
+              feedback: card.querySelector('[data-f="fb"]').value,
+              suggestions: card.querySelector('[data-f="sg"]').value,
+            });
+            showToast({ title: esc(t(approve ? 'q.approved' : 'q.returned')), message: '', type: 'success', timeout: 3000 });
+            MinitAIWorkspaces.refreshReviewBadge();
+            loadQueue();
+          } catch (err) { b.disabled = false; toastErr(err); }
+        })));
+      } catch (err) {
+        box.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+      }
+    }
+
+    // ---------------- Review criteria ----------------
+
+    async function loadCriteria(keepScope) {
+      try {
+        const data = await getJson('/api/criteria');
+        state.criteria = data.criteria || [];
+        // a supervisor may only set the criteria of their own department (Java checks it too)
+        const mine = MinitAI.departmentName();
+        const scopes = (data.scopes || ['ALL']).filter(s => MinitAI.canAdminister() || s === mine);
+        $('critScope').innerHTML = scopes.map(s => `<option value="${esc(s)}">${esc(s === 'ALL' ? t('c.all') : s)}</option>`).join('');
+        if (keepScope) $('critScope').value = keepScope;
+        fillCriteria();
+      } catch (err) {
+        $('critInfo').textContent = err.message;
+      }
+    }
+    function fillCriteria() {
+      const scope = $('critScope').value;
+      const saved = state.criteria.find(c => c.scope.toLowerCase() === String(scope).toLowerCase());
+      $('critRefs').value = saved ? saved.references : '';
+      $('critList').value = saved ? saved.criteria : '';
+      $('critInfo').textContent = saved ? t('c.by', { name: saved.updatedBy, time: saved.updatedAt }) : '';
+      state.source = saved ? saved.source : 'MANUAL';
+    }
+    $('critScope').addEventListener('change', fillCriteria);
+    $('critList').addEventListener('input', () => { state.source = 'MANUAL'; });
+    $('critFile').addEventListener('change', async () => {
+      const f = $('critFile').files && $('critFile').files[0];
+      if (f) $('critRefs').value = (await f.text()).slice(0, 6000);
+    });
+    $('critInfer').addEventListener('click', async () => {
+      const b = $('critInfer');
+      b.disabled = true;
+      $('critInfo').textContent = t('c.inferring');
+      try {
+        const r = await W.post('/api/criteria/draft', { scope: $('critScope').value, references: $('critRefs').value, lang: MinitAILang.lang });
+        $('critList').value = r.criteria;
+        state.source = r.aiSource;
+        $('critInfo').textContent = r.fallbackMessage || t('c.ai');
+      } catch (err) {
+        $('critInfo').textContent = err.message;
+      } finally {
+        b.disabled = false;
+      }
+    });
+    $('critSave').addEventListener('click', async () => {
+      try {
+        const r = await W.post('/api/criteria', {
+          scope: $('critScope').value, references: $('critRefs').value, criteria: $('critList').value, source: state.source,
+        });
+        showToast({ title: esc(t(r.removed ? 'c.removed' : 'c.saved')), message: '', type: 'success', timeout: 3000 });
+        loadCriteria($('critScope').value);
+      } catch (err) { toastErr(err); }
+    });
+
+    // employees hand in work inside each task; this page is for the people who review it
+    if (MinitAI.ws && !MinitAI.canManage()) location.replace('board.html');
+    renderShell('work');
+    document.title = t('review.title') + ' · MinitAI';
+    showPane(location.hash === '#criteria' ? 'criteria' : 'queue');
+    window.addEventListener('minitai:langchange', () => showPane(state.pane));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && state.pane === 'queue') loadQueue(); });
+  </script>
+</body>
+</html>

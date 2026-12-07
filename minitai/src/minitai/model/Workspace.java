@@ -6,9 +6,10 @@ import minitai.storage.FileManager;
  * Abstract parent of the places a user can work in. Each workspace has its
  * own data folder (meetings, tasks, departments, messages), so a personal
  * workspace and every team are completely separate.
- * Subclasses (PersonalWorkspace, TeamWorkspace, SampleWorkspace) decide who
- * may see, edit and manage the data, so WorkspaceService checks permissions
- * through polymorphism instead of comparing strings.
+ * Subclasses (TeamWorkspace = a company, SampleWorkspace = the guest demo)
+ * decide who may see, edit and manage the data, and which departments a
+ * person may see or lead, so WorkspaceService checks permissions through
+ * polymorphism instead of comparing strings.
  */
 public abstract class Workspace {
 
@@ -23,7 +24,7 @@ public abstract class Workspace {
     public String getWorkspaceId() { return workspaceId; }
     public FileManager getData() { return data; }
 
-    /** PERSONAL, TEAM or SAMPLE (sent to the GUI). */
+    /** TEAM or SAMPLE (sent to the GUI). */
     public abstract String getKind();
 
     /** Name shown in the workspace switcher. */
@@ -35,8 +36,20 @@ public abstract class Workspace {
     /** May this user change task status, comment and chat? */
     public abstract boolean canEdit(User user);
 
-    /** May this user create meetings, delete tasks and rename departments? */
+    /** May this user lead work here: record meetings, assign and review (management and supervisors)? */
     public abstract boolean canManage(User user);
+
+    /** May this user run the company: members, departments, invite code (management only)? */
+    public boolean canAdminister(User user) { return canManage(user); }
+
+    /** May this user see the tasks of this department (routing key)? */
+    public boolean canSeeDepartment(User user, String routingKey) { return canView(user); }
+
+    /** May this user assign, review and change the tasks of this department? */
+    public boolean canLeadDepartment(User user, String routingKey) { return canManage(user); }
+
+    /** The routing key of the user's own department; "" when they see every department or have none. */
+    public String departmentOf(User user) { return ""; }
 
     /** The user's role here, shown next to the workspace name. */
     public abstract String roleOf(User user);

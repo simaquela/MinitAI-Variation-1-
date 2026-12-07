@@ -6,6 +6,7 @@ import java.io.FileWriter;
 import java.io.PrintWriter;
 import java.security.SecureRandom;
 
+import minitai.model.CompanyRole;
 import minitai.model.Team;
 import minitai.model.TeamMember;
 import minitai.model.User;
@@ -13,7 +14,8 @@ import minitai.model.User;
 /**
  * Text-file persistence for teams, kept in the main folder:
  *   teams.txt         teamId|name|inviteCode|ownerUsername|createdDate|dataDir
- *   team_members.txt  teamId|username|role|joinedDate|lastReadSeq
+ *   team_members.txt  teamId|username|role|joinedDate|lastReadSeq|department
+ *                     (role ADMIN, SUPERVISOR or EMPLOYEE; department = routing key or empty)
  * Teams live in a plain array with a counter; each Team keeps its members
  * in its own array. Each team's meetings, tasks and messages are stored in
  * its own folder (dataDir), handled by a separate FileManager.
@@ -61,7 +63,8 @@ public class TeamStore {
                     lastRead = 0;
                 }
             }
-            team.addMember(new TeamMember(p[1].trim(), p[2].trim(), p[3].trim(), lastRead));
+            String dept = p.length >= 6 ? p[5].trim() : "";
+            team.addMember(new TeamMember(p[1].trim(), p[2].trim(), dept, p[3].trim(), lastRead));
         }
     }
 
@@ -81,7 +84,7 @@ public class TeamStore {
             for (int j = 0; j < teams[i].getMemberCount(); j++) {
                 TeamMember m = teams[i].getMembers()[j];
                 memberLines[k++] = teams[i].getTeamId() + "|" + m.getUsername() + "|" + m.getRole() + "|"
-                        + m.getJoinedDate() + "|" + m.getLastReadSeq();
+                        + m.getJoinedDate() + "|" + m.getLastReadSeq() + "|" + m.getDepartment();
             }
         }
         writeLines(TEAMS_FILE, teamLines, teamCount);
@@ -91,7 +94,9 @@ public class TeamStore {
     /**
      * First start after the upgrade: the data that every account used to share
      * (the .txt files in the working directory) becomes "Default team".
-     * Meeting Hosts become its managers, everyone else a member.
+     * Meeting Hosts become its management; the demo accounts get a place so
+     * every role can be tried at once: "lead" supervises Marketing and
+     * "staff" works in Marketing. Anyone else starts without a department.
      */
     public void ensureDefaultTeam(User[] users, int userCount) {
         if (teamCount > 0) return;
@@ -102,8 +107,11 @@ public class TeamStore {
         Team team = new Team("T-1", DEFAULT_TEAM_NAME, newInviteCode(), owner, today(), "");
         teamSeq = 1;
         for (int i = 0; i < userCount; i++) {
-            String role = users[i].canCreateTeams() ? TeamMember.MANAGER : TeamMember.MEMBER;
-            team.addMember(new TeamMember(users[i].getUsername(), role, today(), 0));
+            String name = users[i].getUsername();
+            String role = users[i].canCreateTeams() ? CompanyRole.ADMIN
+                    : "lead".equalsIgnoreCase(name) ? CompanyRole.SUPERVISOR : CompanyRole.EMPLOYEE;
+            String dept = "lead".equalsIgnoreCase(name) || "staff".equalsIgnoreCase(name) ? "Marketing" : "";
+            team.addMember(new TeamMember(name, role, dept, today(), 0));
         }
         teams[teamCount++] = team;
         save();
