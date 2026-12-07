@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Account settings · MinitAI</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="boot.js"></script>
+</head>
+<body>
+  <div class="page account-settings">
+    <header class="page-head">
+      <h1 class="page__title" data-i18n="account.title">Account settings</h1>
+    </header>
+
+    <section id="accountProfile" class="card account-settings__section" aria-labelledby="accountProfileTitle" hidden>
+      <h2 class="section-title" id="accountProfileTitle" data-i18n="account.profile">Profile</h2>
+      <div class="account-settings__identity">
+        <div id="accountAvatar"></div>
+        <div>
+          <strong id="accountName"></strong>
+          <div class="section-sub" id="accountUsername"></div>
+        </div>
+      </div>
+      <form id="photoForm" class="account-settings__form">
+        <div class="field">
+          <label class="field__label" for="profilePhoto" data-i18n="account.photo">Profile picture</label>
+          <input class="input" type="file" accept="image/jpeg,image/png,image/webp" id="profilePhoto" aria-describedby="photoHint" />
+          <p class="section-sub" id="photoHint" data-i18n="account.photoHint">JPG, PNG, or WebP, up to 5 MB. The picture is cropped to a square.</p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="photoPassword" data-i18n="account.currentPassword">Current password</label>
+          <input class="input" type="password" id="photoPassword" autocomplete="current-password" required />
+        </div>
+        <div class="account-settings__actions">
+          <button class="btn btn--primary" type="submit" data-i18n="account.savePhoto">Save picture</button>
+          <button class="btn btn--subtle" type="submit" id="removePhoto" data-i18n="account.removePhoto" hidden>Remove picture</button>
+        </div>
+        <p class="account-settings__status" id="photoStatus" role="status"></p>
+      </form>
+    </section>
+
+    <section id="accountSecurity" class="card account-settings__section" aria-labelledby="accountSecurityTitle" hidden>
+      <h2 class="section-title" id="accountSecurityTitle" data-i18n="account.security">Change password</h2>
+      <form id="passwordForm" class="account-settings__form">
+        <div class="field">
+          <label class="field__label" for="currentPassword" data-i18n="account.currentPassword">Current password</label>
+          <input class="input" type="password" id="currentPassword" autocomplete="current-password" required />
+        </div>
+        <div class="field">
+          <label class="field__label" for="newPassword" data-i18n="account.newPassword">New password</label>
+          <input class="input" type="password" id="newPassword" autocomplete="new-password" minlength="6" maxlength="128" aria-describedby="passwordHint" required />
+          <p class="section-sub" id="passwordHint" data-i18n="account.passwordHint">Use 6 to 128 characters and choose a different password.</p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="confirmPassword" data-i18n="account.confirmPassword">Confirm new password</label>
+          <input class="input" type="password" id="confirmPassword" autocomplete="new-password" required />
+        </div>
+        <button class="btn btn--primary" type="submit" data-i18n="account.savePassword">Update password</button>
+        <p class="account-settings__status" id="passwordStatus" role="status"></p>
+      </form>
+    </section>
+
+    <section id="preferences" class="card account-settings__section" aria-labelledby="preferencesTitle" tabindex="-1">
+      <h2 class="section-title" id="preferencesTitle" data-i18n="account.preferences">Preferences</h2>
+      <p class="section-sub" data-i18n="account.preferencesHint">These preferences are saved in this browser.</p>
+      <div class="account-settings__form account-settings__preferences">
+        <div class="field">
+          <label class="field__label" for="accountTheme" data-i18n="account.theme">Appearance</label>
+          <select class="select" id="accountTheme">
+            <option value="light" data-i18n="account.light">Light</option>
+            <option value="dark" data-i18n="account.dark">Dark</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="accountLanguage" data-i18n="shell.lang.aria">Interface language</label>
+          <select class="select" id="accountLanguage">
+            <option value="en" lang="en">English</option>
+            <option value="ms" lang="ms">Bahasa Melayu</option>
+            <option value="zh" lang="zh-Hans">中文</option>
+          </select>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script src="lang.js"></script>
+  <script src="app.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>
