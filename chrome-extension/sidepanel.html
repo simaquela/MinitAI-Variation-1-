@@ -50,7 +50,7 @@
     <section class="sp-section sp-workspace" id="userChip" hidden aria-labelledby="workspaceLabel">
       <label class="sp-field-row" id="workspaceField" hidden>
         <span class="sp-field-label" id="workspaceLabel" data-sp-i18n="ui.workspace">Workspace</span>
-        <select id="workspaceSelect" class="sp-input" aria-describedby="userRole"></select>
+        <select id="workspaceSelect" class="sp-select" aria-describedby="userRole"></select>
       </label>
       <div class="sp-account">
         <div class="sp-account__meta">
@@ -82,6 +82,17 @@
           </div>
         </div>
 
+        <button class="sp-btn sp-btn--record sp-btn--block" id="micBtn" type="button">
+          <span class="sp-record-pulse" aria-hidden="true"></span>
+          <span id="micLabel" data-sp-i18n="cap.record">Start recording</span>
+        </button>
+        <div class="sp-status sp-status--hidden" id="micStatus" role="status">
+          <span class="sp-status__dot" aria-hidden="true"></span>
+          <span id="micStatusText"></span>
+        </div>
+        <button class="sp-btn sp-btn--ghost sp-btn--block sp-btn--hidden" id="browserSpeechBtn" type="button"></button>
+        <div class="sp-speaker-chips" id="speakerChips"></div>
+
         <label class="sp-option">
           <span class="sp-option__text">
             <span class="sp-option__title" data-sp-i18n="cap.allVoicesTitle">Capture all participants</span>
@@ -100,17 +111,6 @@
           <span class="sp-status__dot" id="captionsStatusDot" aria-hidden="true"></span>
           <span id="captionsStatusText"></span>
         </div>
-
-        <button class="sp-btn sp-btn--record sp-btn--block" id="micBtn" type="button">
-          <span class="sp-record-pulse" aria-hidden="true"></span>
-          <span id="micLabel" data-sp-i18n="cap.record">Start recording</span>
-        </button>
-        <div class="sp-status sp-status--hidden" id="micStatus" role="status">
-          <span class="sp-status__dot" aria-hidden="true"></span>
-          <span id="micStatusText"></span>
-        </div>
-        <button class="sp-btn sp-btn--ghost sp-btn--block sp-btn--hidden" id="browserSpeechBtn" type="button"></button>
-        <div class="sp-speaker-chips" id="speakerChips"></div>
 
         <details class="sp-settings" id="captureSettings">
           <summary><span data-sp-i18n="ui.settings">Capture settings</span> <span class="sp-settings__language" id="captureLanguage" aria-hidden="true">Bahasa Melayu</span></summary>

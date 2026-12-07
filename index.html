@@ -15,26 +15,26 @@
     <div class="login-card">
       <!-- Left: branding -->
       <section class="login-brand">
-        <img class="login-brand__logo" src="art/icon.svg" alt="" width="52" height="52" />
-        <h1 class="login-brand__name">MinitAI</h1>
-        <p class="login-brand__tagline" data-i18n="login.tagline">Turn Malay &amp; Manglish Meetings into Actionable Department Tasks</p>
-
-        <div class="login-illustration" aria-hidden="true">
-          <div class="login-illustration__row">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
-            <div class="login-illustration__text" data-i18n-html="login.illus1">Records <strong>ms-MY / Manglish</strong> meetings live</div>
-          </div>
-          <div class="login-illustration__row">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-            <div class="login-illustration__text" data-i18n-html="login.illus2"><strong>ILMU AI</strong> formalizes minutes &amp; extracts tasks</div>
-          </div>
-          <div class="login-illustration__row">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 14h7v7h-7z"/><path d="M10 10h4M17.5 14v-2a2 2 0 0 0-4 0"/></svg>
-            <div class="login-illustration__text" data-i18n-html="login.illus3">Tasks auto-segregated into <strong>4 departments</strong></div>
-          </div>
+        <div class="login-brand__identity">
+          <img class="login-brand__logo" src="art/icon.svg" alt="" width="40" height="40" />
+          <span class="login-brand__name">MinitAI</span>
         </div>
-
-        <div class="login-brand__footer" data-i18n="login.footer.brand">Powered by ILMU AI · Built for Malaysian enterprises</div>
+        <p class="login-brand__tagline" data-i18n="login.tagline">From meeting notes to assigned work</p>
+        <ul class="login-illustration">
+          <li class="login-illustration__row">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            <span data-i18n="login.illus1">Capture Malay and Manglish meetings</span>
+          </li>
+          <li class="login-illustration__row">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg>
+            <span data-i18n="login.illus2">Review minutes and suggested tasks</span>
+          </li>
+          <li class="login-illustration__row">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 14h7v7h-7z"/><path d="M10 10h4M17.5 14v-2a2 2 0 0 0-4 0"/></svg>
+            <span data-i18n="login.illus3">Assign tasks to the right department</span>
+          </li>
+        </ul>
+        <p class="login-brand__footer" data-i18n="login.footer.brand">Transcription and drafting by ILMU AI</p>
       </section>
 
       <!-- Right: sign-in / registration form -->
@@ -47,7 +47,7 @@
           </div>
           <button type="button" class="theme-toggle" id="loginThemeToggle" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle(event)"></button>
         </div>
-        <h2 class="login-form__title" id="formTitle" data-i18n="login.title">Sign in</h2>
+        <h1 class="login-form__title" id="formTitle" data-i18n="login.title">Sign in</h1>
         <p class="login-form__sub" id="formSub" data-i18n="login.sub">Use your MinitAI workspace account to continue.</p>
 
         <div class="form-error" id="loginError" role="alert">
@@ -62,12 +62,12 @@
 
           <div class="field">
             <label class="field__label" for="loginEmail" data-i18n="login.label.email">Email or Username</label>
-            <input class="input" type="text" id="loginEmail" data-i18n-placeholder="login.ph.email" placeholder="you@company.com.my" value="admin" autocomplete="username" />
+            <input class="input" type="text" id="loginEmail" data-i18n-placeholder="login.ph.email" placeholder="you@company.com.my" autocomplete="username" required />
           </div>
 
           <div class="field">
             <label class="field__label" for="loginPassword" data-i18n="login.label.password">Password</label>
-            <input class="input" type="password" id="loginPassword" data-i18n-placeholder="login.ph.password" placeholder="••••••••" value="admin123" autocomplete="current-password" />
+            <input class="input" type="password" id="loginPassword" data-i18n-placeholder="login.ph.password" placeholder="••••••••" autocomplete="current-password" required />
           </div>
 
           <div class="field" id="confirmPasswordField" style="display: none;">
@@ -83,16 +83,16 @@
             </select>
           </div>
 
-          <button type="submit" class="btn btn--primary btn--lg" style="width: 100%; justify-content: center;" id="submitBtn">
-            <span data-i18n="login.submit">Sign In</span>
+          <button type="submit" class="btn btn--primary btn--lg login-submit" id="submitBtn">
+            <span data-i18n="login.submit">Sign in</span>
           </button>
         </form>
 
-        <p class="demo-link" id="switchModeLink"></p>
+        <div class="login-alternatives" id="switchModeLink"></div>
 
         <div class="login-form__footnote">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-          <span data-i18n="login.footnote">Secured workspace · YTL / UM Hackathon Workspace</span>
+          <span data-i18n="login.footnote">YTL / UM Hackathon Workspace</span>
         </div>
       </section>
     </div>
@@ -131,32 +131,31 @@
     function setRegisterMode(on) {
       registerMode = on;
       clearError();
-      els.formTitle.textContent = on ? t('login.title.create') : t('login.title');
-      els.formSub.textContent = on ? t('login.sub.create') : t('login.sub');
       els.fullNameField.style.display = on ? '' : 'none';
       els.confirmPasswordField.style.display = on ? '' : 'none';
-      els.roleField.style.display = on ? '' : 'none'; // the role comes from users.txt when signing in
-      els.submitBtn.textContent = on ? t('login.submit.create') : t('login.submit');
-      els.email.placeholder = on ? t('login.ph.email.create') : t('login.ph.email');
-      els.password.placeholder = on ? t('login.ph.password.create') : t('login.ph.password');
-      renderSwitchLink();
-      if (!on) {
-        // Restore the demo-friendly prefill for sign-in mode.
-        els.email.value = 'admin';
-        els.password.value = 'admin123';
-      } else {
-        els.email.value = '';
-        els.password.value = '';
-        els.confirmPassword.value = '';
-      }
+      els.roleField.style.display = on ? '' : 'none';
+      els.password.autocomplete = on ? 'new-password' : 'current-password';
+      els.password.value = '';
+      els.confirmPassword.value = '';
+      renderFormCopy();
+      (on ? els.fullName : els.email).focus();
     }
 
-    function renderSwitchLink() {
-      const guestLink = `<br><a href="#" id="guestLogin" title="${t('login.guest.hint')}">${t('login.guest')}</a> <span style="color: var(--ink-muted);">(${t('login.guest.hint')})</span>`;
-      els.switchLink.innerHTML = (registerMode
-        ? `${t('login.has.account')} <a href="#" id="toggleRegister">${t('login.signin')}</a> &nbsp;·&nbsp; ${t('login.exploring')} <a href="#" id="demoLogin">${t('login.demo')}</a>`
-        : `${t('login.new.here')} <a href="#" id="toggleRegister">${t('login.create.account')}</a> &nbsp;·&nbsp; ${t('login.exploring')} <a href="#" id="demoLogin">${t('login.demo')}</a>`)
-        + guestLink;
+    function renderFormCopy() {
+      els.formTitle.textContent = registerMode ? t('login.title.create') : t('login.title');
+      els.formSub.textContent = registerMode ? t('login.sub.create') : t('login.sub');
+      els.submitBtn.textContent = registerMode ? t('login.submit.create') : t('login.submit');
+      els.email.placeholder = t(registerMode ? 'login.ph.email.create' : 'login.ph.email');
+      els.password.placeholder = t(registerMode ? 'login.ph.password.create' : 'login.ph.password');
+      els.switchLink.innerHTML = `
+        <p>${t(registerMode ? 'login.has.account' : 'login.new.here')}
+          <button type="button" class="login-text-link" id="toggleRegister">${t(registerMode ? 'login.signin' : 'login.create.account')}</button>
+        </p>
+        <div class="login-alternatives__actions">
+          <button type="button" class="btn btn--subtle" id="demoLogin">${t('login.demo')}</button>
+          <button type="button" class="btn btn--subtle" id="guestLogin" aria-describedby="guestLoginHint">${t('login.guest')}</button>
+        </div>
+        <p id="guestLoginHint" class="muted">${t('login.guest.hint')}</p>`;
       bindSwitchLinks();
     }
 
@@ -191,7 +190,7 @@
     }
 
     // Keep dynamic login strings in step with EN/BM switches.
-    window.addEventListener('minitai:langchange', () => setRegisterMode(registerMode));
+    window.addEventListener('minitai:langchange', renderFormCopy);
 
     /* Stores the account returned by the Java backend (/api/login or /api/register). */
     function doLogin(user) {
@@ -262,7 +261,7 @@
     });
 
     // Initial switch-link copy + active-language highlight.
-    renderSwitchLink();
+    renderFormCopy();
     document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.getAttribute('data-lang-btn') === MinitAILang.lang);
     });
