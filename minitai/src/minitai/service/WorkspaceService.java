@@ -160,6 +160,35 @@ public class WorkspaceService {
         return result;
     }
 
+    /** Finished tasks stay in the Team tasks tab for this many days. */
+    private static final int RECENT_DONE_DAYS = 14;
+
+    /**
+     * Tasks this person owns in every team they belong to (Personal is not
+     * included): open ones, plus the ones they finished in the last two weeks.
+     * Each task keeps its team so the GUI can label it and act in that team.
+     */
+    public synchronized TeamTaskList teamTasksOf(User user) {
+        TeamTaskList list = new TeamTaskList();
+        if (user.isGuest()) return list;
+        Workspace[] all = workspacesOf(user);
+        java.time.LocalDate since = Task.today().minusDays(RECENT_DONE_DAYS);
+        for (int w = 0; w < all.length; w++) {
+            if (!(all[w] instanceof TeamWorkspace)) continue;
+            FileManager data = all[w].getData();
+            for (int i = 0; i < data.getTaskCount(); i++) {
+                Task t = data.getTasks()[i];
+                if (!t.isAssignedTo(user.getUsername())) continue;
+                if (t.isCompleted()) {
+                    java.time.LocalDate done = Task.parseDate(t.getCompletedDate());
+                    if (done == null || done.isBefore(since)) continue;
+                }
+                list.add(t, all[w]);
+            }
+        }
+        return list;
+    }
+
     /** Linear search in the opened workspaces. */
     private Workspace findOpen(String id) {
         for (int i = 0; i < openCount; i++) {

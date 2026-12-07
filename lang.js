@@ -10,6 +10,11 @@ const MINITAI_LANG_KEY = 'minitai.lang';
 
 const I18N = {
   en: {
+    "my.tab.personal": "Personal ({n})",
+    "my.tab.team": "In my teams ({n})",
+    "my.sub.team": "Tasks you own in your teams, by due date. Each card says which team it belongs to.",
+    "my.openInTeam": "Open in {team}",
+    "my.team.none": "You own no tasks in a team yet.",
     "shell.nav.myTasks": "My tasks",
     "my.title": "My tasks",
     "my.sub": "Everything in your Personal workspace, by due date. The department is shown on each card.",
@@ -727,6 +732,11 @@ const I18N = {
   },
 
   ms: {
+    "my.tab.personal": "Peribadi ({n})",
+    "my.tab.team": "Dalam pasukan saya ({n})",
+    "my.sub.team": "Tugasan milik anda dalam pasukan anda, mengikut tarikh akhir. Setiap kad menunjukkan pasukannya.",
+    "my.openInTeam": "Buka dalam {team}",
+    "my.team.none": "Anda belum memiliki tugasan dalam mana-mana pasukan.",
     "shell.nav.myTasks": "Tugasan saya",
     "my.title": "Tugasan saya",
     "my.sub": "Semua tugasan dalam ruang kerja Peribadi anda, mengikut tarikh akhir. Jabatan ditunjukkan pada setiap kad.",
@@ -1443,6 +1453,11 @@ const I18N = {
     'hist.loadFail': 'Tidak dapat memuatkan arkib mesyuarat daripada bahagian belakang Java di localhost:8090.',
   },
   zh: {
+    "my.tab.personal": "个人任务（{n}）",
+    "my.tab.team": "团队任务（{n}）",
+    "my.sub.team": "你在各个团队负责的任务，按截止时间排列。每张卡片标明所属团队。",
+    "my.openInTeam": "在 {team} 中打开",
+    "my.team.none": "你在团队里还没有负责的任务。",
     "shell.nav.myTasks": "我的任务",
     "my.title": "我的任务",
     "my.sub": "个人工作区里的所有任务，按截止时间排列。每张卡片上标有所属部门。",

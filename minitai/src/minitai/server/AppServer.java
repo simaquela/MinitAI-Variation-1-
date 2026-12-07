@@ -168,6 +168,8 @@ public class AppServer {
             handleAsrStatus(exchange);
         } else if ("/api/ask".equals(path) && "POST".equals(method)) {
             handleAsk(exchange);
+        } else if ("/api/tasks/teams".equals(path) && "GET".equals(method)) {
+            handleTeamTasks(exchange);
         } else if ("/api/tasks/open".equals(path) && "GET".equals(method)) {
             handleOpenTasks(exchange);
         } else if ("/api/workspaces".equals(path) && "GET".equals(method)) {
@@ -1220,6 +1222,32 @@ public class AppServer {
     // ---------------- GET /api/workspaces?username= ----------------
 
     /** The workspace switcher: Personal + every team, with unread channel posts and @mentions. */
+    /**
+     * GET /api/tasks/teams?username= : the tasks this person owns in all of
+     * their teams, each with "workspaceId" and "workspaceName" (My tasks, Team tab).
+     */
+    private void handleTeamTasks(HttpExchange exchange) throws IOException {
+        User user = viewUser(exchange);
+        if (user == null) {
+            trySendError(exchange, 403, "UnauthorizedActionException", "Please log in first.");
+            return;
+        }
+        minitai.service.TeamTaskList list = workspace.teamTasksOf(user);
+        Json arr = Json.newArray();
+        for (int i = 0; i < list.getCount(); i++) {
+            Workspace ws = list.getWorkspace(i);
+            Json o = taskToJson(list.getTask(i), ws);
+            o.put("workspaceId", ws.getWorkspaceId());
+            o.put("workspaceName", ws.getName());
+            o.put("canEdit", Json.ofBool(ws.canEdit(user)));
+            arr.add(o);
+        }
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
+        res.put("tasks", arr);
+        sendJson(exchange, 200, res);
+    }
+
     private void handleWorkspaces(HttpExchange exchange) throws IOException {
         User user = viewUser(exchange);
         if (user == null) {

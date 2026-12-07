@@ -21,6 +21,12 @@
       </div>
     </header>
 
+    <!-- Personal only: my own tasks here, or the tasks I own in my teams (each labelled with its team) -->
+    <div class="seg my-tabs" id="myTabs" role="tablist" hidden>
+      <button type="button" class="seg__btn" role="tab" data-scope="personal" id="tabPersonal"></button>
+      <button type="button" class="seg__btn" role="tab" data-scope="team" id="tabTeam"></button>
+    </div>
+
     <!-- Full department board: every task card with its actions (data from the Java backend) -->
     <section class="board-section" aria-labelledby="boardHeading">
       <h2 class="sr-only" id="boardHeading" data-i18n="board.title">Department board</h2>
@@ -45,6 +51,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         departments = data.departments || [];
+        if (MinitAI.isPersonal()) await loadTeamTasks();
         renderBoard();
         focusDepartmentFromHash();
       } catch (err) {
@@ -90,9 +97,96 @@
     const DONE_SHOWN = 6;
     let showAllDone = false;
 
+    /* My tasks in all my teams (Java: GET /api/tasks/teams), each with workspaceId / workspaceName. */
+    let teamTasks = [];
+    let scope = sessionStorage.getItem('minitai.myScope') === 'team' ? 'team' : 'personal';
+    async function loadTeamTasks() {
+      try {
+        const res = await fetch(`${API}/api/tasks/teams?username=${encodeURIComponent(MinitAI.username())}`);
+        const data = await res.json();
+        teamTasks = res.ok ? (data.tasks || []) : [];
+      } catch {
+        teamTasks = [];
+      }
+    }
+
+    function renderTabs() {
+      const box = document.getElementById('myTabs');
+      box.hidden = !MinitAI.isPersonal();
+      if (box.hidden) return;
+      let mineOpen = 0;
+      departments.forEach(dep => dep.tasks.forEach(task => { if (task.status !== 'COMPLETED') mineOpen++; }));
+      const teamOpen = teamTasks.filter(task => task.status !== 'COMPLETED').length;
+      document.getElementById('tabPersonal').textContent = t('my.tab.personal', { n: mineOpen });
+      document.getElementById('tabTeam').textContent = t('my.tab.team', { n: teamOpen });
+      box.querySelectorAll('[data-scope]').forEach(b => {
+        b.setAttribute('aria-selected', String(b.dataset.scope === scope));
+        b.setAttribute('aria-pressed', String(b.dataset.scope === scope));
+      });
+      document.getElementById('boardPageSub').textContent = t(scope === 'team' ? 'my.sub.team' : 'my.sub');
+    }
+    document.querySelectorAll('#myTabs [data-scope]').forEach(b => b.addEventListener('click', () => {
+      scope = b.dataset.scope;
+      sessionStorage.setItem('minitai.myScope', scope);
+      renderBoard();
+    }));
+
+    /* A card for a task in one of my teams: the team is named, and Mark done acts in that team. */
+    function teamCardHtml(task) {
+      const done = task.status === 'COMPLETED';
+      return `
+        <article class="task-card ${done ? 'is-done' : ''}" data-id="${esc(task.taskId)}">
+          <div class="task-card__top">
+            <span class="type-tag type-tag--${esc((task.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task))}</span>
+            ${MinitAI.dueChip(task)}
+          </div>
+          <h3 class="task-card__title">${esc(task.title)}</h3>
+          <p class="task-card__dept"><span class="team-tag">${ICONS.users}${esc(task.workspaceName)}</span> · ${esc(task.department || '')}</p>
+          <div class="task-card__actions">
+            ${task.canEdit ? `<button type="button" class="link-btn" onclick="toggleTeamTask('${esc(task.workspaceId)}', '${esc(task.taskId)}')">
+                ${done ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
+            <button type="button" class="link-btn link-btn--muted" onclick="openInTeam('${esc(task.workspaceId)}')">${esc(t('my.openInTeam', { team: task.workspaceName }))}</button>
+          </div>
+        </article>`;
+    }
+
+    /* Mark done / reopen in the task's own team (?ws= names it; Java checks membership). */
+    async function toggleTeamTask(wsId, taskId) {
+      try {
+        const res = await fetch(`${API}/api/tasks/toggle?ws=${encodeURIComponent(wsId)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ taskId, username: MinitAI.username(), ws: wsId }),
+        });
+        if (!res.ok) {
+          await MinitAI.showApiError(res, t('dash.toast.toggle.title'));
+          return;
+        }
+        await loadTeamTasks();
+        renderBoard();
+      } catch {
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
+      }
+    }
+
+    /* Switch to the task's team and open its department board there. */
+    async function openInTeam(wsId) {
+      try {
+        const res = await fetch(`${API}/api/workspaces?username=${encodeURIComponent(MinitAI.username())}`);
+        const data = await res.json();
+        const ws = (data.workspaces || []).find(w => w.id === wsId);
+        if (ws) MinitAI.switchWorkspace(ws, 'board.html');
+      } catch {
+        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
+      }
+    }
+
     function renderPersonalBoard() {
+      renderTabs();
+      const teamMode = scope === 'team';
       const all = [];
-      departments.forEach(dep => dep.tasks.forEach(task => all.push(task)));
+      if (teamMode) teamTasks.forEach(task => all.push(task));
+      else departments.forEach(dep => dep.tasks.forEach(task => all.push(task)));
       const board = document.getElementById('board');
       board.classList.add('board--personal');
       board.innerHTML = PERSONAL_LANES.map(lane => {
@@ -111,7 +205,7 @@
               <span class="lane__name">${esc(t(lane.label))}</span>
               <span class="lane__count">${total}</span>
             </header>
-            <div class="lane__list">${tasks.map(task => cardHtml(task, true)).join('') || `<p class="lane__empty">${esc(t('my.lane.empty'))}</p>`}
+            <div class="lane__list">${tasks.map(task => teamMode ? teamCardHtml(task) : cardHtml(task, true)).join('') || `<p class="lane__empty">${esc(t(teamMode && !teamTasks.length ? 'my.team.none' : 'my.lane.empty'))}</p>`}
               ${hidden ? `<button type="button" class="link-btn lane__more" onclick="showAllDone = true; renderBoard();">${esc(t('my.lane.more', { n: hidden }))}</button>` : ''}
             </div>
           </section>`;
@@ -120,6 +214,7 @@
 
     function renderBoard() {
       if (MinitAI.isPersonal()) { renderPersonalBoard(); return; }
+      renderTabs();
       const board = document.getElementById('board');
       board.classList.remove('board--personal');
       board.innerHTML = departments.map(dep => {

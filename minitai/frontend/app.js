@@ -195,12 +195,12 @@ const ICONS = {
     return key ? t(key) : '';
   },
 
-  /** May create meetings, delete tasks and rename departments here (team managers, Personal owner). */
   /** True in the private Personal workspace, where every task is the owner's own. */
   isPersonal() {
     return !!this.ws && this.ws.kind === 'PERSONAL';
   },
 
+  /** May create meetings, delete tasks and rename departments here (team managers, Personal owner). */
   canManage() {
     if (this.ws) return !!this.ws.canManage;
     return !!this.user && String(this.user.role || '').startsWith('Meeting Host');
@@ -370,10 +370,6 @@ function renderShell(activeId) {
   document.body.insertAdjacentHTML('afterbegin', `
     <div class="app">
       <header class="topbar">
-        <div class="topbar__search">
-          ${ICONS.search}
-          <input type="search" id="globalSearch" data-i18n-placeholder="shell.search" placeholder="Search tasks, meetings, departments…" />
-        </div>
         <div class="topbar__spacer"></div>
         <div class="topbar__right">
           <span class="status-pill" id="aiStatusPill" title="ILMU AI status"><span class="status-pill__dot"></span> <span id="aiStatusText">ILMU AI…</span></span>
@@ -432,22 +428,7 @@ function renderShell(activeId) {
     </div>
   `);
 
-  // The top search box searches the meeting archive (search itself runs in Java).
-  const searchBox = document.getElementById('globalSearch');
-  if (searchBox) {
-    searchBox.value = new URLSearchParams(location.search).get('q') || '';
-    searchBox.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      const q = searchBox.value.trim();
-      const historyInput = document.getElementById('historySearch');
-      if (historyInput) { // already on the history page: search in place
-        historyInput.value = q;
-        historyInput.dispatchEvent(new Event('input'));
-      } else {
-        window.location.href = `history.html?q=${encodeURIComponent(q)}`;
-      }
-    });
-  }
+  // (The top search box was removed: Meeting history and Ask MinitAI have their own search.)
 
   // Highlight the active EN/BM toggle for the current language.
   document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
