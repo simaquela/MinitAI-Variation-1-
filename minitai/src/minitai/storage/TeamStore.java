@@ -1,9 +1,6 @@
 package minitai.storage;
 
-import java.io.BufferedReader;
-import java.io.FileReader;
-import java.io.FileWriter;
-import java.io.PrintWriter;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 
 import minitai.model.Team;
@@ -192,26 +189,10 @@ public class TeamStore {
     }
 
     private static String[] readLines(String filename) {
-        String[] temp = new String[5000];
-        int count = 0;
-        try (BufferedReader br = new BufferedReader(new FileReader(filename))) {
-            String line;
-            while ((line = br.readLine()) != null && count < temp.length) {
-                if (line.trim().length() > 0) temp[count++] = line;
-            }
-        } catch (Exception ignored) {
-            // file missing on first start - ensureDefaultTeam() creates it
-        }
-        String[] result = new String[count];
-        for (int i = 0; i < count; i++) result[i] = temp[i];
-        return result;
+        return FileManager.readTextFile(Path.of(filename));
     }
 
     private static void writeLines(String filename, String[] lines, int count) {
-        try (PrintWriter pw = new PrintWriter(new FileWriter(filename))) {
-            for (int i = 0; i < count; i++) pw.println(lines[i]);
-        } catch (Exception e) {
-            System.err.println("TeamStore: failed writing " + filename + ": " + e.getMessage());
-        }
+        FileManager.writeTextFile(Path.of(filename), lines, count);
     }
 }

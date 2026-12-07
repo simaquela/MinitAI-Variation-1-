@@ -67,22 +67,17 @@ public class Department {
         if ("PENDING".equals(task.getStatus()) && isFull()) {
             throw new DepartmentCapacityExceededException(name, CAPACITY);
         }
-        if (taskCount >= tasks.length) {
-            throw new DepartmentCapacityExceededException(name, tasks.length);
-        }
-        tasks[taskCount] = task;
-        taskCount++;
+        loadTask(task);
     }
 
-    /**
-     * Places an already-saved task back on the board without the capacity
-     * rule (used when reloading tasks.txt). Ignored if the array is full.
-     */
+    /** Restores an already-saved task, including completed work beyond the pending limit. */
     public void loadTask(Task task) {
-        if (taskCount < tasks.length) {
-            tasks[taskCount] = task;
-            taskCount++;
+        if (taskCount == tasks.length) {
+            Task[] larger = new Task[tasks.length * 2];
+            System.arraycopy(tasks, 0, larger, 0, taskCount);
+            tasks = larger;
         }
+        tasks[taskCount++] = task;
     }
 
     /** Linear search + left-shift deletion. */

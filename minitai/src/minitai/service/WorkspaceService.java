@@ -1,6 +1,8 @@
 package minitai.service;
 
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 
 import minitai.exception.DepartmentCapacityExceededException;
 import minitai.exception.DuplicateMeetingException;
@@ -169,7 +171,21 @@ public class WorkspaceService {
     private Workspace personalWorkspace(User user) {
         Workspace ws = findOpen(PersonalWorkspace.PREFIX + user.getUsername());
         if (ws != null) return ws;
-        String dir = "personal/" + FileManager.safeFolderName(user.getUsername());
+        String username = user.getUsername();
+        String folder = FileManager.safeFolderName(username);
+        if (!folder.equalsIgnoreCase(username)) {
+            for (int i = 0; i < fileManager.getUserCount(); i++) {
+                String other = fileManager.getUsers()[i].getUsername();
+                if (!other.equalsIgnoreCase(username) && FileManager.safeFolderName(other).equalsIgnoreCase(folder)) {
+                    // A legacy shared directory belongs to the account with the exact directory name.
+                    // Ambiguous dotted names get separate directories.
+                    folder = "~" + username;
+                    break;
+                }
+            }
+        }
+        if (folder.matches("(?i)CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]")) folder = "~" + folder;
+        String dir = "personal/" + folder;
         ws = new PersonalWorkspace(user.getUsername(), new FileManager(dir, false, false));
         remember(ws);
         return ws;
@@ -441,6 +457,14 @@ public class WorkspaceService {
             throw new InvalidRegistrationException("The username 'guest' is reserved for guest mode.");
         }
         String name = (fullName == null || fullName.trim().isEmpty()) ? username.trim() : fullName.trim();
+        String folder = FileManager.safeFolderName(username.trim());
+        for (int i = 0; i < fileManager.getUserCount(); i++) {
+            String existing = fileManager.getUsers()[i].getUsername();
+            if (!existing.equalsIgnoreCase(username.trim())
+                    && FileManager.safeFolderName(existing).equalsIgnoreCase(folder)) {
+                throw new InvalidRegistrationException("This username conflicts with an existing Personal workspace.");
+            }
+        }
         User user = fileManager.register(username.trim(), password, name, role.trim());
         if (user == null) {
             throw new InvalidRegistrationException("Username '" + username.trim() + "' is already taken.");
@@ -448,17 +472,6 @@ public class WorkspaceService {
         return user;
     }
 
-    /** Finds the logged-in user named in a request; every protected action needs one. */
-    public synchronized User requireUser(String username) throws UnauthorizedActionException {
-        if (username != null && GuestUser.USERNAME.equalsIgnoreCase(username.trim())) {
-            return guestUser;
-        }
-        User user = fileManager.findUser(username);
-        if (user == null) {
-            throw new UnauthorizedActionException("Please log in first.");
-        }
-        return user;
-    }
 
     /** Business rule: only people who can edit this workspace may change tasks, comment or chat. */
     public static void requireEditor(User user, Workspace ws) throws UnauthorizedActionException {
@@ -538,11 +551,11 @@ public class WorkspaceService {
     /** Maps a department reference (routing key or display name) to its live display name. */
     public synchronized String resolveLiveDepartment(Workspace ws, String reference) {
         FileManager fileManager = ws.getData();
-        if (reference == null || reference.trim().isEmpty()) return "Operations";
         Department dept = fileManager.resolveDepartment(reference);
         if (dept != null) return dept.getName();
-        Department byKey = fileManager.findDepartmentByKey(IlmuAiService.normalizeDepartment(reference));
-        return byKey != null ? byKey.getName() : IlmuAiService.normalizeDepartment(reference);
+        String routingKey = IlmuAiService.normalizeDepartment(reference);
+        Department byKey = fileManager.findDepartmentByKey(routingKey);
+        return byKey != null ? byKey.getName() : routingKey;
     }
 
     /**
@@ -578,7 +591,8 @@ public class WorkspaceService {
                    DuplicateMeetingException, DepartmentCapacityExceededException {
         requireManager(user, ws, "commit meetings");
         FileManager fileManager = ws.getData();
-        if (Task.parseDate(date) == null) {
+        LocalDate meetingDate = Task.parseDate(date);
+        if (meetingDate == null || meetingDate.getYear() < 1 || meetingDate.getYear() > 9999) {
             throw new InvalidMeetingException("Meeting date must be a real date (yyyy-MM-dd).");
         }
         // Only real, still-open tasks can be closed by a follow-up.
@@ -662,44 +676,45 @@ public class WorkspaceService {
         Meeting meeting = new Meeting(meetingId, title.trim(), date.trim(),
                 transcript == null ? "" : transcript, minutes,
                 participantsLine == null ? "" : participantsLine);
-        fileManager.addMeeting(meeting);
-        // the planned meeting has now taken place
-        fileManager.removeUpcomingByTitle(meeting.getTitle());
-
-        for (int i = 0; i < closingCount; i++) {
-            try {
-                fileManager.completeTask(closing[i].getTaskId());
-                record(ws, closing[i].getTaskId(), user, TaskEvent.CLOSED, "follow-up in " + meetingId);
-            } catch (TaskNotFoundException e) {
-                // checked above; cannot happen inside this synchronized method
-            }
-        }
-
+        Task[] reviewed = new Task[usable];
+        int reviewedCount = 0;
         for (int i = 0; i < draftCount; i++) {
             Task d = drafts[i];
             if (d == null || d.getTitle() == null || d.getTitle().trim().isEmpty()) continue;
             int days = d.getDeadlineDays() < 1 ? 5 : d.getDeadlineDays();
-            // A due date picked on the review screen wins over "meeting date + days".
-            String due = d.getDueDate();
-            if (Task.parseDate(due) != null && !Task.parseDate(due).isBefore(Task.parseDate(date))) {
-                days = (int) java.time.temporal.ChronoUnit.DAYS.between(Task.parseDate(date), Task.parseDate(due));
-                if (days < 1) days = 1;
+            LocalDate dueDate;
+            if (d.getDueDate().isEmpty()) {
+                dueDate = meetingDate.plusDays(days);
             } else {
-                due = Task.addDays(date, days);
+                dueDate = Task.parseDate(d.getDueDate());
             }
+            if (dueDate == null || dueDate.isBefore(meetingDate) || dueDate.getYear() > 9999) {
+                throw new InvalidMeetingException("The due date for \"" + d.getTitle()
+                        + "\" must be a real date on or after the meeting date.");
+            }
+            days = Math.max(1, (int) ChronoUnit.DAYS.between(meetingDate, dueDate));
             Task saved = Task.fromType(d.getTaskType(), fileManager.nextTaskId(), d.getTitle().trim(),
                     d.getDescription() == null ? "" : d.getDescription(), d.getDepartmentName(),
                     meetingId, days, "PENDING", d.getNotes());
-            saved.setDueDate(due);
+            saved.setDueDate(dueDate.toString());
             saved.setAssignee(d.getAssignee());
-            fileManager.addTask(saved);
+            reviewed[reviewedCount++] = saved;
+        }
+
+        fileManager.saveReviewedMeeting(meeting, reviewed, closing, closingCount);
+        fileManager.removeUpcomingByTitle(meeting.getTitle());
+        for (int i = 0; i < closingCount; i++) {
+            record(ws, closing[i].getTaskId(), user, TaskEvent.CLOSED, "follow-up in " + meetingId);
+        }
+        for (int i = 0; i < reviewedCount; i++) {
+            Task saved = reviewed[i];
             record(ws, saved.getTaskId(), user, TaskEvent.CREATED, "from " + meetingId
                     + (saved.getAssignee().isEmpty() ? "" : ", owner " + displayNameIn(ws, saved.getAssignee())));
         }
         fileManager.rebuildDepartmentTasks();
         // the team channel announces the new meeting
         postSystemNote(ws, user.getFullName() + " saved the meeting \"" + meeting.getTitle() + "\" ("
-                + meeting.getMeetingId() + ") with " + fileManager.getTasksForMeeting(meetingId).length + " new task(s)"
+                + meeting.getMeetingId() + ") with " + reviewedCount + " new task(s)"
                 + (closingCount > 0 ? " and closed " + closingCount + " earlier task(s)." : "."));
         return meeting;
     }
@@ -1178,7 +1193,9 @@ public class WorkspaceService {
                                                     String[] closingIds, int closingCount)
             throws UnauthorizedActionException {
         requireManager(user, ws, "check department capacity");
-        return CapacityAdvisor.check(ws.getData(), incomingDepts, incomingCount, closingIds, closingCount);
+        String[] departments = new String[incomingCount];
+        for (int i = 0; i < incomingCount; i++) departments[i] = resolveLiveDepartment(ws, incomingDepts[i]);
+        return CapacityAdvisor.check(ws.getData(), departments, incomingCount, closingIds, closingCount);
     }
 
     /** Tasks that could make room in a full department, lowest priority first. */

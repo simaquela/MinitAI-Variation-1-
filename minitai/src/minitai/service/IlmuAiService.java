@@ -361,7 +361,8 @@ public class IlmuAiService {
         for (int i = 0; i < sentences.length; i++) {
             String sentence = sentences[i];
             if (sentence.trim().isEmpty() || used[i]) continue;
-            String lower = sentence.toLowerCase();
+            String lower = stripSpeakerLabel(sentence).strip().toLowerCase(java.util.Locale.ROOT);
+            if (isMeetingClosing(lower)) continue;
 
             String department = classifyDepartment(lower);
             String type = classifyType(lower);
@@ -402,32 +403,35 @@ public class IlmuAiService {
     }
 
     private static String[] splitSentences(String text) {
-        // split on . ! ? and newlines using only String/arrays
-        String normalized = text.replace('\n', '.').replace('!', '.').replace('?', '.');
-        String[] rough = normalized.split("\\.");
-        return rough;
+        return text.split("[\\r\\n!?。！？；]+|\\.(?!\\d)");
+    }
+
+    /** Keeps common closing remarks in the discussion without creating tasks from them. */
+    private static boolean isMeetingClosing(String line) {
+        return line.matches("(?:meeting (?:is )?adjourned|meeting (?:is )?over|thank you(?: everyone)?|thanks(?: everyone)?"
+                + "|terima kasih(?: semua)?|mesyuarat tamat|会议结束|散会|谢谢(?:大家)?)");
     }
 
     private static String classifyDepartment(String lower) {
-        if (containsAny(lower, new String[] {"marketing", "slides", "pitch", "campaign", "promo", "iklan", "brand"})) return "Marketing";
-        if (containsAny(lower, new String[] {"finance", "budget", "kos", "invoice", "payment", "bayaran", "finance kena"})) return "Finance";
-        if (containsAny(lower, new String[] {"engineering", "bug", "deploy", "server", "login", "api", "code", "dev", "release"})) return "Engineering";
-        if (containsAny(lower, new String[] {"operations", "ops", "logistik", "logistics", "procurement", "stok", "stock", "admin"})) return "Operations";
+        if (containsAny(lower, new String[] {"marketing", "slides", "pitch", "campaign", "promo", "iklan", "brand", "市场", "营销", "推广", "广告"})) return "Marketing";
+        if (containsAny(lower, new String[] {"finance", "budget", "kos", "invoice", "payment", "bayaran", "finance kena", "财务", "预算", "发票", "付款"})) return "Finance";
+        if (containsAny(lower, new String[] {"engineering", "bug", "deploy", "server", "login", "api", "code", "dev", "release", "工程", "技术", "部署", "修复"})) return "Engineering";
+        if (containsAny(lower, new String[] {"operations", "ops", "logistik", "logistics", "procurement", "stok", "stock", "admin", "运营", "营运", "采购", "库存"})) return "Operations";
         return "Operations";
     }
 
     private static String classifyType(String lower) {
-        if (containsAny(lower, new String[] {"asap", "urgent", "segera", "critical", "down", "bug", "immediately", "sekarang"})) return "URGENT";
-        if (containsAny(lower, new String[] {"client", "klien", "customer", "pelanggan", "pitch", "deliverable", "deliver"})) return "CLIENT";
+        if (containsAny(lower, new String[] {"asap", "urgent", "segera", "critical", "down", "bug", "immediately", "sekarang", "紧急", "立即", "尽快"})) return "URGENT";
+        if (containsAny(lower, new String[] {"client", "klien", "customer", "pelanggan", "pitch", "deliverable", "deliver", "客户", "交付"})) return "CLIENT";
         return "ROUTINE";
     }
 
     private static int classifyDeadline(String lower) {
-        if (containsAny(lower, new String[] {"today", "hari ini", "now", "sekarang", "asap", "immediately"})) return 1;
-        if (containsAny(lower, new String[] {"tomorrow", "esok", "tomorow"})) return 2;
-        if (containsAny(lower, new String[] {"this week", "minggu ini"})) return 3;
+        if (containsAny(lower, new String[] {"today", "hari ini", "now", "sekarang", "asap", "immediately", "今天", "立即", "尽快"})) return 1;
+        if (containsAny(lower, new String[] {"tomorrow", "esok", "tomorow", "明天"})) return 2;
+        if (containsAny(lower, new String[] {"this week", "minggu ini", "本周", "这周"})) return 3;
         if (containsAny(lower, new String[] {"friday", "jumaat", "by friday"})) return 5;
-        if (containsAny(lower, new String[] {"next week", "minggu depan", "minggu dpn"})) return 7;
+        if (containsAny(lower, new String[] {"next week", "minggu depan", "minggu dpn", "下周"})) return 7;
         if (containsAny(lower, new String[] {"month", "bulan"})) return 30;
         return 5;
     }

@@ -7,7 +7,7 @@ const API_BASE = 'http://localhost:8090';
 const DEPTS = {
   list: ['Marketing', 'Finance', 'Engineering', 'Operations'],
   refresh() {
-    fetch(`${API_BASE}/api/departments`)
+    apiFetch(`${API_BASE}/api/departments`)
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data && Array.isArray(data.departments) && data.departments.length) {
@@ -18,7 +18,6 @@ const DEPTS = {
   },
   includes(name) { return this.list.includes(name); },
 };
-DEPTS.refresh();
 const TYPES = ['UrgentTask', 'RoutineTask', 'ClientDeliverable'];
 // Panel row value → backend taskType enum.
 const TYPE_TO_API = { UrgentTask: 'URGENT', ClientDeliverable: 'CLIENT', RoutineTask: 'ROUTINE' };
@@ -410,7 +409,8 @@ function hideLoginError() {
 }
 
 function renderUser() {
-  const signedIn = !!panelUser;
+  const signedIn = !!panelUser?.sessionToken;
+  if (signedIn) DEPTS.refresh();
   if (els.loginCard) els.loginCard.classList.toggle('sp-card--hidden', signedIn);
   if (els.userChip) els.userChip.hidden = !signedIn;
   if (signedIn) {
@@ -443,12 +443,21 @@ async function savePanelUser() {
 }
 
 function setPanelUser(user, { persist = true } = {}) {
-  panelUser = user;
+  panelUser = user?.sessionToken ? user : null;
   renderUser();
   if (persist) savePanelUser();
 }
 
 let panelUser = null;
+
+async function apiFetch(url, options) {
+  const token = panelUser?.sessionToken;
+  const headers = new Headers(options?.headers);
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  const response = await fetch(url, { ...options, headers });
+  if (response.status === 401 && token && token === panelUser?.sessionToken) setPanelUser(null);
+  return response;
+}
 
 els.loginBtn?.addEventListener('click', async () => {
   const username = els.loginUsername.value.trim();
@@ -461,7 +470,7 @@ els.loginBtn?.addEventListener('click', async () => {
   els.loginBtn.disabled = true;
   els.loginBtn.textContent = tt('login.submitting');
   try {
-    const res = await fetch(`${API_BASE}/api/login`, {
+    const res = await apiFetch(`${API_BASE}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
@@ -475,6 +484,9 @@ els.loginBtn?.addEventListener('click', async () => {
       username: data.username || username,
       name: data.fullName || data.username || username,
       role: data.role || '',
+      sessionToken: data.sessionToken,
+      workspace: data.workspace,
+      canCreateTeams: !!data.canCreateTeams,
     });
     showToastPanel(tt('login.toast.welcome', { name: panelUser.name }));
   } catch {
@@ -490,6 +502,7 @@ els.loginPassword?.addEventListener('keydown', (e) => {
 });
 
 els.logoutBtn?.addEventListener('click', () => {
+  apiFetch(API_BASE + '/api/logout', { method: 'POST', keepalive: true }).catch(() => {});
   setPanelUser(null);
   showToastPanel(tt('login.toast.bye'));
 });
@@ -506,7 +519,7 @@ els.logoutBtn?.addEventListener('click', () => {
     } else if (store[USER_KEY]) {
       panelUser = store[USER_KEY]; // legacy panel-only login
     }
-    renderUser();
+    setPanelUser(panelUser, { persist: false });
   } catch { /* storage unavailable — stay signed out */ }
 })();
 
@@ -517,8 +530,7 @@ chrome.runtime.onMessage.addListener((message) => {
     const at = message.at || 0;
     if (at >= (sessionSyncedAt || 0)) {
       sessionSyncedAt = at;
-      panelUser = message.user || null;
-      renderUser();
+      setPanelUser(message.user, { persist: false });
     }
   }
 });
@@ -598,6 +610,8 @@ function renderSpeakerChips() {
 function setSpeaking(i) {
   const changed = speakingIdx !== i;
   speakingIdx = speakingIdx === i ? -1 : i;
+  speakerRevision++;
+  manualSpeaker = speakingIdx >= 0;
   renderSpeakerChips();
   persistPanelState();
   // A different speaker was picked — end the current transcript line so
@@ -643,6 +657,8 @@ function renderAutoSpeakerUi() {
   if (!btn) return;
   btn.addEventListener('click', () => {
     autoSpeaker = !autoSpeaker;
+    speakerRevision++;
+    manualSpeaker = false;
     chrome.storage.local.set({ [AUTO_SPEAKER_KEY]: autoSpeaker ? '1' : '0' }).catch(() => {});
     renderAutoSpeakerUi();
     showToastPanel(tt(autoSpeaker ? 'toast.autoSpeaker.on' : 'toast.autoSpeaker.off'));
@@ -653,151 +669,8 @@ function renderAutoSpeakerUi() {
   }).catch(() => {});
 })();
 
-// Pitch profiles: speakingIdx → {mean}. Per-session only.
-let voiceProfiles = {};
-let candidateSamples = 0;
-const CANDIDATE_CONFIRM = 30;  // ~0.35s of voiced frames confirms a switch
-const PROFILE_TOLERANCE = 45;  // Hz band around a profile's mean
-
-function resetVoiceProfiles() {
-  voiceProfiles = {};
-  candidateSamples = 0;
-}
-
-/* Mean pitch (Hz) of a PCM chunk: short-lag autocorrelation over 40ms
- * voiced frames, compared on a MEAN-REMOVED copy of each frame (a raw
- * strongly-DC signal never passes the periodicity gate); 0 when no
- * periodic energy was found. */
-function estimatePitch(samples, sampleRate) {
-  const frame = Math.floor(sampleRate * 0.04);
-  if (frame < 160 || samples.length < frame) return 0;
-  const step = Math.floor(frame / 2);
-  const work = new Float32Array(frame);
-  let sum = 0;
-  let voiced = 0;
-  for (let off = 0; off + frame <= samples.length; off += step) {
-    let energy = 0;
-    let mean = 0;
-    for (let i = 0; i < frame; i++) {
-      const v = samples[off + i];
-      mean += v;
-      energy += v * v;
-    }
-    if (energy / frame < 1e-5) continue;
-    mean /= frame;
-    let norm = 0;
-    for (let i = 0; i < frame; i++) {
-      work[i] = samples[off + i] - mean;
-      norm += work[i] * work[i];
-    }
-    if (norm < 1e-6) continue;
-    const minLag = Math.floor(sampleRate / 500);
-    const maxLag = Math.floor(sampleRate / 80);
-    let bestLag = -1;
-    let bestVal = 0;
-    for (let lag = minLag; lag <= maxLag && off + frame + lag <= samples.length; lag++) {
-      let corr = 0;
-      for (let i = 0; i < frame; i++) corr += work[i] * samples[off + lag + i];
-      const score = corr / norm;
-      if (score > bestVal) { bestVal = score; bestLag = lag; }
-    }
-    // Octave correction: autocorrelation also peaks at 2× the true period;
-    // when the half-lag scores almost as high, the shorter lag is the period.
-    if (bestLag > 0) {
-      const halfLag = Math.round(bestLag / 2);
-      if (halfLag >= minLag) {
-        let corr = 0;
-        for (let i = 0; i < frame; i++) corr += work[i] * samples[off + halfLag + i];
-        const halfScore = corr / norm;
-        if (halfScore > bestVal * 0.9) bestLag = halfLag;
-      }
-    }
-    if (bestLag > 0 && bestVal > 0.30) {
-      sum += sampleRate / bestLag;
-      voiced++;
-    }
-  }
-  return voiced >= 6 ? sum / voiced : 0;
-}
-
-/* Applies a chunk's pitch to the profiles; switches the label when the
- * voice matches a different participant or a genuinely new voice appears. */
-function updateSpeakerFromVoice(pitchHz) {
-  if (!autoSpeaker || !pitchHz || participants.length < 2) return -1;
-  const current = speakingIdx >= 0 && participants[speakingIdx] ? voiceProfiles[speakingIdx] : null;
-  if (current) {
-    if (Math.abs(pitchHz - current.mean) <= PROFILE_TOLERANCE) {
-      current.mean = current.mean * 0.85 + pitchHz * 0.15;
-      candidateSamples = 0;
-      return -1;
-    }
-    const matched = matchProfile(pitchHz);
-    if (matched >= 0) {
-      if (matched !== speakingIdx) switchSpeakerTo(matched);
-      candidateSamples = 0;
-      return matched;
-    }
-    // Out of every band: gather evidence before switching (intonation
-    // spikes happen mid-sentence).
-    candidateSamples++;
-    if (candidateSamples >= CANDIDATE_CONFIRM) {
-      const nextFree = firstUnprofiled();
-      if (nextFree >= 0) switchSpeakerTo(nextFree);
-      candidateSamples = 0;
-      return nextFree;
-    }
-    return -1;
-  }
-  if (speakingIdx >= 0 && participants[speakingIdx]) {
-    voiceProfiles[speakingIdx] = { mean: pitchHz };
-    return -1;
-  }
-  const nextFree = firstUnprofiled();
-  if (nextFree >= 0) switchSpeakerTo(nextFree);
-  return nextFree;
-}
-
-function matchProfile(pitchHz) {
-  let best = -1;
-  let bestDist = Infinity;
-  for (const key in voiceProfiles) {
-    const idx = parseInt(key, 10);
-    if (!participants[idx]) continue;
-    const dist = Math.abs(pitchHz - voiceProfiles[key].mean);
-    if (dist <= PROFILE_TOLERANCE && dist < bestDist) { best = idx; bestDist = dist; }
-  }
-  return best;
-}
-
-function firstUnprofiled() {
-  for (let i = 0; i < participants.length; i++) {
-    if (!voiceProfiles[i]) return i;
-  }
-  return -1;
-}
-
-/* Name self-identification in the chunk text ("Saya Ahmad Fariz…"). */
-function updateSpeakerFromText(text) {
-  if (!autoSpeaker || !text || participants.length < 2) return -1;
-  const clean = String(text).trim().replace(/^[^A-Za-z]+/, '');
-  const lower = clean.toLowerCase();
-  for (let i = 0; i < participants.length; i++) {
-    const first = participants[i].toLowerCase().split(' ')[0];
-    if (!first || first.length < 3) continue;
-    const re = new RegExp(`^(saya\\s+|ini\\s+|i'?m\\s+|nama saya\\s+)?${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|,|$)`, 'i');
-    if (re.test(lower) && i !== speakingIdx) {
-      switchSpeakerTo(i);
-      return i;
-    }
-  }
-  return -1;
-}
-
-/* Switch with the same line-break semantics as a manual chip click. */
-function switchSpeakerTo(i) {
-  if (i < 0 || i >= participants.length || i === speakingIdx) return;
-  setSpeaking(i);
-}
+let speakerRevision = 0;
+let manualSpeaker = false;
 
 function persistPanelState() {
   session.participants = participants;
@@ -810,7 +683,10 @@ els.participantsInput.addEventListener('input', () => {
   participants = parseParticipants(els.participantsInput.value);
   if (speakingIdx >= participants.length) speakingIdx = participants.length ? 0 : -1;
   // A changed attendee list invalidates the per-session voice prints.
-  if (participants.join('|') !== before) resetVoiceProfiles();
+  if (participants.join('|') !== before) {
+    speakerRevision++;
+    manualSpeaker = false;
+  }
   renderSpeakerChips();
   persistPanelState();
 });
@@ -892,9 +768,9 @@ function appendRawLine(line) {
   updateCount();
 }
 
-function appendTranscript(text) {
+function appendTranscript(text, prefix = currentSpeakerPrefix()) {
   if (!text) return;
-  const line = currentSpeakerPrefix() + text.trim();
+  const line = prefix + text.trim();
   const current = els.transcript.value.replace(/\s+$/, '');
   els.transcript.value = current ? current + '\n' + line : line;
   updateCount();
@@ -908,7 +784,7 @@ let asrFailures = 0; // consecutive rejected chunks → switch to Web Speech
 
 (async () => {
   try {
-    const res = await fetch(`${API_BASE}/api/asr/status`);
+    const res = await apiFetch(`${API_BASE}/api/asr/status`);
     const data = await res.json();
     asrLive = !!data.live;
     if (els.engineStatus) {
@@ -966,6 +842,8 @@ let chunkSeq = 0;
 // One id per recording: the Java server uses it to remember the previous
 // chunk's raw text and strip the re-heard 1s overlap from each new chunk.
 let recSessionId = '';
+let transcriptionQueue = Promise.resolve();
+let finalizing = false;
 
 function encodeWav(samples, sampleRate) {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -992,7 +870,23 @@ function encodeWav(samples, sampleRate) {
   return new Blob([view], { type: 'audio/wav' });
 }
 
-async function transcribeChunkWithIlmu(blob, seq) {
+function queueTranscription(blob, seq, overlapSamples) {
+  const sessionId = recSessionId;
+  const speaker = { names: participants.slice(0, 12), selected: speakingIdx,
+    revision: speakerRevision, auto: autoSpeaker, manual: manualSpeaker, overlapSamples };
+  transcriptionQueue = transcriptionQueue.then(async () => {
+    if (sessionId !== recSessionId) return;
+    const ok = await transcribeChunkWithIlmu(blob, seq, sessionId, speaker);
+    if (!ok && asrFailures >= 2 && recording) {
+      stopRecorderOnly();
+      endAsrStream(sessionId);
+      recSessionId = '';
+      startWebSpeechCapture();
+    }
+  });
+}
+
+async function transcribeChunkWithIlmu(blob, seq, sessionId, speaker) {
   if (recording) {
     showMicStatus(tt('st.transcribing', { n: seq }), 'transcribing');
   }
@@ -1006,20 +900,20 @@ async function transcribeChunkWithIlmu(blob, seq) {
     // The session id lets the server strip the rolling 1s overlap each
     // chunk carries: it remembers the previous chunk's raw text and removes
     // the re-heard words at the head of this chunk.
-    if (recSessionId) query += `&session=${encodeURIComponent(recSessionId)}`;
-    // The attendee list lets the server's accuracy pipeline snap ASR name
-    // drift ("amir faris") back to the exact participant spelling.
-    if (participants.length) {
-      for (const p of participants.slice(0, 12)) {
-        query += `&participants=${encodeURIComponent(p)}`;
-      }
+    if (sessionId) query += `&session=${encodeURIComponent(sessionId)}`;
+    // Keep participant and manual selection changes tied to the audio that was queued.
+    for (const name of speaker.names) query += '&participants=' + encodeURIComponent(name);
+    const selected = speaker.revision === speakerRevision ? speakingIdx : speaker.selected;
+    if (speaker.auto) {
+      query += '&autoSpeaker=true&speakerIndex=' + selected + '&manualSpeaker=' + speaker.manual
+        + '&overlapSamples=' + (speaker.overlapSamples || 0);
     }
     const res = await fetch(
       `${API_BASE}/api/asr/transcribe?${query}&filename=chunk.wav`,
       { method: 'POST', body: blob }
     );
     const data = await res.json().catch(() => ({}));
-    if (res.ok && data.text && data.text.trim()) return data.text.trim();
+    if (res.ok && data.text && data.text.trim()) return { text: data.text.trim(), speakerIndex: data.speakerIndex ?? selected };
     if (res.ok) return ''; // silent chunk (nobody spoke)
     if (data && data.exception === 'InvalidAudioException') {
       return ''; // server-side silence gate: near-silent chunk, nothing said
@@ -1027,19 +921,23 @@ async function transcribeChunkWithIlmu(blob, seq) {
     throw new Error(data.message || `HTTP ${res.status}`);
   };
   try {
-    let text = '';
+    let result;
     try {
-      text = await attempt();
+      result = await attempt();
     } catch {
-      text = await attempt(); // one retry for transient network hiccups
+      result = await attempt(); // one retry for transient network hiccups
     }
-    if (text) {
+    if (result) {
       asrFailures = 0;
-      // The text may identify the speaker ("Saya Ahmad Fariz…") — the
-      // server already snapped ASR name drift to the attendee list.
-      updateSpeakerFromText(text);
+      const { text, speakerIndex } = result;
+      if (speaker.revision === speakerRevision && speakerIndex !== speakingIdx) {
+        speakingIdx = speakerIndex;
+        renderSpeakerChips();
+        persistPanelState();
+      }
+      const name = speaker.names[speakerIndex];
       transcribedWords += text.split(/\s+/).length;
-      appendTranscript(text);
+      appendTranscript(text, name ? name + ': ' : '');
       // Guard on `recording`: a chunk can resolve after the user pressed
       // Stop, and it must not overwrite the "Recording stopped" summary.
       if (recording) {
@@ -1059,6 +957,7 @@ async function transcribeChunkWithIlmu(blob, seq) {
 }
 
 els.micBtn.addEventListener('click', async () => {
+  if (finalizing) return;
   if (recording) {
     stopMicCapture();
     return;
@@ -1070,16 +969,20 @@ els.micBtn.addEventListener('click', async () => {
   // ILMU ASR (through the Java backend) is the only speech engine.
   // (Previously one failed chunk permanently pushed the session to Web
   // Speech — now only two consecutive failures switch mid-capture.)
+  els.micBtn.disabled = true;
   try {
     await startIlmuWavCapture();
     return;
   } catch (err) {
+    stopRecorderOnly();
     const reason = `${(err && err.name) || ''} ${(err && err.message) || ''}`;
     if (/NotAllowed|Permission|denied|dismissed/i.test(reason)) {
       showMicStatus(tt('mic.blockedRetry'), 'off');
       return; // Web Speech needs the same permission — no point falling back
     }
     showMicStatus(tt('st.micUnavailable', { err: (err && (err.name || err.message)) || 'error' }), 'warn');
+  } finally {
+    els.micBtn.disabled = false;
   }
   startWebSpeechCapture();
 });
@@ -1159,7 +1062,6 @@ async function startIlmuWavCapture() {
   // previous chunk of THIS recording only
   recSessionId = 'rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
   session.startedAt = Date.now();
-  resetVoiceProfiles();
   renderAutoSpeakerUi();
   let chunkSamples = 0;
   let soundSamples = 0;
@@ -1193,24 +1095,16 @@ async function startIlmuWavCapture() {
       const merged = new Float32Array(chunkSamples);
       let off = 0;
       for (const b of pcmBuffer) { merged.set(b, off); off += b.length; }
-      // Voice-print pass on this chunk's own audio so the label switches
-      // before the incoming text is written as a new line.
-      updateSpeakerFromVoice(estimatePitch(merged, sampleRate));
       // send THIS chunk prefixed with the PREVIOUS chunk's tail, then keep
       // this chunk's last 1s as the tail for the next one
+      const overlapSamples = overlapTail?.length || 0;
       const wav = encodeWavWithOverlap(merged, sampleRate, overlapTail);
       const tailLen = Math.min(sampleRate, merged.length);
       overlapTail = merged.slice(merged.length - tailLen);
       pcmBuffer = [];
       chunkSamples = 0;
       const seq = ++chunkSeq;
-      transcribeChunkWithIlmu(wav, seq).then((ok) => {
-        if (!ok && asrFailures >= 2 && recording) {
-          // ILMU ASR keeps failing (AIServiceException) — stop and show the fallback message
-          stopRecorderOnly();
-          startWebSpeechCapture();
-        }
-      });
+      queueTranscription(wav, seq, overlapSamples);
     }
   };
   // used by stopMicCapture to flush the final buffered speech
@@ -1267,7 +1161,17 @@ function stopRecorderOnly() {
   pcmBuffer = [];
 }
 
-function stopMicCapture() {
+function endAsrStream(sessionId) {
+  if (!sessionId) return Promise.resolve();
+  return apiFetch(API_BASE + '/api/asr/session-end?session=' + encodeURIComponent(sessionId),
+    { method: 'POST' }).catch(() => {});
+}
+
+async function stopMicCapture() {
+  if (finalizing) return;
+  finalizing = true;
+  els.micBtn.disabled = true;
+  recording = false;
   // Flush whatever speech was buffered after the last 5s boundary: without
   // this, the final sentence of a meeting was lost whenever recording
   // stopped mid-chunk.
@@ -1279,18 +1183,20 @@ function stopMicCapture() {
         let off = 0;
         for (const b of state.buffer) { merged.set(b, off); off += b.length; }
         const seq = ++chunkSeq;
-        transcribeChunkWithIlmu(encodeWavWithOverlap(merged, state.sampleRate, state.tail), seq);
+        queueTranscription(encodeWavWithOverlap(merged, state.sampleRate, state.tail), seq, state.tail?.length);
       }
     }
   } catch { /* flushing is best-effort; the recorder is closing anyway */ }
   stopRecorderOnly();
-  // release the server's overlap-dedup state for this stream (best-effort)
-  if (recSessionId) {
-    fetch(`${API_BASE}/api/asr/session-end?session=${encodeURIComponent(recSessionId)}`, { method: 'POST' }).catch(() => {});
-    recSessionId = '';
-  }
   window.__minitaiRecognition?.stop();
-  recording = false;
+  try {
+    await transcriptionQueue;
+    await endAsrStream(recSessionId);
+  } finally {
+    recSessionId = '';
+    finalizing = false;
+    els.micBtn.disabled = false;
+  }
   els.micBtn.classList.remove('is-recording');
   els.micLabel.textContent = tt('cap.record');
   showMicStatus(
@@ -1330,7 +1236,7 @@ els.browserSpeechBtn.addEventListener('click', () => {
 });
 
 function logBrowserSpeech(text) {
-  fetch(`${API_BASE}/api/asr/browser-log`, {
+  apiFetch(`${API_BASE}/api/asr/browser-log`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username: panelUser ? panelUser.username : null, text, language: els.asrLang ? els.asrLang.value : 'ms' }),
@@ -1516,6 +1422,8 @@ chrome.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.status =
 
 /* ---------- Analyze with ILMU AI ---------- */
 els.analyzeBtn.addEventListener('click', async () => {
+  if (finalizing) return;
+  if (recording) await stopMicCapture();
   const transcript = els.transcript.value.trim();
   els.analyzeBtn.disabled = true;
   els.analyzeBtn.textContent = tt('act.analyzing');
@@ -1525,7 +1433,7 @@ els.analyzeBtn.addEventListener('click', async () => {
   // offline parser when AIServiceException is caught). Errors such as
   // InvalidTranscriptException or UnauthorizedActionException are shown as-is.
   try {
-    const res = await fetch(`${API_BASE}/api/ai/analyze`, {
+    const res = await apiFetch(`${API_BASE}/api/ai/analyze`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1640,7 +1548,7 @@ els.commitBtn.addEventListener('click', async () => {
   els.commitBtn.textContent = tt('act.committing');
 
   try {
-    const res = await fetch(`${API_BASE}/api/meetings/commit`, {
+    const res = await apiFetch(`${API_BASE}/api/meetings/commit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1741,6 +1649,8 @@ if (sendLink) sendLink.parentElement.insertBefore(clearBtn, sendLink);
  * carries a flag telling the website to open the review flow immediately, so
  * the captured minutes become board tasks in one click. */
 async function stageHandoff(dest) {
+  if (finalizing) return;
+  if (recording) await stopMicCapture();
   session.transcript = els.transcript.value;
   session.taskRows = tasks;
   session.participants = participants;

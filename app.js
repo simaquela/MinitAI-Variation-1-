@@ -32,7 +32,7 @@ MinitAITheme.apply();
  * 'minitai:deptschange' event. Falls back to the canonical four when
  * the server is unreachable. */
 const MinitAIDepts = {
-  API: 'http://localhost:8090',
+  API: location.protocol === 'file:' ? 'http://localhost:8090' : location.origin,
   cache: null,
   fetchedAt: 0,
   TTL: 30000,
@@ -139,8 +139,14 @@ const ICONS = {
  * 'minitai.userBroadcast' on page load (and the panel reads it on open) so
  * signing in or out on the website keeps the extension's login in step,
  * and vice versa — the extension login posts its session through the same
- * channel ('minitai.extensionUser' in chrome.storage.local). */const MinitAI = {
-  user: JSON.parse(localStorage.getItem('minitai.user') || 'null'),
+ * channel ('minitai.extensionUser' in chrome.storage.local). */
+const MinitAI = {
+  user: (() => {
+    try {
+      const user = JSON.parse(localStorage.getItem('minitai.user') || 'null');
+      return user?.sessionToken ? user : null;
+    } catch { return null; }
+  })(),
   // Timestamp of the last sign-in/out on the website; sessions stored before
   // this extension sync existed have no broadcast entry and count as 0, so
   // any extension login (always newer) supersedes them.
@@ -159,6 +165,10 @@ const ICONS = {
 
   wsKey() {
     return `minitai.ws.${this.username() || 'anon'}`;
+  },
+
+  captureKey(name) {
+    return `minitai.${name}.${this.username() || 'anon'}`;
   },
 
   workspaceId() {
@@ -300,13 +310,19 @@ const ICONS = {
     localStorage.setItem('minitai.userBroadcast', JSON.stringify({ at: this.lastSessionAt, user }));
   },
   logout() {
+    if (this.user?.sessionToken) {
+      fetch(MinitAIDepts.API + '/api/logout', { method: 'POST', keepalive: true }).catch(() => {});
+    }
+    this.clearSession();
+    window.location.href = 'index.html';
+  },
+  clearSession(at = Date.now()) {
     this.user = null;
-    this.lastSessionAt = Date.now();
+    this.lastSessionAt = at;
     localStorage.removeItem('minitai.user');
     // Broadcast the sign-out too — the extension mirrors it, and the
     // userBroadcast timestamp proves the website acted last.
     localStorage.setItem('minitai.userBroadcast', JSON.stringify({ at: this.lastSessionAt, user: null }));
-    window.location.href = 'index.html';
   },
 };
 try {
@@ -317,12 +333,24 @@ try {
  * page shows and changes only that workspace's data. */
 (() => {
   const nativeFetch = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    if (typeof input === 'string' && input.startsWith(MinitAIDepts.API + '/api/') && !/[?&]ws=/.test(input)) {
-      const id = MinitAI.workspaceId();
-      if (id) input += (input.includes('?') ? '&' : '?') + 'ws=' + encodeURIComponent(id);
+  window.fetch = async (input, init) => {
+    if (typeof input !== 'string' || !input.startsWith(MinitAIDepts.API + '/api/')) {
+      return nativeFetch(input, init);
     }
-    return nativeFetch(input, init);
+    const id = MinitAI.workspaceId();
+    if (id && !/[?&]ws=/.test(input)) input += (input.includes('?') ? '&' : '?') + 'ws=' + encodeURIComponent(id);
+    const token = MinitAI.user?.sessionToken;
+    if (token) {
+      const headers = new Headers(init?.headers);
+      headers.set('Authorization', 'Bearer ' + token);
+      init = { ...init, headers };
+    }
+    const response = await nativeFetch(input, init);
+    if (response.status === 401 && token && token === MinitAI.user?.sessionToken) {
+      MinitAI.clearSession();
+      if (!location.pathname.endsWith('/index.html') && location.pathname !== '/') location.replace('index.html');
+    }
+    return response;
   };
 })();
 MinitAIDepts.refresh(); // needs MinitAI.username() for guest sample data
@@ -342,9 +370,13 @@ window.addEventListener('message', (event) => {
   if (!msg || msg.source !== 'minitai-extension' || msg.type !== 'EXTENSION_USER_SESSION') return;
   const at = msg.at || 0;
   if (at <= MinitAI.lastSessionAt) return; // website acted more recently
-  if (!msg.user) return;
-  MinitAI.login(msg.user);
-  location.reload(); // re-render the shell/topbar with the signed-in user
+  if (msg.user?.sessionToken) {
+    MinitAI.login(msg.user);
+    location.reload();
+  } else if (!msg.user && MinitAI.user) {
+    MinitAI.clearSession(at);
+    location.replace('index.html');
+  } // re-render the shell/topbar with the signed-in user
 });
 
 /* ---------- App shell ---------- */

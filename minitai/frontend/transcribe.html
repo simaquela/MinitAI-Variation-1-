@@ -415,6 +415,8 @@
     }
     autoSpeakerBtn.addEventListener('click', () => {
       autoSpeaker = !autoSpeaker;
+      speakerRevision++;
+      manualSpeaker = false;
       try { localStorage.setItem(AUTO_SPEAKER_KEY, autoSpeaker ? '1' : '0'); } catch { /* storage blocked */ }
       renderAutoSpeakerUi();
       showToast({
@@ -426,184 +428,18 @@
     });
     try { autoSpeaker = localStorage.getItem(AUTO_SPEAKER_KEY) === '1'; } catch { /* storage blocked */ }
 
-    // Pitch profiles: speakingIdx → {mean, weight}. Built live per meeting.
-    let voiceProfiles = {};
-    let candidateSpeaker = -1;   // suspected new speaker (pitch out of band)
-    let candidateSamples = 0;    // voiced frames seen while suspecting
-    const CANDIDATE_CONFIRM = 30;  // ~0.35s of voiced frames confirms a switch
-    const PROFILE_TOLERANCE = 45;  // Hz band around a profile's mean
-
-    function resetVoiceProfiles() {
-      voiceProfiles = {};
-      candidateSpeaker = -1;
-      candidateSamples = 0;
-    }
-
-    /* Mean pitch (Hz) of a PCM chunk via short-lag autocorrelation over
-     * 40ms voiced frames; 0 when no periodic (voiced) energy was found.
-     * Frames are compared against a MEAN-REMOVED copy of themselves (the
-     * correlation of a strongly periodic signal with itself — including
-     * its DC offset — is dominated by the zero-lag-like energy and never
-     * crosses the periodicity gate; mean removal isolates the true
-     * periodic component, verified live with synthetic 110/210 Hz tones). */
-    function estimatePitch(samples, sampleRate) {
-      const frame = Math.floor(sampleRate * 0.04);
-      if (frame < 160 || samples.length < frame) return 0;
-      const step = Math.floor(frame / 2);
-      const work = new Float32Array(frame); // mean-removed frame buffer
-      let sum = 0;
-      let voiced = 0;
-      for (let off = 0; off + frame <= samples.length; off += step) {
-        let energy = 0;
-        let mean = 0;
-        for (let i = 0; i < frame; i++) {
-          const v = samples[off + i];
-          mean += v;
-          energy += v * v;
-        }
-        if (energy / frame < 1e-5) continue; // silence — not a voiced frame
-        mean /= frame;
-        let norm = 0;
-        for (let i = 0; i < frame; i++) {
-          work[i] = samples[off + i] - mean;
-          norm += work[i] * work[i];
-        }
-        if (norm < 1e-6) continue;
-        // autocorrelation for lags 2ms..12.5ms (80–500 Hz human pitch)
-        const minLag = Math.floor(sampleRate / 500);
-        const maxLag = Math.floor(sampleRate / 80);
-        let bestLag = -1;
-        let bestVal = 0;
-        for (let lag = minLag; lag <= maxLag && off + frame + lag <= samples.length; lag++) {
-          let corr = 0;
-          for (let i = 0; i < frame; i++) corr += work[i] * samples[off + lag + i];
-          const score = corr / norm;
-          if (score > bestVal) { bestVal = score; bestLag = lag; }
-        }
-        // Octave correction: the autocorrelation of a periodic signal also
-        // peaks at 2×, 3× … the true period. When a lag near bestLag/2
-        // scores almost as high, the shorter lag is the true period (e.g.
-        // 210 Hz read as 105 Hz without this — verified with synth tones).
-        if (bestLag > 0) {
-          const halfLag = Math.round(bestLag / 2);
-          if (halfLag >= minLag) {
-            let corr = 0;
-            for (let i = 0; i < frame; i++) corr += work[i] * samples[off + halfLag + i];
-            const halfScore = corr / norm;
-            if (halfScore > bestVal * 0.9) bestLag = halfLag;
-          }
-        }
-        if (bestLag > 0 && bestVal > 0.30) { // periodic enough → voiced frame
-          sum += sampleRate / bestLag;
-          voiced++;
-        }
-      }
-      return voiced >= 6 ? sum / voiced : 0; // need ~0.12s of voiced audio
-    }
-
-    /* Applies a chunk's pitch to the running profiles; returns the index
-     * the engine believes was speaking, or -1 to keep the current label. */
-    function updateSpeakerFromVoice(pitchHz) {
-      if (!autoSpeaker || !pitchHz || participants.length < 2) return -1;
-      const current = speakingIdx >= 0 && participants[speakingIdx] ? voiceProfiles[speakingIdx] : null;
-      if (current) {
-        if (Math.abs(pitchHz - current.mean) <= PROFILE_TOLERANCE) {
-          // Inside the current speaker's band — strengthen the profile.
-          current.mean = current.mean * 0.85 + pitchHz * 0.15;
-          current.weight = Math.min(1, current.weight + 0.05);
-          candidateSpeaker = -1;
-          candidateSamples = 0;
-          return -1;
-        }
-        // Outside the band: either another participant or a false suspect.
-        const matched = matchProfile(pitchHz);
-        if (matched >= 0) {
-          if (matched !== speakingIdx) switchSpeakerTo(matched, 'voice-match');
-          candidateSpeaker = -1;
-          candidateSamples = 0;
-          return matched;
-        }
-        // Unknown pitch: collect evidence before switching (single
-        // out-of-band frames happen mid-sentence from intonation).
-        if (candidateSpeaker < 0) { candidateSpeaker = speakingIdx; candidateSamples = 0; }
-        candidateSamples++;
-        if (candidateSamples >= CANDIDATE_CONFIRM) {
-          // A genuinely different voice — best guess: the participant
-          // whose profile is still missing (or the least-confirmed one).
-          const nextFree = firstUnprofiled();
-          if (nextFree >= 0) switchSpeakerTo(nextFree, 'voice-new');
-          candidateSpeaker = -1;
-          candidateSamples = 0;
-          return nextFree;
-        }
-        return -1;
-      }
-      // No profile for the current speaker yet — seed it with this pitch.
-      if (speakingIdx >= 0 && participants[speakingIdx]) {
-        voiceProfiles[speakingIdx] = { mean: pitchHz, weight: 0.5 };
-        return -1;
-      }
-      const nextFree = firstUnprofiled();
-      if (nextFree >= 0) switchSpeakerTo(nextFree, 'voice-new');
-      return nextFree;
-    }
-
-    function matchProfile(pitchHz) {
-      let best = -1;
-      let bestDist = Infinity;
-      for (const key in voiceProfiles) {
-        const idx = parseInt(key, 10);
-        if (!participants[idx]) continue;
-        const dist = Math.abs(pitchHz - voiceProfiles[key].mean);
-        if (dist <= PROFILE_TOLERANCE && dist < bestDist) { best = idx; bestDist = dist; }
-      }
-      return best;
-    }
-
-    function firstUnprofiled() {
-      for (let i = 0; i < participants.length; i++) {
-        if (!voiceProfiles[i]) return i;
-      }
-      // everyone profiled — pick the profile farthest from this pitch? No:
-      // stay put; an unprofiled voice is more likely a labelling miss.
-      return -1;
-    }
-
-    /* Name self-identification: chunk text starting with (or right after
-     * "saya"/"ini"/"i'm" containing) a participant name → switch to them. */
-    function updateSpeakerFromText(text) {
-      if (!autoSpeaker || !text || participants.length < 2) return -1;
-      const clean = String(text).trim().replace(/^[^A-Za-z]+/, '');
-      const lower = clean.toLowerCase();
-      for (let i = 0; i < participants.length; i++) {
-        const name = participants[i].toLowerCase();
-        const first = name.split(' ')[0];
-        if (!first || first.length < 3) continue;
-        // "Ahmad Fariz: ..." / "Saya Ahmad Fariz ..." / "ini nurul aina..."
-        const re = new RegExp(`^(saya\\s+|ini\\s+|i'?m\\s+|nama saya\\s+)?${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|,|$)`, 'i');
-        if (re.test(lower) && i !== speakingIdx) {
-          switchSpeakerTo(i, 'name');
-          return i;
-        }
-      }
-      return -1;
-    }
-
-    /* Switch with the same line-break semantics as a manual chip click. */
-    function switchSpeakerTo(i, reason) {
-      if (i < 0 || i >= participants.length || i === speakingIdx) return;
-      setSpeaking(i);
-      if (reason === 'name' || reason === 'voice-match' || reason === 'voice-new') {
-        // the switch itself logs nothing; the transcript line shows it
-      }
-    }
+    let speakerRevision = 0;
+    let manualSpeaker = false;
 
     participantsInput.addEventListener('input', () => {
       const before = participants.join('|');
       participants = parseParticipants(participantsInput.value);
       if (speakingIdx >= participants.length) speakingIdx = participants.length ? 0 : -1;
       // A changed attendee list invalidates the per-session voice prints.
-      if (participants.join('|') !== before) resetVoiceProfiles();
+      if (participants.join('|') !== before) {
+        speakerRevision++;
+        manualSpeaker = false;
+      }
       renderSpeakerChips();
       persistParticipants();
       if (participants.join('|') !== before && participants.length) {
@@ -678,9 +514,9 @@
      * current speaker ("Name:") — a running transcript reads as a clean
      * speaker-by-speaker log instead of one giant paragraph, and the
      * analysis prompt gets one labelled line per utterance. */
-    function appendTranscript(text) {
+    function appendTranscript(text, prefix = currentSpeakerPrefix()) {
       if (!text) return;
-      const line = currentSpeakerPrefix() + text.trim();
+      const line = prefix + text.trim();
       const current = transcriptEl.value.replace(/\s+$/, '');
       transcriptEl.value = current ? current + '\n' + line : line;
       updateCounts();
@@ -690,7 +526,9 @@
      * next chunk starts a fresh, correctly-labelled one. */
     function setSpeaking(i) {
       const changed = speakingIdx !== i;
-      speakingIdx = speakingIdx === i ? -1 : i; // click again to unlabel
+      speakingIdx = speakingIdx === i ? -1 : i;
+      speakerRevision++;
+      manualSpeaker = speakingIdx >= 0; // click again to unlabel
       renderSpeakerChips();
       persistParticipants();
       if (changed && recording) {
@@ -740,7 +578,7 @@
     let asrLive = false;
     (async () => {
       try {
-        const res = await fetch('http://localhost:8090/api/asr/status');
+        const res = await fetch(MinitAIDepts.API + '/api/asr/status');
         const data = await res.json();
         asrLive = !!data.live;
         asrEngineStatus.textContent = asrLive
@@ -778,6 +616,8 @@
     // One id per recording: the Java server uses it to remember the previous
     // chunk's raw text and strip the re-heard 1s overlap from each new chunk.
     let recSessionId = '';
+    let transcriptionQueue = Promise.resolve();
+    let finalizing = false;
     let asrConsecutiveFailures = 0;
 
     function sourceLabel() {
@@ -809,8 +649,17 @@
       return new Blob([view], { type: 'audio/wav' });
     }
 
-    async function transcribeChunk(blob) {
+    function queueTranscription(blob, overlapSamples) {
+      const sessionId = recSessionId;
       const seq = ++chunkSeq;
+      const speaker = { names: participants.slice(0, 12), selected: speakingIdx,
+        revision: speakerRevision, auto: autoSpeaker, manual: manualSpeaker, overlapSamples };
+      transcriptionQueue = transcriptionQueue.then(() => {
+        if (sessionId === recSessionId) return transcribeChunk(blob, seq, sessionId, speaker);
+      });
+    }
+
+    async function transcribeChunk(blob, seq, sessionId, speaker) {
       if (recording) {
         showAsrStatus(t('trans.status.transcribing', { n: seq }), 'transcribing');
       }
@@ -824,26 +673,29 @@
         // The session id lets the server strip the rolling 1s overlap each
         // chunk carries: it remembers the previous chunk's raw text and
         // removes the re-heard words at the head of this chunk.
-        if (recSessionId) query += `&session=${encodeURIComponent(recSessionId)}`;
-        // The attendee list lets the server's accuracy pipeline snap ASR
-        // name drift ("amir faris") back to the exact participant spelling.
-        if (participants.length) {
-          for (const p of participants.slice(0, 12)) {
-            query += `&participants=${encodeURIComponent(p)}`;
-          }
+        if (sessionId) query += `&session=${encodeURIComponent(sessionId)}`;
+        // Keep participant and manual selection changes tied to the audio that was queued.
+        for (const name of speaker.names) query += '&participants=' + encodeURIComponent(name);
+        const selected = speaker.revision === speakerRevision ? speakingIdx : speaker.selected;
+        if (speaker.auto) {
+          query += '&autoSpeaker=true&speakerIndex=' + selected + '&manualSpeaker=' + speaker.manual
+            + '&overlapSamples=' + (speaker.overlapSamples || 0);
         }
         const res = await fetch(
-          `http://localhost:8090/api/asr/transcribe?${query}&filename=chunk.wav`,
+          `${MinitAIDepts.API}/api/asr/transcribe?${query}&filename=chunk.wav`,
           { method: 'POST', body: blob }
         );
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.text) {
-          // The text itself may identify the speaker ("Saya Ahmad Fariz…")
-          // — the server has already snapped ASR name drift to the exact
-          // attendee list, so this cue is reliable.
-          updateSpeakerFromText(data.text);
+          const speakerIndex = data.speakerIndex ?? selected;
+          if (speaker.revision === speakerRevision && speakerIndex !== speakingIdx) {
+            speakingIdx = speakerIndex;
+            renderSpeakerChips();
+            persistParticipants();
+          }
+          const name = speaker.names[speakerIndex];
           transcribedWords += data.text.trim().split(/\s+/).length;
-          appendTranscript(data.text);
+          appendTranscript(data.text, name ? name + ': ' : '');
           asrConsecutiveFailures = 0;
           if (recording) {
             showAsrStatus(t('trans.status.rec', { src: sourceLabel(), n: transcribedWords }), 'live');
@@ -889,6 +741,8 @@
         recordLabel.textContent = t('trans.record.start');
         liveIndicator.style.display = 'none';
         stopRecorderOnly();
+        endAsrStream(recSessionId);
+        recSessionId = '';
       }
       asrEngineStatus.textContent = t('trans.engine.notConfigured');
       showAsrStatus(t('trans.status.asrFail'), 'error');
@@ -915,7 +769,7 @@
     });
 
     function logBrowserSpeech(text) {
-      fetch('http://localhost:8090/api/asr/browser-log', {
+      fetch(MinitAIDepts.API + '/api/asr/browser-log', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: MinitAI.username(), text, language: asrLangEl.value }),
@@ -1075,18 +929,15 @@
           const merged = new Float32Array(chunkSamples);
           let off = 0;
           for (const b of pcmBuffer) { merged.set(b, off); off += b.length; }
-          // Voice-print pass on this chunk's own audio (before the ASR
-          // round-trip) so the engine can switch the label in time for
-          // the line the incoming text will be written on.
-          updateSpeakerFromVoice(estimatePitch(merged, sampleRate));
           // send THIS chunk prefixed with the PREVIOUS chunk's tail, then
           // keep this chunk's last 1s as the tail for the next one
+          const overlapSamples = overlapTail?.length || 0;
           const wav = encodeWavWithOverlap(merged, sampleRate, overlapTail);
           const tailLen = Math.min(sampleRate, merged.length);
           overlapTail = merged.slice(merged.length - tailLen);
           pcmBuffer = [];
           chunkSamples = 0;
-          transcribeChunk(wav);
+          queueTranscription(wav, overlapSamples);
         }
       };
       // used by stopRecording to flush the final buffered speech
@@ -1129,19 +980,24 @@
     }
 
     recordBtn.addEventListener('click', async () => {
+      if (finalizing) return;
       if (recording) {
         stopRecording();
         return;
       }
+      recordBtn.disabled = true;
       try {
         await startRecorder();
       } catch {
+        stopRecorderOnly();
         showToast({
           title: t('trans.toast.micBlocked.title'),
           message: t('trans.toast.micBlocked.msg'),
           timeout: 5000,
         });
         return;
+      } finally {
+        recordBtn.disabled = false;
       }
 
       recording = true;
@@ -1153,7 +1009,6 @@
       if (!participants.length) autoFillParticipants();
       // Fresh voice profiles per meeting; show the auto/manual mode bar and,
       // on first ever use, ask permission for voice-based identification.
-      resetVoiceProfiles();
       renderAutoSpeakerUi();
       if (autoSpeaker) {
         showToast({
@@ -1187,14 +1042,21 @@
       if (!asrLive) showAsrFallback(t('trans.asr.fallbackMsg'));
     });
 
-    function stopRecording() {
+    function endAsrStream(sessionId) {
+      if (!sessionId) return Promise.resolve();
+      return fetch(MinitAIDepts.API + '/api/asr/session-end?session=' + encodeURIComponent(sessionId),
+        { method: 'POST' }).catch(() => {});
+    }
+
+    async function stopRecording() {
+      if (finalizing) return;
+      finalizing = true;
+      recordBtn.disabled = true;
       recording = false;
       recordBtn.classList.remove('is-recording');
       recordLabel.textContent = t('trans.record.start');
       liveIndicator.style.display = 'none';
       stopFallbackRecognition();
-      // Voice prints are per-session: dropped when the meeting ends.
-      resetVoiceProfiles();
       // Flush whatever speech was buffered after the last 5s boundary:
       // without this, the final sentence of a meeting was lost whenever
       // recording stopped mid-chunk.
@@ -1205,15 +1067,18 @@
             const merged = new Float32Array(state.samples);
             let off = 0;
             for (const b of state.buffer) { merged.set(b, off); off += b.length; }
-            transcribeChunk(encodeWavWithOverlap(merged, state.sampleRate, state.tail));
+            queueTranscription(encodeWavWithOverlap(merged, state.sampleRate, state.tail), state.tail?.length);
           }
         }
       } catch { /* flushing is best-effort; the recorder is closing anyway */ }
       stopRecorderOnly();
-      // release the server's overlap-dedup state for this stream (best-effort)
-      if (recSessionId) {
-        fetch(`http://localhost:8090/api/asr/session-end?session=${encodeURIComponent(recSessionId)}`, { method: 'POST' }).catch(() => {});
+      try {
+        await transcriptionQueue;
+        await endAsrStream(recSessionId);
+      } finally {
         recSessionId = '';
+        finalizing = false;
+        recordBtn.disabled = false;
       }
       showAsrStatus(
         transcribedWords > 0
@@ -1240,24 +1105,33 @@
       reader.readAsText(file);
     });
 
-    /* Load sample meeting */
-    document.getElementById('sampleBtn').addEventListener('click', () => {
-      transcriptEl.value = `Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah, finance check budget sekali, engineering fix login bug asap.
-Okay lagi satu, operations please book the boardroom for rehearsal hari Selasa, and make sure catering for the client visit is halal certified.
-Finance, kalau budget overshoot lagi tell me early ya, jangan last minute. Engineering tuh, login bug tu dah lama pending, client dah komplen dua kali.
-Marketing, slides tu jangan lupa include the new pricing table kan. Client tuh quite particular one.
-Last sekali, everyone update your status in the tracker by Thursday. Meeting adjourned.`;
-      const titleEl = document.getElementById('meetingTitle');
-      if (!titleEl.value.trim()) titleEl.value = 'Weekly Sync — Q4 Client Pitch Preparation';
-      updateCounts();
-      showToast({ title: t('trans.toast.sample.title'), message: t('trans.toast.sample.msg'), type: 'success', timeout: 3500 });
+    /* Load the example transcript from the Java backend. */
+    document.getElementById('sampleBtn').addEventListener('click', async () => {
+      try {
+        const res = await fetch(MinitAIDepts.API + '/api/demo/transcript');
+        if (!res.ok) {
+          await MinitAI.showApiError(res);
+          return;
+        }
+        const sample = await res.json();
+        transcriptEl.value = sample.transcript;
+        const titleEl = document.getElementById('meetingTitle');
+        if (!titleEl.value.trim()) titleEl.value = sample.title;
+        updateCounts();
+        showToast({ title: t('trans.toast.sample.title'), message: t('trans.toast.sample.msg'), type: 'success', timeout: 3500 });
+      } catch {
+        showToast({ title: t('login.err.server') });
+      }
     });
 
     /* Analyze → Review screen */
-    document.getElementById('analyzeBtn').addEventListener('click', () => {
+    document.getElementById('analyzeBtn').addEventListener('click', async () => {
+      if (finalizing) return;
+      if (recording) await stopRecording();
       // Transcript validation (blank / too short) is done by the Java backend
       // and shown on the Review screen as InvalidTranscriptException.
-      localStorage.setItem('minitai.pendingTranscript', JSON.stringify({
+      localStorage.setItem(MinitAI.captureKey('pendingTranscript'), JSON.stringify({
+        id: crypto.randomUUID(),
         title: document.getElementById('meetingTitle').value,
         date: document.getElementById('meetingDate').value,
         transcript: transcriptEl.value,
@@ -1501,7 +1375,7 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
         showSource('ext', false);
         if (msg.openReview) {
           // Run the same Analyze path the button uses — review.html then
-          // loads the transcript from minitai.pendingTranscript.
+          // reads the pending transcript for the signed-in account.
           document.getElementById('analyzeBtn').click();
         }
       }

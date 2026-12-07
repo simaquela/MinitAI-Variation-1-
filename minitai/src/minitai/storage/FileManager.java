@@ -1,9 +1,14 @@
 package minitai.storage;
 
 import java.io.BufferedReader;
-import java.io.FileReader;
-import java.io.FileWriter;
-import java.io.PrintWriter;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 import minitai.model.ChatTurn;
 import minitai.model.Department;
@@ -147,14 +152,38 @@ public class FileManager {
 
     // ---- escaping ----
 
+    // An escaped field starts with \!; legacy rows used \n for line breaks.
     private static String escape(String s) {
         if (s == null) return "";
-        return s.replace("|", "/").replace("\r\n", "\n").replace("\n", "\\n");
+        if (s.indexOf('|') < 0 && s.indexOf('\\') < 0 && s.indexOf('\n') < 0 && s.indexOf('\r') < 0) return s;
+        return "\\!" + s.replace("\\", "\\\\").replace("|", "\\p")
+                .replace("\r", "\\r").replace("\n", "\\n");
     }
 
     private static String unescape(String s) {
-        if (s == null) return "";
-        return s.replace("\\n", "\n");
+        if (!s.startsWith("\\!")) return s.replace("\\n", "\n");
+        StringBuilder decoded = new StringBuilder();
+        for (int i = 2; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\' && i + 1 < s.length()) {
+                char next = s.charAt(++i);
+                switch (next) {
+                    case '\\': decoded.append('\\'); break;
+                    case 'p': decoded.append('|'); break;
+                    case 'r': decoded.append('\r'); break;
+                    case 'n': decoded.append('\n'); break;
+                    default: decoded.append('\\').append(next);
+                }
+            } else {
+                decoded.append(c);
+            }
+        }
+        return decoded.toString();
+    }
+
+    /** Legacy scalar fields were read literally. Decode only new-format fields. */
+    private static String unescapeScalar(String s) {
+        return s.startsWith("\\!") ? unescape(s) : s;
     }
 
     // ---- loading ----
@@ -295,6 +324,7 @@ public class FileManager {
             if (p.length < 4) continue;
             events[eventCount++] = new TaskEvent(p[0].trim(), p[1].trim(), p[2].trim(), p[3].trim(),
                     p.length >= 5 ? unescape(p[4]) : "");
+            taskSeq = Math.max(taskSeq, parseSeq(p[1].trim(), 'T'));
         }
     }
 
@@ -334,7 +364,12 @@ public class FileManager {
         for (int i = 0; i < lines.length; i++) {
             String[] parts = lines[i].split("\\|", -1);
             if (parts.length >= 4) {
-                users[userCount] = User.create(parts[0], parts[1], parts[2], parts[3]);
+                if (userCount == users.length) {
+                    User[] larger = new User[users.length * 2];
+                    System.arraycopy(users, 0, larger, 0, userCount);
+                    users = larger;
+                }
+                users[userCount] = User.create(parts[0], unescapeScalar(parts[1]), unescapeScalar(parts[2]), parts[3]);
                 userCount++;
             }
         }
@@ -346,6 +381,11 @@ public class FileManager {
             String line = lines[i].trim();
             if (line.length() == 0) continue;
             String[] parts = line.split("\\|", -1);
+            if (departmentCount == departments.length) {
+                Department[] larger = new Department[departments.length * 2];
+                System.arraycopy(departments, 0, larger, 0, departmentCount);
+                departments = larger;
+            }
             if (parts.length >= 2) {
                 // routingKey|displayName — the display name is user-renameable.
                 departments[departmentCount] = new Department(parts[0].trim(), unescape(parts[1].trim()));
@@ -380,21 +420,12 @@ public class FileManager {
         String[] lines = readLines(MEETINGS_FILE);
         for (int i = 0; i < lines.length; i++) {
             String[] parts = lines[i].split("\\|", -1);
-            if (parts.length >= 6) {
-                // id|title|date|transcript|minutes|participants (";"-separated)
-                meetings[meetingCount] = new Meeting(parts[0], parts[1], parts[2],
-                        unescape(parts[3]), unescape(parts[4]), unescape(parts[5]));
-                meetingCount++;
-                int seq = parseSeq(parts[0], 'M');
-                if (seq > meetingSeq) meetingSeq = seq;
-            } else if (parts.length >= 5) {
-                // Legacy 5-field rows have no participant list.
-                meetings[meetingCount] = new Meeting(parts[0], parts[1], parts[2],
-                        unescape(parts[3]), unescape(parts[4]));
-                meetingCount++;
-                int seq = parseSeq(parts[0], 'M');
-                if (seq > meetingSeq) meetingSeq = seq;
-            }
+            if (parts.length < 5) continue;
+            String participants = parts.length >= 6 ? unescape(parts[5]) : "";
+            Meeting meeting = new Meeting(parts[0], unescapeScalar(parts[1]), parts[2],
+                    unescape(parts[3]), unescape(parts[4]), participants);
+            appendMeeting(meeting);
+            meetingSeq = Math.max(meetingSeq, parseSeq(meeting.getMeetingId(), 'M'));
         }
     }
 
@@ -407,8 +438,8 @@ public class FileManager {
                 try { deadlineDays = Integer.parseInt(parts[6].trim()); } catch (NumberFormatException e) { /* default */ }
                 // Column 9 (optional) is the user's working notes ("how to do it").
                 String notes = parts.length >= 9 ? unescape(parts[8]) : "";
-                tasks[taskCount] = Task.fromType(parts[7].trim(), parts[0], parts[1],
-                        unescape(parts[2]), parts[3], parts[4], deadlineDays,
+                Task task = Task.fromType(parts[7].trim(), parts[0], unescapeScalar(parts[1]),
+                        unescape(parts[2]), unescapeScalar(parts[3]), parts[4], deadlineDays,
                         "COMPLETED".equalsIgnoreCase(parts[5].trim()) ? "COMPLETED" : "PENDING",
                         notes);
                 // Columns 10-11 (optional): dueDate | completedDate. Older rows
@@ -419,11 +450,11 @@ public class FileManager {
                     Meeting m = findMeeting(parts[4]);
                     due = Task.addDays(m == null ? null : m.getDate(), deadlineDays);
                 }
-                tasks[taskCount].setDueDate(due);
-                tasks[taskCount].setCompletedDate(parts.length >= 11 ? parts[10].trim() : "");
+                task.setDueDate(due);
+                task.setCompletedDate(parts.length >= 11 ? parts[10].trim() : "");
                 // Column 12 (optional): assignee username ("" = unassigned).
-                tasks[taskCount].setAssignee(parts.length >= 12 ? parts[11].trim() : "");
-                taskCount++;
+                task.setAssignee(parts.length >= 12 ? parts[11].trim() : "");
+                appendTask(task);
                 int seq = parseSeq(parts[0], 'T');
                 if (seq > taskSeq) taskSeq = seq;
             }
@@ -443,26 +474,31 @@ public class FileManager {
     }
 
     private String[] readLines(String filename) {
-        String[] temp = new String[5000];
+        return readTextFile(Path.of(path(filename)));
+    }
+
+    /** Reads all nonblank rows from a UTF-8 data file. */
+    static String[] readTextFile(Path path) {
+        String[] lines = new String[64];
         int count = 0;
-        try {
-            BufferedReader br = new BufferedReader(new FileReader(path(filename)));
-            try {
-                String line;
-                while ((line = br.readLine()) != null && count < temp.length) {
-                    if (line.trim().length() > 0) {
-                        temp[count] = line;
-                        count++;
-                    }
+        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isBlank()) continue;
+                if (count == lines.length) {
+                    String[] larger = new String[lines.length * 2];
+                    System.arraycopy(lines, 0, larger, 0, count);
+                    lines = larger;
                 }
-            } finally {
-                br.close();
+                lines[count++] = line;
             }
-        } catch (Exception ignored) {
-            // file missing — callers seed defaults
+        } catch (NoSuchFileException e) {
+            // A new workspace starts with default data.
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException("Could not read " + path.getFileName(), e);
         }
         String[] result = new String[count];
-        for (int i = 0; i < count; i++) result[i] = temp[i];
+        System.arraycopy(lines, 0, result, 0, count);
         return result;
     }
 
@@ -470,8 +506,8 @@ public class FileManager {
 
     private void seedDefaults() {
         if (holdsAccounts && userCount == 0) {
-            users[userCount++] = User.create("admin", "admin123", "Ahmad Fariz", "Meeting Host / Manager");
-            users[userCount++] = User.create("lead", "lead123", "Nurul Aina", "Department Lead");
+            users[userCount++] = User.create("admin", PasswordHash.create("admin123"), "Ahmad Fariz", "Meeting Host / Manager");
+            users[userCount++] = User.create("lead", PasswordHash.create("lead123"), "Nurul Aina", "Department Lead");
             saveUsers();
         }
         if (departmentCount == 0) {
@@ -486,19 +522,34 @@ public class FileManager {
     // ---- saving ----
 
     private void writeLines(String filename, String[] lines, int count) {
-        if (readOnly) return; // the guest demo workspace is never changed on disk
-        if (!dataDir.isEmpty()) new java.io.File(dataDir).mkdirs(); // first write into a new team / personal folder
+        if (readOnly) return;
+        writeTextFile(Path.of(path(filename)), lines, count);
+    }
+
+    /** Writes a complete UTF-8 snapshot before replacing the existing text file. */
+    static void writeTextFile(Path destination, String[] lines, int count) {
+        Path target = destination.toAbsolutePath();
+        Path pending = null;
         try {
-            PrintWriter pw = new PrintWriter(new FileWriter(path(filename)));
-            try {
+            Files.createDirectories(target.getParent());
+            pending = Files.createTempFile(target.getParent(), ".minitai-", ".tmp");
+            try (BufferedWriter writer = Files.newBufferedWriter(pending, StandardCharsets.UTF_8)) {
                 for (int i = 0; i < count; i++) {
-                    pw.println(lines[i]);
+                    writer.write(lines[i]);
+                    writer.newLine();
                 }
-            } finally {
-                pw.close();
             }
-        } catch (Exception e) {
-            System.err.println("FileManager: failed writing " + filename + ": " + e.getMessage());
+            try {
+                Files.move(pending, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(pending, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException("Could not save " + target.getFileName(), e);
+        } finally {
+            if (pending != null) {
+                try { Files.deleteIfExists(pending); } catch (IOException ignored) { }
+            }
         }
     }
 
@@ -801,11 +852,23 @@ public class FileManager {
 
     // ---- mutation helpers with manual array operations ----
 
+    /** Signs a user in and upgrades a legacy password after successful verification. */
     public User authenticate(String username, String password) {
         for (int i = 0; i < userCount; i++) {
-            if (users[i].getUsername().equals(username) && users[i].getPassword().equals(password)) {
-                return users[i];
+            User user = users[i];
+            if (!user.getUsername().equalsIgnoreCase(username)) continue;
+            String stored = user.getPassword();
+            if (!PasswordHash.matches(stored, password)) return null;
+            if (PasswordHash.isEncoded(stored)) return user;
+            User upgraded = User.create(user.getUsername(), PasswordHash.create(password), user.getFullName(), user.getRole());
+            users[i] = upgraded;
+            try {
+                saveUsers();
+            } catch (java.io.UncheckedIOException failure) {
+                users[i] = user;
+                throw failure;
             }
+            return upgraded;
         }
         return null;
     }
@@ -824,10 +887,14 @@ public class FileManager {
     public User register(String username, String password, String fullName, String role) {
         if (usernameExists(username)) return null;
         if (userCount >= MAX_USERS) return null;
-        User user = User.create(username, password, fullName, role);
-        users[userCount] = user;
-        userCount++;
-        saveUsers();
+        User user = User.create(username, PasswordHash.create(password), fullName, role);
+        users[userCount++] = user;
+        try {
+            saveUsers();
+        } catch (java.io.UncheckedIOException failure) {
+            users[--userCount] = null;
+            throw failure;
+        }
         return user;
     }
 
@@ -848,16 +915,61 @@ public class FileManager {
         return "T-" + taskSeq;
     }
 
+    /** Saves a reviewed meeting and writes the task snapshot once for the whole batch. */
+    public void saveReviewedMeeting(Meeting meeting, Task[] reviewed, Task[] closing, int closingCount) {
+        int oldTaskCount = taskCount;
+        String[] oldCompletedDates = new String[closingCount];
+        for (int i = 0; i < closingCount; i++) {
+            oldCompletedDates[i] = closing[i].getCompletedDate();
+            closing[i].markCompleted(true);
+        }
+        for (Task task : reviewed) appendTask(task);
+        appendMeeting(meeting);
+        boolean meetingWritten = false;
+        try {
+            saveMeetings();
+            meetingWritten = true;
+            saveTasks();
+        } catch (java.io.UncheckedIOException failure) {
+            meetings[--meetingCount] = null;
+            while (taskCount > oldTaskCount) tasks[--taskCount] = null;
+            for (int i = 0; i < closingCount; i++) {
+                closing[i].markCompleted(false);
+                closing[i].setCompletedDate(oldCompletedDates[i]);
+            }
+            if (meetingWritten) {
+                try { saveMeetings(); } catch (java.io.UncheckedIOException rollback) { failure.addSuppressed(rollback); }
+            }
+            throw failure;
+        }
+    }
+
     public void addMeeting(Meeting meeting) {
-        meetings[meetingCount] = meeting;
-        meetingCount++;
+        appendMeeting(meeting);
         saveMeetings();
     }
 
+    private void appendMeeting(Meeting meeting) {
+        if (meetingCount == meetings.length) {
+            Meeting[] larger = new Meeting[meetings.length * 2];
+            System.arraycopy(meetings, 0, larger, 0, meetingCount);
+            meetings = larger;
+        }
+        meetings[meetingCount++] = meeting;
+    }
+
     public void addTask(Task task) {
-        tasks[taskCount] = task;
-        taskCount++;
+        appendTask(task);
         saveTasks();
+    }
+
+    private void appendTask(Task task) {
+        if (taskCount == tasks.length) {
+            Task[] larger = new Task[tasks.length * 2];
+            System.arraycopy(tasks, 0, larger, 0, taskCount);
+            tasks = larger;
+        }
+        tasks[taskCount++] = task;
     }
 
     /** Case-insensitive linear search for a department by name; null when absent. */

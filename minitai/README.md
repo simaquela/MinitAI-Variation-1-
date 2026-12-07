@@ -10,6 +10,8 @@ java  -cp out minitai.server.AppServer                            # console menu
 ```
 
 - The server reads `config.txt` from the working directory (run from inside `minitai/`). `SERVER_PORT` defaults to 8090. The web GUI is at http://localhost:8090 (guest mode: "Login as guest").
+- Web requests use the port that serves the page. The Chrome companion still connects to `localhost:8090`.
+- Sign in again after restarting the Java server. Web and extension sessions are issued in memory. New registrations store a salted password hash in `users.txt`, and existing passwords are upgraded after the next successful login.
 - No `ILMU_API_KEY` in config.txt? The app still runs — AI features (minutes analysis, ASR, Ask MinitAI, Lambtae) show a clear fallback message; everything else works.
 - Console menu: text menu with `Scanner` input (login / register / guest, meetings, tasks, ask, teams) alongside the GUI, per the assignment brief.
 - Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).

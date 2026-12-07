@@ -51,6 +51,14 @@ public class CapacityAdvisor {
         for (int i = 0; i < closingCount; i++) {
             Task t = data.findTask(closingIds[i]);
             if (t == null || t.isCompleted()) continue;
+            boolean counted = false;
+            for (int previous = 0; previous < i; previous++) {
+                if (t.getTaskId().equalsIgnoreCase(closingIds[previous])) {
+                    counted = true;
+                    break;
+                }
+            }
+            if (counted) continue;
             for (int d = 0; d < n; d++) {
                 if (names[d].equals(t.getDepartmentName())) counts[d][CapacityCheck.CLOSING]++;
             }

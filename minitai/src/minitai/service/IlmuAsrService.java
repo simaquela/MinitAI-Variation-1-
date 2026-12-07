@@ -182,6 +182,7 @@ public class IlmuAsrService {
 
     private final String[] sessionIds = new String[SESSION_SLOTS];
     private final String[] sessionRaw = new String[SESSION_SLOTS];
+    private final SpeakerTracker[] sessionSpeakers = new SpeakerTracker[SESSION_SLOTS];
     private int sessionCursor = 0;
 
     /** Stores (or reads with raw=null) the previous raw text for a session. */
@@ -198,6 +199,7 @@ public class IlmuAsrService {
         if (raw != null) {
             sessionIds[sessionCursor] = key;
             sessionRaw[sessionCursor] = raw;
+            sessionSpeakers[sessionCursor] = null;
             sessionCursor = (sessionCursor + 1) % SESSION_SLOTS;
         }
         return null;
@@ -209,10 +211,26 @@ public class IlmuAsrService {
             if (key.equals(sessionIds[i])) {
                 sessionIds[i] = null;
                 sessionRaw[i] = null;
+                sessionSpeakers[i] = null;
             }
         }
     }
 
+
+    /** Labels a transcribed chunk using this stream's opt-in speaker profiles. */
+    public synchronized int identifySpeaker(byte[] audio, int overlapSamples, String text, String[] participants,
+                                            String sessionId, int selected, boolean manual) {
+        for (int i = 0; i < SESSION_SLOTS; i++) {
+            if (!sessionId.equals(sessionIds[i])) continue;
+            SpeakerTracker tracker = sessionSpeakers[i];
+            if (tracker == null || !tracker.matches(participants)) {
+                tracker = new SpeakerTracker(participants);
+                sessionSpeakers[i] = tracker;
+            }
+            return tracker.identify(audio, overlapSamples, text, selected, manual);
+        }
+        return new SpeakerTracker(participants).identify(audio, overlapSamples, text, selected, manual);
+    }
 
     /** Raw, un-normalized ILMU ASR call (used by the benchmark harness). */
     public String transcribeRaw(byte[] audioBytes, String language, String filename) throws InvalidAudioException, AIServiceException {
@@ -243,44 +261,15 @@ public class IlmuAsrService {
      * WAV (gate then falls through and lets the API decide).
      */
     static double[] pcmLevels(byte[] wav) {
-        if (wav == null || wav.length < 44) return new double[]{-1, -1};
-        if (wav[0] != 'R' || wav[1] != 'I' || wav[2] != 'F' || wav[3] != 'F'
-                || wav[8] != 'W' || wav[9] != 'A' || wav[10] != 'V' || wav[11] != 'E') {
-            return new double[]{-1, -1};
-        }
-        int idx = 12;
-        int dataStart = -1, dataLen = 0, bits = 16, fmt = 1;
-        while (idx + 8 <= wav.length) {
-            int len = intLE(wav, idx + 4);
-            if (wav[idx] == 'f' && wav[idx + 1] == 'm' && wav[idx + 2] == 't' && wav[idx + 3] == ' ') {
-                fmt = (wav[idx + 8] & 0xff) | ((wav[idx + 9] & 0xff) << 8);
-                bits = (wav[idx + 22] & 0xff) | ((wav[idx + 23] & 0xff) << 8); // wBitsPerSample: fmt body offset 14
-            } else if (wav[idx] == 'd' && wav[idx + 1] == 'a' && wav[idx + 2] == 't' && wav[idx + 3] == 'a') {
-                dataStart = idx + 8;
-                dataLen = len;
-                break;
-            }
-            idx += 8 + len + (len & 1);
-        }
-        if (dataStart < 0 || dataLen <= 0 || fmt != 1 || bits != 16) {
-            return new double[]{-1, -1};
-        }
-        int end = Math.min(dataStart + dataLen, wav.length);
-        int frames = (end - dataStart) / 2;
-        if (frames <= 0) return new double[]{-1, -1};
+        PcmWav pcm = PcmWav.parse(wav);
+        if (pcm == null) return new double[] {-1, -1};
         double sumSq = 0;
         double peak = 0;
-        for (int i = 0; i < frames; i++) {
-            int s = (short) ((wav[dataStart + 2 * i] & 0xff) | ((wav[dataStart + 2 * i + 1] & 0xff) << 8));
-            sumSq += (double) s * s;
-            double ab = Math.abs((double) s);
-            if (ab > peak) peak = ab;
+        for (int i = 0; i < pcm.sampleCount; i++) {
+            double sample = pcm.sample(i);
+            sumSq += sample * sample;
+            peak = Math.max(peak, Math.abs(sample));
         }
-        return new double[]{Math.sqrt(sumSq / frames), peak};
+        return new double[] {Math.sqrt(sumSq / pcm.sampleCount), peak};
     }
-
-    private static int intLE(byte[] b, int o) {
-        return (b[o] & 0xff) | ((b[o + 1] & 0xff) << 8) | ((b[o + 2] & 0xff) << 16) | ((b[o + 3] & 0xff) << 24);
-    }
-
 }

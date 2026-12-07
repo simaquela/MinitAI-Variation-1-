@@ -56,7 +56,7 @@ public final class Json {
     public String getText() { return text; }
 
     /** Convenience: scalar value as a Java String. */
-    public String asString() { return text == null ? null : text; }
+    public String asString() { return type == NULL ? null : text; }
 
     /** Convenience: scalar value as int (0 when missing/invalid). */
     public int asInt() {
@@ -181,7 +181,10 @@ public final class Json {
             else if (c == '\n') sb.append("\\n");
             else if (c == '\r') sb.append("\\r");
             else if (c == '\t') sb.append("\\t");
-            else if (c < 0x20) sb.append(' ');
+            else if (c < 0x20) {
+                String hex = Integer.toHexString(c);
+                sb.append("\\u").append("0000", 0, 4 - hex.length()).append(hex);
+            }
             else sb.append(c);
         }
         sb.append('"');
@@ -205,91 +208,116 @@ public final class Json {
 
         private char peek() { return pos < src.length() ? src.charAt(pos) : '\0'; }
 
-        Json parseValue() {
+        private boolean take(char c) {
+            if (pos == src.length() || peek() != c) return false;
+            pos++;
+            return true;
+        }
+
+        private void expect(char c) {
+            if (!take(c)) throw new IllegalArgumentException("Expected " + c);
+        }
+
+        private void literal(String value) {
+            if (!src.startsWith(value, pos)) throw new IllegalArgumentException("Invalid JSON literal");
+            pos += value.length();
+        }
+
+        Json parseValue(int depth) {
+            if (depth > 64) throw new IllegalArgumentException("JSON nested too deeply");
             skipWhitespace();
             char c = peek();
-            if (c == '{') return parseObject();
-            if (c == '[') return parseArray();
+            if (c == '{') return parseObject(depth);
+            if (c == '[') return parseArray(depth);
             if (c == '"') return ofString(parseString());
-            if (c == 't') { pos += 4; return ofBool(true); }
-            if (c == 'f') { pos += 5; return ofBool(false); }
-            if (c == 'n') { pos += 4; return ofNull(); }
+            if (c == 't') { literal("true"); return ofBool(true); }
+            if (c == 'f') { literal("false"); return ofBool(false); }
+            if (c == 'n') { literal("null"); return ofNull(); }
             return parseNumber();
         }
 
-        private Json parseObject() {
+        private Json parseObject(int depth) {
             Json obj = newObject();
-            pos++; // consume '{'
+            expect('{');
             skipWhitespace();
-            if (peek() == '}') { pos++; return obj; }
-            while (true) {
+            if (take('}')) return obj;
+            do {
                 skipWhitespace();
                 String key = parseString();
                 skipWhitespace();
-                pos++; // consume ':'
-                Json value = parseValue();
-                obj = obj.put(key, value);
+                expect(':');
+                obj.put(key, parseValue(depth + 1));
                 skipWhitespace();
-                char c = peek();
-                if (c == ',') { pos++; continue; }
-                if (c == '}') { pos++; break; }
-                break;
-            }
+            } while (take(','));
+            expect('}');
             return obj;
         }
 
-        private Json parseArray() {
+        private Json parseArray(int depth) {
             Json arr = newArray();
-            pos++; // consume '['
+            expect('[');
             skipWhitespace();
-            if (peek() == ']') { pos++; return arr; }
-            while (true) {
-                Json value = parseValue();
-                arr = arr.add(value);
+            if (take(']')) return arr;
+            do {
+                arr.add(parseValue(depth + 1));
                 skipWhitespace();
-                char c = peek();
-                if (c == ',') { pos++; continue; }
-                if (c == ']') { pos++; break; }
-                break;
-            }
+            } while (take(','));
+            expect(']');
             return arr;
         }
 
         private String parseString() {
             StringBuilder sb = new StringBuilder();
-            pos++; // consume opening '"'
+            expect('"');
             while (pos < src.length()) {
-                char c = src.charAt(pos);
-                if (c == '"') { pos++; break; }
-                if (c == '\\' && pos + 1 < src.length()) {
-                    char e = src.charAt(pos + 1);
-                    if (e == 'n') sb.append('\n');
-                    else if (e == 'r') sb.append('\r');
-                    else if (e == 't') sb.append('\t');
-                    else if (e == 'u' && pos + 5 < src.length()) {
-                        String hex = src.substring(pos + 2, pos + 6);
-                        try {
-                            sb.append((char) Integer.parseInt(hex, 16));
-                            pos += 4;
-                        } catch (NumberFormatException nfe) {
-                            sb.append(e);
-                        }
-                    } else sb.append(e);
-                    pos += 2;
-                } else {
+                char c = src.charAt(pos++);
+                if (c == '"') return sb.toString();
+                if (c < 0x20) throw new IllegalArgumentException("Unescaped control character");
+                if (c != '\\') {
                     sb.append(c);
-                    pos++;
+                    continue;
+                }
+                if (pos == src.length()) break;
+                switch (src.charAt(pos++)) {
+                    case '"': sb.append('"'); break;
+                    case '\\': sb.append('\\'); break;
+                    case '/': sb.append('/'); break;
+                    case 'b': sb.append('\b'); break;
+                    case 'f': sb.append('\f'); break;
+                    case 'n': sb.append('\n'); break;
+                    case 'r': sb.append('\r'); break;
+                    case 't': sb.append('\t'); break;
+                    case 'u':
+                        if (pos + 4 > src.length()) throw new IllegalArgumentException("Incomplete Unicode escape");
+                        int code = 0;
+                        for (int i = 0; i < 4; i++) {
+                            char digit = src.charAt(pos++);
+                            int value = "0123456789abcdef".indexOf(Character.toLowerCase(digit));
+                            if (value < 0 || digit > 127) throw new IllegalArgumentException("Invalid Unicode escape");
+                            code = code * 16 + value;
+                        }
+                        sb.append((char) code);
+                        break;
+                    default: throw new IllegalArgumentException("Unknown JSON escape");
                 }
             }
-            return sb.toString();
+            throw new IllegalArgumentException("Unterminated JSON string");
+        }
+
+        private void digits() {
+            int start = pos;
+            while (peek() >= '0' && peek() <= '9') pos++;
+            if (start == pos) throw new IllegalArgumentException("Expected a digit");
         }
 
         private Json parseNumber() {
             int start = pos;
-            while (pos < src.length()) {
-                char c = src.charAt(pos);
-                if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E') pos++;
-                else break;
+            take('-');
+            if (!take('0')) digits();
+            if (take('.')) digits();
+            if (take('e') || take('E')) {
+                if (!take('+')) take('-');
+                digits();
             }
             return ofNumber(src.substring(start, pos));
         }
@@ -299,9 +327,10 @@ public final class Json {
     public static Json parse(String json) {
         if (json == null) return null;
         try {
-            Parser p = new Parser(json.trim());
-            Json v = p.parseValue();
-            return v;
+            Parser p = new Parser(json);
+            Json v = p.parseValue(0);
+            p.skipWhitespace();
+            return p.pos == json.length() ? v : null;
         } catch (Exception e) {
             return null;
         }
