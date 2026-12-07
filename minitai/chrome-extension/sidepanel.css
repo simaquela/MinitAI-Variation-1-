@@ -70,9 +70,7 @@ button, input, select, textarea { font-family: inherit; }
 .sp-logo {
   width: 32px; height: 32px; flex: none;
   border-radius: var(--radius-m);
-  background: var(--brand-700); color: oklch(0.98 0.01 195);
-  font-weight: 700; font-size: 15px;
-  display: flex; align-items: center; justify-content: center;
+  display: block; /* the app icon, icons/icon.svg */
 }
 .sp-title { font-weight: 700; font-size: 14px; color: var(--ink); }
 .sp-header .sp-status {
