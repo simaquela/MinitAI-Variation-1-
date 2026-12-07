@@ -2684,5 +2684,15 @@ table, dd, time, .kpi__value, .tl__count, .due, [class*="__count"], [class*="__d
 .task-panel__work { border-top: 1px solid var(--border); padding: var(--space-4) 0 var(--space-2); }
 .task-panel__work .textarea { margin-top: var(--space-2); }
 
+/* Review screen: a supervisor's rows that ILMU AI put in another department */
+.task-row.is-foreign { border-color: var(--amber-500); }
+.task-row__foreign {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+  font-size: 13px; color: var(--amber-500); background: var(--amber-100);
+  border-radius: var(--radius-m); padding: var(--space-2) var(--space-3);
+}
+.task-row__foreign span { flex: 1; min-width: 200px; }
+.task-row__dept-fixed { display: inline-block; padding: 8px 0; font-weight: 600; color: var(--ink-secondary); }
+
 /* Until app.js has built the shell around it (see boot.js), the page content stays hidden. */
 html.booting body > #page { visibility: hidden; }

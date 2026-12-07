@@ -1863,9 +1863,12 @@ public class AppServer {
         Workspace ws = viewWorkspace(exchange, user);
         if (ws == null) return;
         // ?taskId= limits the list to the people who may own that task (its department)
+        // ?department= gives the people of one department (a supervisor's review screen)
         Task forTask = ws.getData().findTask(queryParam(exchange, "taskId"));
-        String[][] people = forTask == null ? workspace.peopleOf(ws)
-                : workspace.peopleOfDepartment(ws, forTask.getDepartmentName());
+        String deptParam = queryParam(exchange, "department");
+        String[][] people = forTask != null ? workspace.peopleOfDepartment(ws, forTask.getDepartmentName())
+                : deptParam != null && !deptParam.trim().isEmpty() ? workspace.peopleOfDepartment(ws, deptParam)
+                : workspace.peopleOf(ws);
         Json arr = Json.newArray();
         for (int i = 0; i < people.length; i++) {
             Json o = Json.newObject();

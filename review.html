@@ -151,6 +151,17 @@
       document.getElementById('taskCountPill').textContent = '…';
     }
 
+    /* A department supervisor creates tasks only for their own department (Java
+     * enforces it on commit); management may use every department. */
+    const ownDept = MinitAI.ws && MinitAI.ws.role === 'SUPERVISOR' ? MinitAI.departmentName() : '';
+    function allowedDepts() {
+      return ownDept ? [ownDept] : MinitAIDepts.names();
+    }
+    /* True for a row ILMU AI routed to a department this supervisor does not lead. */
+    function isForeign(task) {
+      return !!ownDept && task.dept !== ownDept;
+    }
+
     /* Map backend task fields (taskType: URGENT|CLIENT|ROUTINE) to review rows.
      * Parameter is `src` — `t` would shadow the translation helper t(). */
     function normalizeTask(src) {
@@ -406,7 +417,12 @@
       // NOTE: the row objects are named `task` — a `t` parameter here would
       // shadow the global translation helper t() and crash the render.
       rowsEl.innerHTML = reviewTasks.map((task, i) => `
-        <div class="task-row ${peopleInfo.assignable ? 'task-row--owner' : ''} ${overDepts.has(task.dept) ? 'is-over' : ''}" data-index="${i}">
+        <div class="task-row ${peopleInfo.assignable ? 'task-row--owner' : ''} ${overDepts.has(task.dept) ? 'is-over' : ''} ${isForeign(task) ? 'is-foreign' : ''}" data-index="${i}">
+          ${isForeign(task) ? `<div class="task-row__foreign" role="note">
+            <span>${escapeHtmlText(t('review.foreign', { dept: task.dept, own: ownDept }))}</span>
+            <button type="button" class="btn btn--subtle btn--sm" onclick="moveToOwn(${i})">${escapeHtmlText(t('review.foreign.move', { own: ownDept }))}</button>
+            <button type="button" class="link-btn link-btn--muted" onclick="removeTask(${i})">${escapeHtmlText(t('review.remove'))}</button>
+          </div>` : ''}
           <button class="task-row__remove" title="${t('review.remove')}" aria-label="${t('review.remove')}" onclick="removeTask(${i})">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="M6 6l12 12"/></svg>
           </button>
@@ -422,9 +438,11 @@
           </div>
           <div>
             <span class="task-row__label">${t('review.label.dept')}</span>
-            <select class="select" onchange="reviewTasks[${i}].dept = this.value; scheduleCapacityCheck()">
-              ${MinitAIDepts.names().map(d => `<option ${d === task.dept ? 'selected' : ''}>${d}</option>`).join('')}
-            </select>
+            ${isForeign(task)
+              ? `<span class="task-row__dept-fixed">${escapeHtmlText(task.dept)}</span>`
+              : `<select class="select" onchange="reviewTasks[${i}].dept = this.value; scheduleCapacityCheck()" ${ownDept ? 'disabled' : ''}>
+              ${allowedDepts().map(d => `<option ${d === task.dept ? 'selected' : ''}>${d}</option>`).join('')}
+            </select>`}
           </div>
           <div>
             <span class="task-row__label">${t('review.label.type')}</span>
@@ -448,6 +466,14 @@
       saveDraft();
     }
 
+    /* Supervisor: keep a task the AI put in another department, as one of their own. */
+    function moveToOwn(i) {
+      reviewTasks[i].dept = ownDept;
+      reviewTasks[i].assignee = '';
+      renderRows();
+      scheduleCapacityCheck();
+    }
+
     function removeTask(i) {
       reviewTasks.splice(i, 1);
       renderRows();
@@ -456,7 +482,11 @@
 
     /* ---------- owners ---------- */
     let peopleInfo = { people: [], assignable: false };
-    MinitAIPeople.load().then(info => { peopleInfo = info; renderRows(); });
+    // a supervisor picks owners from their own department only (Java: /api/people?department=)
+    (ownDept
+      ? fetch(`${MinitAIDepts.API}/api/people?username=${encodeURIComponent(MinitAI.username())}&department=${encodeURIComponent(ownDept)}`)
+          .then(r => r.ok ? r.json() : { people: [], assignable: false }).catch(() => ({ people: [], assignable: false }))
+      : MinitAIPeople.load()).then(info => { peopleInfo = info; renderRows(); });
 
     /* ---------- department capacity (counted in Java: POST /api/capacity/check) ----------
      * Warns before commit when a department would hold more than 5 open tasks,
@@ -629,6 +659,14 @@
     window.addEventListener('minitai:deptschange', () => renderRows());
 
     document.getElementById('commitBtn').addEventListener('click', () => {
+      // rows of other departments first need a decision (Java would refuse them anyway)
+      const foreign = reviewTasks.findIndex(isForeign);
+      if (foreign >= 0) {
+        showToast({ title: escapeHtmlText(t('review.foreign.title')), message: escapeHtmlText(t('review.foreign.msg', { own: ownDept })) });
+        const row = rowsEl.querySelector(`[data-index="${foreign}"]`);
+        if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
       // Every commit rule (at least one task, unique title, department
       // capacity, Meeting Host role) is checked by the Java backend.
       // The commit uses the EDITED values from this screen — title and
