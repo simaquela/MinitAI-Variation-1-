@@ -67,6 +67,8 @@ async function test() {
       'admin|admin123|André Admin|Meeting Host / Manager\nlead|lead123|Lead|Department Lead\nstaff|staff123|Staff|Department Lead\n',
       'latin1');
     await fs.cp(path.join(__dirname, '../frontend'), path.join(dir, 'frontend'), { recursive: true });
+    await fs.mkdir(path.join(dir, 'demo'));
+    await fs.copyFile(path.join(__dirname, '../demo/capture_sample.txt'), path.join(dir, 'demo/capture_sample.txt'));
     await start();
     const page = await fetch(base + '/transcribe.html');
     assert.equal(page.status, 200);
@@ -78,6 +80,10 @@ async function test() {
     assert.equal(legacy.fullName, 'André Admin');
     await login('staff', 'staff123');
     await login('lead', 'lead123');
+    const sample = await request('meetings/sample?ws=T-1', 'lead');
+    assert.match(sample.title, /Client Pitch/);
+    assert.match(sample.transcript, /marketing/);
+    await request('meetings/sample?ws=T-1', 'staff', undefined, 403);
     await request('dashboard?ws=T-1&username=admin', null, undefined, 401);
     const guest = await request('login/guest', null, {});
     sessions.guest = guest.sessionToken;
@@ -157,6 +163,9 @@ async function test() {
     const staff = await request('dashboard?ws=T-1', 'staff');
     const staffJson = JSON.stringify(staff);
     assert.ok(staffJson.includes(task.title));
+    assert.deepEqual(staff.actionableWork.map(item => item.taskId), [created.tasks[0].taskId]);
+    assert.deepEqual(staff.returnedWork, []);
+    assert.deepEqual(staff.waitingWork, []);
     assert.ok(!staffJson.includes('Budget 财务'));
     assert.ok(!staffJson.includes('财务部请核对预算'));
     const staffMeetings = await request('meetings?ws=T-1', 'staff');
@@ -177,6 +186,10 @@ async function test() {
     const submissionId = submitted.submission.id;
     assert.equal(submitted.submission.status, 'WAITING_REVIEW');
     assert.match(submitted.fallbackMessage, /advisory/);
+    const waitingDash = await request('dashboard?ws=T-1', 'staff');
+    assert.deepEqual(waitingDash.actionableWork, []);
+    assert.deepEqual(waitingDash.waitingWork.map(item => item.taskId), [created.tasks[0].taskId]);
+    assert.equal((await request('dashboard?ws=T-1', 'lead')).pendingReviews, 1);
     assert.equal((await request('work/queue?ws=T-1', 'admin')).queue[0].id, submissionId);
     const approval = { submissionId, approve: true };
     await fs.writeFile(pending, 'Blocks creation of the staging directory');
@@ -185,6 +198,9 @@ async function test() {
     assert.ok(waiting.queue.some(item => item.id === submissionId));
     await fs.unlink(pending);
     await request('work/review?ws=T-1', 'admin', approval);
+    const approvedDash = await request('dashboard?ws=T-1', 'staff');
+    assert.deepEqual(approvedDash.waitingWork, []);
+    assert.equal(approvedDash.departments[0].tasks.find(item => item.taskId === created.tasks[0].taskId).reviewStatus, 'APPROVED');
 
     await stop();
     await fs.mkdir(pending);

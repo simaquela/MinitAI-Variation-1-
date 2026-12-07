@@ -186,6 +186,8 @@ public class AppServer {
             handleStatus(exchange);
         } else if ("/api/dashboard".equals(path) && "GET".equals(method)) {
             handleDashboard(exchange);
+        } else if ("/api/meetings/sample".equals(path) && "GET".equals(method)) {
+            handleCaptureSample(exchange);
         } else if ("/api/meetings".equals(path) && "GET".equals(method)) {
             handleListMeetings(exchange);
         } else if ("/api/departments".equals(path) && "GET".equals(method)) {
@@ -936,6 +938,31 @@ public class AppServer {
 
     // ---------------- GET /api/status ----------------
 
+    /** Send the built-in capture sample to users who can create meetings here. */
+    private void handleCaptureSample(HttpExchange exchange) throws IOException {
+        User user = viewUser(exchange);
+        Workspace ws = viewWorkspace(exchange, user);
+        if (ws == null) return;
+        if (!ws.canManage(user)) {
+            sendException(exchange, new UnauthorizedActionException("Meeting capture is unavailable in this workspace."));
+            return;
+        }
+        try (java.io.BufferedReader input = minitai.storage.TextFiles.read(java.nio.file.Path.of("demo", "capture_sample.txt"))) {
+            Json response = Json.newObject();
+            response.put("title", input.readLine());
+            StringBuilder transcript = new StringBuilder();
+            String line;
+            while ((line = input.readLine()) != null) {
+                if (transcript.length() > 0) transcript.append('\n');
+                transcript.append(line);
+            }
+            response.put("transcript", transcript.toString());
+            sendJson(exchange, 200, response);
+        } catch (IOException e) {
+            sendException(exchange, e);
+        }
+    }
+
     /** AI availability for the GUI's status pill. */
     private void handleStatus(HttpExchange exchange) throws IOException {
         Json res = Json.newObject();
@@ -997,8 +1024,29 @@ public class AppServer {
         // "Assigned to you": open tasks owned by this user, most urgent first
         Json mine = Json.newArray();
         Task[] myTasks = workspace.myOpenTasks(user, ws);
-        for (int i = 0; i < myTasks.length; i++) mine.add(taskToJson(myTasks[i], ws, user));
+        Json returned = Json.newArray();
+        Json actionable = Json.newArray();
+        Json waiting = Json.newArray();
+        for (Task task : myTasks) {
+            Json row = taskToJson(task, ws, user);
+            mine.add(row);
+            String status = row.getString("reviewStatus");
+            if (Submission.RETURNED.equals(status) || Submission.AI_RETURNED.equals(status)) returned.add(row);
+            else if (Submission.WAITING_REVIEW.equals(status) || Submission.AI_CHECKING.equals(status)) waiting.add(row);
+            else actionable.add(row);
+        }
         res.put("mine", mine);
+        res.put("returnedWork", returned);
+        res.put("actionableWork", actionable);
+        res.put("waitingWork", waiting);
+        if (ws instanceof TeamWorkspace && ws.canManage(user)) {
+            try {
+                res.put("pendingReviews", workspace.reviewQueue(user, ws).length);
+            } catch (UnauthorizedActionException e) {
+                sendException(exchange, e);
+                return;
+            }
+        }
         res.put("today", Task.today().toString());
         res.put("sampleData", Json.ofBool(data.isReadOnly()));
         res.put("workspace", workspaceToJson(user, ws));

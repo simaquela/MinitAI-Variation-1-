@@ -17,57 +17,23 @@
         <h1 class="page__title" data-i18n="trans.title">New meeting</h1>
         <p class="page__subtitle" data-i18n="hub.subtitle">Bring a meeting into MinitAI from the Chrome extension, a transcript file or this computer's microphone. ILMU AI then drafts the minutes and tasks for you to review.</p>
       </div>
-      <span class="lang-pill" id="langPill">ILMU ASR v4.2 · EN / BM / Manglish / 中文</span>
+      <div class="capture-action">
+        <button class="btn btn--primary capture-continue" id="analyzeBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+          <span data-i18n="ux.continueReview">Continue to draft review</span>
+        </button>
+      </div>
     </div>
 
+    <ol class="meeting-progress" data-i18n-title="ux.meetingProgress">
+      <li aria-current="step" data-i18n="ux.capture">Capture</li>
+      <li data-i18n="ux.review">Review</li>
+      <li data-i18n="ux.save">Save</li>
+    </ol>
     <div class="nm-grid">
       <section class="card nm-main">
-        <!-- 1. Meeting details -->
+        <!-- Transcript source and editor -->
         <div class="nm-step">
-          <span class="nm-step__n" aria-hidden="true">1</span>
-          <h2 class="nm-step__title" data-i18n="nm.step.details">Meeting details</h2>
-        </div>
-        <div class="nm-details">
-          <div class="field nm-details__title">
-            <label class="field__label" for="meetingTitle" data-i18n="trans.label.meetingTitle">Meeting Title</label>
-            <input class="input" id="meetingTitle" value="" data-i18n-placeholder="trans.title.ph" placeholder="e.g. Weekly sync — Q4 client pitch" />
-          </div>
-          <div class="field">
-            <label class="field__label" for="meetingDate" data-i18n="trans.label.date">Date</label>
-            <input class="input" id="meetingDate" type="date" value="" />
-          </div>
-          <div class="field">
-            <label class="field__label" for="asrLang" data-i18n="trans.label.lang">Meeting Language</label>
-            <select class="input" id="asrLang">
-              <option value="ms" selected data-i18n="trans.lang.ms">Bahasa Malaysia (ms)</option>
-              <option value="en" data-i18n="trans.lang.en">English (en)</option>
-              <option value="manglish" data-i18n="trans.lang.manglish">Manglish (BM + EN mix)</option>
-              <option value="zh" data-i18n="trans.lang.zh">中文 Chinese (zh)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="field participants-box">
-          <label class="field__label" for="participantsInput" data-i18n="trans.participants">Participants</label>
-          <input class="input" id="participantsInput" data-i18n-placeholder="trans.participants.ph" placeholder="e.g. Ahmad Fariz, Nurul Aina, Suresh" />
-          <div class="participants-box__hint" data-i18n="nm.participants.hint">Each line of the transcript is labelled with who is speaking, so the minutes say who said what.</div>
-          <div class="speaker-chips" id="speakerChips">
-            <span class="speaker-chips__label" data-i18n="trans.nowSpeaking">Now speaking (click to switch):</span>
-          </div>
-          <!-- Speaker-labelling mode: automatic (voice-based switching, with
-               your permission) or manual (chip clicks only). -->
-          <div class="pax-mode-bar" id="paxModeBar" style="display:none;">
-            <button type="button" class="pax-mode-btn" id="autoSpeakerBtn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-              <span id="autoSpeakerLabel" data-i18n="trans.autoSpeaker.on">Auto-identify speakers: ON</span>
-            </button>
-            <span class="pax-mode-hint" data-i18n="trans.autoSpeaker.hint">Voice-based switching + name detection — always correct a label by clicking a chip.</span>
-          </div>
-        </div>
-
-        <!-- 2. Where the transcript comes from -->
-        <div class="nm-step">
-          <span class="nm-step__n" aria-hidden="true">2</span>
           <h2 class="nm-step__title" data-i18n="hub.step.source">Get the transcript</h2>
         </div>
         <p class="hub-note" data-i18n="capture.privacy"></p>
@@ -151,14 +117,6 @@
               <span id="liveIndicator" class="nm-live" style="display:none;">● LIVE</span>
             </label>
             <div class="nm-tools">
-              <button type="button" class="link-btn" id="uploadBtn">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5-5 5 5"/><path d="M12 15V5"/></svg>
-                <span data-i18n="nm.upload">Upload .txt</span>
-              </button>
-              <button type="button" class="link-btn" id="sampleBtn">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                <span data-i18n="nm.sample">Sample meeting</span>
-              </button>
               <button type="button" class="link-btn" id="autoLabelBtn" data-i18n-title="trans.autoLabel.hint" title="Distributes the transcript lines across participants (round-robin) — edit the labels for full accuracy.">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1.2-3 3.7-4.5 6.5-4.5s5.3 1.5 6.5 4.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 15.6c2 .4 3.7 1.7 4.6 4.4"/></svg>
                 <span data-i18n="nm.autoLabel">Label speakers</span>
@@ -176,11 +134,48 @@
           </div>
         </div>
 
-        <!-- 3. Analyze -->
-        <button class="btn btn--primary btn--lg nm-analyze" id="analyzeBtn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
-          <span data-i18n="trans.analyze">Analyze with ILMU AI</span>
-        </button>
+        <!-- Meeting details -->
+        <div class="nm-step">
+          <h2 class="nm-step__title" data-i18n="nm.step.details">Meeting details</h2>
+        </div>
+        <div class="nm-details">
+          <div class="field nm-details__title">
+            <label class="field__label" for="meetingTitle" data-i18n="trans.label.meetingTitle">Meeting Title</label>
+            <input class="input" id="meetingTitle" value="" data-i18n-placeholder="trans.title.ph" placeholder="e.g. Weekly sync — Q4 client pitch" />
+          </div>
+          <div class="field">
+            <label class="field__label" for="meetingDate" data-i18n="trans.label.date">Date</label>
+            <input class="input" id="meetingDate" type="date" value="" />
+          </div>
+          <div class="field">
+            <label class="field__label" for="asrLang" data-i18n="trans.label.lang">Meeting Language</label>
+            <select class="input" id="asrLang">
+              <option value="ms" selected data-i18n="trans.lang.ms">Bahasa Malaysia (ms)</option>
+              <option value="en" data-i18n="trans.lang.en">English (en)</option>
+              <option value="manglish" data-i18n="trans.lang.manglish">Manglish (BM + EN mix)</option>
+              <option value="zh" data-i18n="trans.lang.zh">中文 Chinese (zh)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field participants-box">
+          <label class="field__label" for="participantsInput" data-i18n="trans.participants">Participants</label>
+          <input class="input" id="participantsInput" data-i18n-placeholder="trans.participants.ph" placeholder="e.g. Ahmad Fariz, Nurul Aina, Suresh" />
+          <div class="participants-box__hint" data-i18n="nm.participants.hint">Each line of the transcript is labelled with who is speaking, so the minutes say who said what.</div>
+          <div class="speaker-chips" id="speakerChips">
+            <span class="speaker-chips__label" data-i18n="trans.nowSpeaking">Now speaking (click to switch):</span>
+          </div>
+          <!-- Speaker-labelling mode: automatic (voice-based switching, with
+               your permission) or manual (chip clicks only). -->
+          <div class="pax-mode-bar" id="paxModeBar" style="display:none;">
+            <button type="button" class="pax-mode-btn" id="autoSpeakerBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+              <span id="autoSpeakerLabel" data-i18n="trans.autoSpeaker.on">Auto-identify speakers: ON</span>
+            </button>
+            <span class="pax-mode-hint" data-i18n="trans.autoSpeaker.hint">Voice-based switching + name detection — always correct a label by clicking a chip.</span>
+          </div>
+        </div>
+
         <p class="nm-after" data-i18n="nm.after">Next you review the minutes and tasks. Nothing is saved until you approve.</p>
       </section>
 
@@ -269,8 +264,13 @@
       const btn = document.getElementById('analyzeBtn');
       if (btn) btn.disabled = true;
     } else {
-      document.getElementById('pageRoot').insertAdjacentHTML('afterbegin',
-        `<p class="saving-to">${ICONS.workspace}<span>${escapeHtmlApp(t('trans.savingTo', { ws: MinitAI.workspaceName() }))}</span></p>`);
+      document.querySelector('.meeting-progress').insertAdjacentHTML('afterend',
+        `<p class="saving-to">${ICONS.workspace}<span id="captureDestination"></span></p>`);
+      const renderDestination = () => {
+        document.getElementById('captureDestination').textContent = t('trans.savingTo', { ws: MinitAI.workspaceName() });
+      };
+      renderDestination();
+      window.addEventListener('minitai:langchange', renderDestination);
     }
 
     // New meetings default to today's date (local time), not a fixed demo date.
@@ -1200,8 +1200,6 @@
     }
 
     /* Upload .txt file */
-    document.getElementById('uploadBtn').addEventListener('click', () =>
-      document.getElementById('fileInput').click());
     document.getElementById('fileInput').addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -1210,17 +1208,25 @@
       reader.readAsText(file);
     });
 
-    /* Load sample meeting */
-    document.getElementById('sampleBtn').addEventListener('click', () => {
-      transcriptEl.value = `Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah, finance check budget sekali, engineering fix login bug asap.
-Okay lagi satu, operations please book the boardroom for rehearsal hari Selasa, and make sure catering for the client visit is halal certified.
-Finance, kalau budget overshoot lagi tell me early ya, jangan last minute. Engineering tuh, login bug tu dah lama pending, client dah komplen dua kali.
-Marketing, slides tu jangan lupa include the new pricing table kan. Client tuh quite particular one.
-Last sekali, everyone update your status in the tracker by Thursday. Meeting adjourned.`;
-      const titleEl = document.getElementById('meetingTitle');
-      if (!titleEl.value.trim()) titleEl.value = 'Weekly Sync — Q4 Client Pitch Preparation';
-      updateCounts();
-      showToast({ title: t('trans.toast.sample.title'), message: t('trans.toast.sample.msg'), type: 'success', timeout: 3500 });
+    /* Load the sample transcript served by Java. */
+    document.getElementById('hubSampleBtn').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/meetings/sample');
+        if (!response.ok) { await MinitAI.showApiError(response, t('ux.sampleError')); return; }
+        const data = await response.json();
+        transcriptEl.value = data.transcript;
+        const title = document.getElementById('meetingTitle');
+        if (!title.value.trim()) title.value = data.title;
+        updateCounts();
+        transcriptEl.focus();
+        showToast({ title: t('trans.toast.sample.title'), type: 'success', timeout: 3500 });
+      } catch {
+        showToast({ title: t('ux.sampleError') });
+      } finally {
+        button.disabled = false;
+      }
     });
 
     /* Analyze → Review screen */
@@ -1291,7 +1297,6 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
     });
     showSource(localStorage.getItem(SOURCE_KEY) || 'file', false);
     document.getElementById('hubUploadBtn').addEventListener('click', () => document.getElementById('fileInput').click());
-    document.getElementById('hubSampleBtn').addEventListener('click', () => document.getElementById('sampleBtn').click());
 
     /* The extension's handoff.js marks this page (data-minitai-ext="<version>")
      * as soon as it loads, so the hub can say whether it is installed. */

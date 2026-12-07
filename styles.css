@@ -2728,3 +2728,45 @@ table, dd, time, .kpi__value, .tl__count, .due, [class*="__count"], [class*="__d
 
 /* Until app.js has built the shell around it (see boot.js), the page content stays hidden. */
 html.booting body > #page { visibility: hidden; }
+
+/* Role-specific work queues and meeting capture */
+.sidebar__group { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 5px; margin-top: 4px; }
+.sidebar__group:empty { display: none; }
+.dash-main { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
+.focus-row--work { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.focus-row--work .focus-row__main { min-width: 0; }
+.focus-row__signals, .task-card__top { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.work-state, .due-chip { max-width: 100%; white-space: normal; }
+.task-panel__description { margin: 6px var(--space-4); }
+.modal.comments { overflow: auto; max-height: calc(100dvh - 32px); overscroll-behavior: contain; }
+.modal.comments > * { flex-shrink: 0; }
+.task-panel__work { overflow: visible; max-height: none; }
+.meeting-progress { display: flex; flex-wrap: wrap; list-style: none; gap: 6px 12px; margin: 0 0 var(--space-4); padding: 0; color: var(--ink-muted); }
+.meeting-progress li + li::before { content: "›"; margin-inline-end: 12px; }
+.meeting-progress [aria-current="step"] { color: var(--ink); font-weight: 700; }
+.nm-transcript .textarea { min-height: 125px; }
+.history-minutes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.history-minutes h3 { margin: 8px 0 0; font-size: 1em; }
+.history-transcript { margin-top: var(--space-4); }
+.history-transcript summary { cursor: pointer; font-weight: 600; }
+
+@media (max-width: 640px) {
+  .sidebar__group { display: contents; }
+  .sticky-actionbar { flex-wrap: wrap; gap: 8px; }
+  .sticky-actionbar__actions { flex-wrap: wrap; }
+  .modal.comments { max-height: calc(100dvh - 16px); }
+}
+
+.capture-action .btn { white-space: normal; }
+.modal.comments .task-panel__work { padding-inline: var(--space-4); }
+.review-grid > * { min-width: 0; }
+#pageRoot:has(.sticky-actionbar) { padding-bottom: 112px; }
+@media (max-width: 900px) {
+  .review-grid { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { width: 78px; }
+  .sidebar__link { flex-direction: column; padding: 6px 1px; gap: 2px; text-align: center; }
+  .sidebar__link span[data-i18n] { display: block; font-size: 10px; line-height: 1.2; overflow-wrap: anywhere; }
+}
+@media (max-width: 640px) {
+  #pageRoot:has(.sticky-actionbar) { padding-bottom: 205px; }
+}

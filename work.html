@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>To review · MinitAI</title>
+  <title>Submission reviews · MinitAI</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" type="image/png" sizes="32x32" href="art/icon32.png" />
   <link rel="icon" type="image/png" sizes="16x16" href="art/icon16.png" />
@@ -18,11 +18,11 @@
   <div class="page work" id="page">
     <header class="page-head">
       <div>
-        <h1 class="page__title" data-i18n="review.title">To review</h1>
+        <h1 class="page__title" data-i18n="review.title">Submission reviews</h1>
         <p class="page__subtitle" id="workSub" data-i18n="review.sub">Work that passed the ILMU AI check (or was sent on by its owner) waits here for your decision.</p>
       </div>
       <div class="seg" role="group" aria-label="Views" id="workSeg">
-        <button type="button" class="seg__btn" data-pane="queue" aria-pressed="true"><span data-i18n="work.queue">To review</span> <span class="work-count tabular" id="queueCount">0</span></button>
+        <button type="button" class="seg__btn" data-pane="queue" aria-pressed="true"><span data-i18n="work.queue">Submission reviews</span> <span class="work-count tabular" id="queueCount">0</span></button>
         <button type="button" class="seg__btn" data-pane="criteria" aria-pressed="false" data-i18n="work.criteria">Review criteria</button>
       </div>
     </header>
@@ -64,6 +64,9 @@
     const API = '';
     const state = { pane: 'queue', criteria: [], source: 'MANUAL' };
     const $ = (id) => document.getElementById(id);
+    const updateTitle = () => { document.title = t('ux.workDoc'); };
+    updateTitle();
+    window.addEventListener('minitai:langchange', updateTitle);
     const W = MinitAIWork; // shared rendering of submissions and reviews (app.js)
 
     function esc(s) {
@@ -120,17 +123,21 @@
           </article>`).join('');
         box.querySelectorAll('[data-sub]').forEach(card => card.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', async () => {
           const approve = b.dataset.act === 'approve';
-          b.disabled = true;
+          const decisions = card.querySelectorAll('[data-act]');
+          decisions.forEach(button => { button.disabled = true; });
           try {
-            await W.post('/api/work/review', {
+            const result = await W.post('/api/work/review', {
               submissionId: card.dataset.sub, approve,
               feedback: card.querySelector('[data-f="fb"]').value,
               suggestions: card.querySelector('[data-f="sg"]').value,
             });
-            showToast({ title: esc(t(approve ? 'q.approved' : 'q.returned')), message: '', type: 'success', timeout: 3000 });
+            showToast({ title: esc(t(result.submission.status === 'APPROVED' ? 'q.approved' : 'q.returned')), type: 'success', timeout: 3000 });
             MinitAIWorkspaces.refreshReviewBadge();
             loadQueue();
-          } catch (err) { b.disabled = false; toastErr(err); }
+          } catch (err) {
+            decisions.forEach(button => { button.disabled = false; });
+            toastErr(err);
+          }
         })));
       } catch (err) {
         box.innerHTML = `<p class="muted">${esc(err.message)}</p>`;

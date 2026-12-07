@@ -18,10 +18,6 @@
         <p class="page__subtitle" id="dashSummary">&nbsp;</p>
       </div>
       <div class="page-head__actions">
-        <button type="button" class="btn btn--subtle" id="summaryReportBtn" onclick="exportReport('summary')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
-          <span data-i18n="report.btn.summary">Export summary report</span>
-        </button>
         <a href="transcribe.html" class="btn btn--primary" id="newMeetingBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
           <span data-i18n="dash.newMeeting2">New meeting</span>
@@ -29,28 +25,14 @@
       </div>
     </header>
 
-    <!-- Dashboard zones: "today" strip, then focus (main) beside departments / meetings / channel (side).
-         Each area answers one question; long lists end in a link instead of growing the page. -->
-    <div class="dash-today" aria-label="Today">
-      <!-- Next planned meeting (Java: upcoming_meetings.txt) -->
-      <section class="dash-tile" id="nextMeeting" aria-labelledby="nextTitle">
-        <h2 class="dash-tile__label" id="nextTitle" data-i18n="next.label">Next meeting</h2>
-        <div class="dash-tile__body" id="nextMeetingBody"><p class="muted" data-i18n="common.loading">Loading…</p></div>
-      </section>
-      <!-- The signed-in person's own open work (from /api/dashboard "mine") -->
-      <section class="dash-tile" id="myWork" aria-labelledby="myWorkTitle">
-        <h2 class="dash-tile__label" id="myWorkTitle" data-i18n="dash.mine.title">My work</h2>
-        <div class="dash-tile__body" id="myWorkBody"></div>
-      </section>
-    </div>
-
     <div class="dash-grid">
       <div class="dash-main">
+        <section class="focus" id="pendingReviews" hidden></section>
         <!-- Today's focus: overdue, due today and next 7 days, sorted by the Java backend -->
         <section class="focus" id="focusPanel" aria-labelledby="focusTitle">
           <div class="focus__head">
             <div class="focus__title-row">
-              <h2 class="section-title" id="focusTitle" data-i18n="focus.title">Today's focus</h2>
+              <h2 class="section-title" id="focusTitle" tabindex="-1" data-i18n="focus.title">Today's focus</h2>
               <div class="seg" id="focusMode" role="group" aria-label="Whose tasks" hidden>
                 <button type="button" class="seg__btn" data-mode="all" data-i18n="focus.mode.all">Everyone</button>
                 <button type="button" class="seg__btn" data-mode="mine" id="focusMineBtn">Mine</button>
@@ -61,11 +43,23 @@
           <div id="focusList" class="focus__list"><p class="muted" data-i18n="common.loading">Loading…</p></div>
           <button type="button" class="link-btn focus__more" id="focusMore" hidden></button>
         </section>
+        <section class="focus" id="waitingPanel" aria-labelledby="waitingTitle" hidden>
+          <div class="focus__head"><h2 class="section-title" id="waitingTitle" data-i18n="ux.waiting">With a reviewer</h2></div>
+          <div class="focus__list" id="waitingList"></div>
+        </section>
+        <details class="focus" id="recentWork" hidden>
+          <summary><strong data-i18n="ux.completedWork">Recently completed work</strong></summary>
+          <div id="recentWorkList"></div>
+        </details>
       </div>
 
       <aside class="dash-side">
+        <section class="dash-tile" id="nextMeeting" aria-labelledby="nextTitle">
+          <h2 class="dash-tile__label" id="nextTitle" data-i18n="next.label">Next meeting</h2>
+          <div class="dash-tile__body" id="nextMeetingBody"><p class="muted" data-i18n="common.loading">Loading…</p></div>
+        </section>
         <!-- Department board preview: the full board with every card is on board.html -->
-        <section class="side-panel" aria-labelledby="boardTitle">
+        <section class="side-panel" id="boardPanel" aria-labelledby="boardTitle">
           <div class="side-panel__head">
             <h2 class="side-panel__title" id="boardTitle" data-i18n="board.title">Department board</h2>
             <a class="link-btn" href="board.html" id="openBoardBtn"><span data-i18n="board.open">Open full board</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></a>
@@ -146,6 +140,7 @@
       renderSummary(lastDashboardData);
       renderFocus(lastDashboardData);
       renderBoardPreview();
+      renderPendingReviews(lastDashboardData);
     }
 
     /* One plain sentence instead of a row of big-number cards. */
@@ -154,8 +149,11 @@
       const today = MinitAI.fmtDate(data.today || new Date().toISOString().slice(0, 10));
       const n = (v) => v ?? 0;
       const plural = (key, v) => t(n(v) === 1 ? key + '1' : key, { n: n(v) });
-      document.getElementById('dashSummary').textContent =
-        [MinitAI.workspaceName(), today, plural('sum.open', s.activeTasks), plural('sum.done', s.completedTasks), plural('sum.meetings', s.meetings)].join(' · ');
+      const summary = [MinitAI.workspaceName(), today];
+      if (!MinitAI.isEmployee()) {
+        summary.push(plural('sum.open', s.activeTasks), plural('sum.done', s.completedTasks), plural('sum.meetings', s.meetings));
+      }
+      document.getElementById('dashSummary').textContent = summary.join(' · ');
     }
 
     /* "Everyone" or "Mine" (open tasks assigned to me, from Java); remembered per tab. */
@@ -174,43 +172,71 @@
       renderFocus(lastDashboardData);
     });
 
-    /* "My work" tile: my open tasks and how many are overdue; the button shows them in the focus list. */
-    function renderMyWork(mine) {
-      const body = document.getElementById('myWorkBody');
-      const tile = document.getElementById('myWork');
-      const teamLike = true; // every company has people, so "mine" and "all" both make sense
-      tile.hidden = MinitAI.isGuest();
-      const overdue = mine.filter(task => task.dueBucket === 'OVERDUE').length;
-      const dueSoon = mine.filter(task => task.dueBucket === 'TODAY').length;
-      if (!mine.length) {
-        body.innerHTML = `<p class="dash-tile__main">${esc(t('dash.mine.none'))}</p>
-          <p class="dash-tile__sub">${esc(t(teamLike ? 'dash.mine.noneTeam' : 'dash.mine.nonePersonal'))}</p>`;
-        return;
+    function employeeRows(tasks) {
+      return `<ul class="focus__rows">${tasks.map(task => `
+        <li class="focus-row focus-row--work">
+          <div class="focus-row__main">
+            <span class="focus-row__title">${esc(task.title)}</span>
+            <div class="focus-row__signals">${MinitAIWork.badge(MinitAIWork.status(task))}${MinitAI.dueChip(task)}</div>
+          </div>
+          ${MinitAIWork.action(task)}
+        </li>`).join('')}</ul>`;
+    }
+
+    function renderEmployeeWork(data) {
+      const returned = data.returnedWork || [];
+      const actionable = data.actionableWork || [];
+      const waiting = data.waitingWork || [];
+      const boardLink = `<a class="link-btn" href="board.html?scope=mine">${esc(t('my.open'))}</a>`;
+      const all = [...returned, ...actionable];
+      const count = focusExpanded ? all.length : FOCUS_LIMIT;
+      document.getElementById('focusTitle').textContent = t('ux.action');
+      document.getElementById('focusMode').hidden = true;
+      document.getElementById('focusCounts').innerHTML = boardLink;
+      const more = document.getElementById('focusMore');
+      more.hidden = all.length <= FOCUS_LIMIT;
+      more.textContent = focusExpanded ? t('focus.showLess') : t('focus.showAll', { n: all.length });
+      document.getElementById('focusList').innerHTML = all.length ? employeeRows(all.slice(0, count))
+        : `<p class="focus__empty">${esc(t((data.mine || []).length ? 'ux.noAction' : 'ux.noAssigned'))}</p>`;
+      document.getElementById('waitingPanel').hidden = false;
+      document.getElementById('waitingList').innerHTML = waiting.length ? employeeRows(waiting)
+        : `<p class="focus__empty">${esc(t('ux.noWaiting'))}</p>`;
+      const completed = departments.flatMap(department => department.tasks)
+        .filter(task => task.isMine && task.status === 'COMPLETED')
+        .sort((a, b) => String(b.completedDate).localeCompare(String(a.completedDate)));
+      document.getElementById('recentWork').hidden = completed.length === 0;
+      document.getElementById('recentWorkList').innerHTML = completed.length
+        ? employeeRows(completed.slice(0, 3)) + `<a class="link-btn" href="board.html?scope=mine#lane-DONE">${esc(t('ux.allCompletedWork'))}</a>` : '';
+    }
+
+    function personalCompanyAction() {
+      if (!memberships.some(workspace => workspace.kind === 'TEAM')) {
+        return `<p><a class="link-btn" href="team.html#join">${esc(t('ux.joinCompany'))}</a></p>`;
       }
-      body.innerHTML = `<p class="dash-tile__main">${esc(t(mine.length === 1 ? 'sum.open1' : 'sum.open', { n: mine.length }))}</p>
-        <p class="dash-tile__sub">
-          ${overdue ? `<span class="dash-tile__alert">${ICONS.alert}${esc(t('focus.count.overdue', { n: overdue }))}</span>` : ''}
-          ${dueSoon ? `<span>${esc(t('focus.count.today', { n: dueSoon }))}</span>` : ''}
-          ${!overdue && !dueSoon ? `<span>${esc(t('dash.mine.onTrack'))}</span>` : ''}
-        </p>
-        ${teamLike ? `<button type="button" class="link-btn dash-tile__action" id="showMineBtn">${esc(t('dash.mine.show'))}</button>` : ''}`;
-      const btn = document.getElementById('showMineBtn');
-      if (btn) btn.addEventListener('click', () => {
-        setFocusMode('mine');
-        document.getElementById('focusPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
+      return `<p><button type="button" class="link-btn" onclick="event.stopPropagation(); MinitAIWorkspaces.toggleMenu(true)">
+        ${esc(t('ux.switchCompany'))}</button></p>`;
+    }
+
+    function renderPendingReviews(data) {
+      const panel = document.getElementById('pendingReviews');
+      panel.hidden = data.pendingReviews == null;
+      if (panel.hidden) return;
+      panel.innerHTML = `<div class="focus__head"><h2 class="section-title">${esc(t('review.title'))}</h2></div>
+        <div class="focus__list"><p>${esc(data.pendingReviews ? t('ux.reviewsWaiting', { n: data.pendingReviews }) : t('q.none'))}</p>
+        ${data.pendingReviews ? `<a class="btn btn--subtle" href="work.html">${esc(t('review.title'))}</a>` : ''}</div>`;
     }
 
     /* Today's focus: overdue / due today / next 7 days (sorted in Java). */
     function renderFocus(data) {
+      if (!data) return;
+      if (MinitAI.isEmployee()) { renderEmployeeWork(data); return; }
       const s = data.stats || {};
       const mine = data.mine || [];
-      const teamLike = true; // every company has people, so "mine" and "all" both make sense
+      const teamLike = MinitAI.ws?.kind === 'TEAM';
       const modeBox = document.getElementById('focusMode');
       modeBox.hidden = !teamLike;
       if (!teamLike) focusMode = 'all';
       document.getElementById('focusMineBtn').textContent = t('focus.mode.mine', { n: mine.length });
-      renderMyWork(mine);
       modeBox.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === focusMode)));
       const focus = focusMode === 'mine' ? mine : (data.focus || []);
       const counts = [];
@@ -220,7 +246,7 @@
       document.getElementById('focusCounts').innerHTML = counts.join('');
 
       const list = document.getElementById('focusList');
-      if (!(s.meetings > 0)) {
+      if (!focus.length && !(s.activeTasks > 0) && !(s.meetings > 0)) {
         // brand-new workspace: point at the first step instead of an empty board
         list.innerHTML = `
           <div class="onboard">
@@ -233,13 +259,15 @@
             ${MinitAI.canManage()
               ? `<a class="btn btn--primary" href="transcribe.html">${ICONS.mic}<span>${esc(t('onboard.cta'))}</span></a>`
               : `<p class="muted">${esc(t(MinitAI.ws && MinitAI.ws.kind === 'TEAM' ? 'onboard.member' : 'onboard.lead'))}</p>`}
+            ${MinitAI.isPersonal() && memberships ? personalCompanyAction() : ''}
           </div>`;
         return;
       }
       const more = document.getElementById('focusMore');
       more.hidden = true;
       if (!focus.length) {
-        list.innerHTML = `<p class="focus__empty">${ICONS.check}<span>${esc(t(focusMode === 'mine' ? 'focus.emptyMine' : 'focus.empty'))}</span></p>`;
+        list.innerHTML = `<p class="focus__empty">${ICONS.check}<span>${esc(t(focusMode === 'mine' ? 'focus.emptyMine' : 'focus.empty'))}</span></p>
+          ${MinitAI.isPersonal() && memberships && !s.activeTasks ? personalCompanyAction() : ''}`;
         return;
       }
       const groups = [
@@ -281,30 +309,9 @@
 
     /* One row per department: how full it is, what is overdue and the next task due.
      * Counts and order come from the Java backend; this only picks what to show. */
-    /* Personal workspace: the side panel counts my tasks by due date instead of departments. */
-    function renderMyTasksPreview() {
-      const all = [];
-      departments.forEach(dep => dep.tasks.forEach(task => { if (task.isMine) all.push(task); }));
-      const rows = [
-        { key: 'OVERDUE', label: 'focus.group.overdue', alert: true },
-        { key: 'TODAY', label: 'focus.group.today' },
-        { key: 'THIS_WEEK', label: 'focus.group.week' },
-        { key: 'LATER', label: 'focus.group.later' },
-        { key: 'DONE', label: 'my.lane.done' },
-      ];
-      document.getElementById('boardTitle').textContent = t('my.title');
-      document.getElementById('openBoardBtn').querySelector('span').textContent = t('my.open');
-      document.getElementById('boardPreview').innerHTML = rows.map(r => {
-        const n = all.filter(task => task.dueBucket === r.key).length;
-        return `<a class="side-row" href="board.html#lane-${r.key}">
-            <span class="side-row__title ${r.alert && n ? 'side-panel__alert' : ''}">${esc(t(r.label))}</span>
-            <span class="side-row__value">${n}</span>
-          </a>`;
-      }).join('');
-    }
-
     function renderBoardPreview() {
-      if (MinitAI.isEmployee()) { renderMyTasksPreview(); return; }
+      document.getElementById('boardPanel').hidden = MinitAI.isEmployee();
+      if (MinitAI.isEmployee()) return;
       document.getElementById('boardTitle').textContent = t('board.title');
       document.getElementById('openBoardBtn').querySelector('span').textContent = t('board.open');
       const box = document.getElementById('boardPreview');
@@ -432,6 +439,7 @@
 
     /* Team channel: unread and @mention counts only, so the dashboard never marks the channel read. */
     let channelInfo = null;
+    let memberships = null;
     function renderChannel() {
       const panel = document.getElementById('channelPanel');
       panel.hidden = !channelInfo;
@@ -446,10 +454,12 @@
       try {
         const res = await fetch(`${MinitAIDepts.API}/api/workspaces?username=${encodeURIComponent(MinitAI.username() || '')}`);
         const data = await res.json();
+        if (res.ok) memberships = data.workspaces || [];
         const here = (data.workspaces || []).find(w => MinitAI.ws && w.id === MinitAI.ws.id);
         if (here && here.hasChannel && !MinitAI.isGuest()) channelInfo = { unread: here.unread || 0, mentions: here.mentions || 0 };
       } catch { /* the rest of the dashboard still works */ }
       renderChannel();
+      if (MinitAI.isPersonal()) renderFocus(lastDashboardData);
     }
 
     loadNextMeeting();
@@ -464,8 +474,6 @@
       if (sessionStorage.getItem('minitai.tourPending')) {
         sessionStorage.removeItem('minitai.tourPending');
         setTimeout(() => MinitAITour.start(true), 300);
-      } else {
-        MinitAITour.maybeAutoStart();
       }
     });
     showExtensionCommitBanner();
@@ -486,12 +494,12 @@
     // New tasks committed from the Review screen or the Chrome extension land in
     // tasks.txt — reload from the backend when the tab regains focus.
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) loadDashboard();
+      if (!document.hidden && !MinitAIComments.overlay) loadDashboard();
     });
 
     // Re-render dynamic board/KPI text when the interface language flips.
     window.addEventListener('minitai:langchange', () => {
-      if (departments.length) renderAll();
+      renderAll();
     });
 
     // A department was renamed in the modal — the backend already synced the
