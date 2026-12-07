@@ -56,16 +56,22 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
 - Report/video must name at least one **UN SDG** and explain how MinitAI addresses it.
 
 ## Roles and business rules
-- **Workspaces** (like Microsoft Teams): every user has a private Personal workspace
-  (`personal/<username>/`) and may belong to teams (`teams/T-n/`; the original files in
-  `minitai/` are "Default team", T-1). Each workspace has its own FileManager (meetings,
-  tasks, departments, messages). Every API call carries `?ws=`; `WorkspaceService.workspaceFor`
-  checks membership. Permissions come from the Workspace subclass (`canView/canEdit/canManage`),
-  not from the account role: Personal owner = everything; team MANAGER = meetings, delete,
-  rename, members, review work; team MEMBER = submit work, re-open, comment, chat; guest = sample, read-only.
-  `teams.txt` + `team_members.txt` are handled by `TeamStore`.
-- Only a Meeting Host can create a team (`canCreateTeams()`); anyone with an account joins
-  with the 6-character invite code. The owner stays a manager and cannot leave.
+- **Companies, departments, positions** (no Personal workspace any more): a team is a company
+  (`teams/T-n/`; the files in `minitai/` are "Default team", T-1). Each member has a position
+  (`CompanyRole` -> `ManagementRole` ADMIN / `SupervisorRole` SUPERVISOR / `EmployeeRole` EMPLOYEE) and a
+  department (routing key) in `team_members.txt`. Management sees and runs every department (members,
+  departments, invite code, meetings, reviews). A supervisor leads ONE department: records meetings whose
+  tasks are all in it, assigns, edits, deletes and reviews its tasks, sets its criteria. An employee sees
+  ONLY their department's tasks (others' read-only) and hands in work for their own tasks inside the task
+  panel; they never tick tasks done. Java filters every task list by `WorkspaceService.canSeeTask` /
+  `canLeadTask` (dashboard, board, meetings, insights, assistant, comments, reviews); tasks of other
+  departments answer TaskNotFoundException. An account without a company gets NoCompanyException and the
+  GUI only shows "join / create a company" (team.html#join). Every API call carries `?ws=`.
+  `teams.txt` + `team_members.txt` are handled by `TeamStore`. Demo: admin (management), lead
+  (Marketing supervisor), staff (Marketing employee).
+- Only a Meeting Host account can create a company (`canCreateTeams()`) and becomes its management;
+  anyone joins with the 6-character invite code as an employee without a department until management
+  places them. The owner stays in management and cannot leave.
 - Teams have a `#general` channel and every task has comments (`messages.txt` per workspace,
   `Message` subclasses). @mentions, unread counts (`lastReadSeq`) are computed in Java.
 - Account roles below still decide who may create teams and what a guest sees; inside a
@@ -115,7 +121,11 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   criteria: references + company knowledge (departments, recent minutes) → AI draft → edit → save.
 - Languages: UI is EN / BM / 中文 (`lang.js` has `en`, `ms`, `zh`; the extension's `SP_I18N` too).
   ASR accepts `en`, `ms`, `manglish`, `zh`; minutes language follows the UI (`en`/`ms`/`zh`).
-- Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
+- Demo accounts: `admin` / `admin123` (management), `lead` / `lead123` (Marketing supervisor),
+  `staff` / `staff123` (Marketing employee).
+- Page loads: `frontend/boot.js` (in every `<head>`) sets the theme before the first paint, hides
+  `#page` until the shell is built (`html.booting`) and plays entry animations only on the first page of a
+  visit. Keep it in new pages to avoid the switch flicker.
 
 ## Conventions
 - Edit files under `minitai/` (that is what the server serves). The root-level copies

@@ -745,6 +745,7 @@ public class FileManager {
         if (holdsAccounts && userCount == 0) {
             users[userCount++] = User.create("admin", "admin123", "Ahmad Fariz", "Meeting Host / Manager");
             users[userCount++] = User.create("lead", "lead123", "Nurul Aina", "Department Lead");
+            users[userCount++] = User.create("staff", "staff123", "Siti Rahman", "Department Lead");
             saveUsers();
         }
         if (departmentCount == 0) {

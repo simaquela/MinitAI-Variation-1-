@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Team · MinitAI</title>
   <link rel="stylesheet" href="styles.css" />
+  <script src="boot.js"></script>
 </head>
 <body>
   <div class="page team" id="page">
@@ -15,7 +16,7 @@
       </div>
     </header>
 
-    <!-- Team workspace: channel + members. Hidden in Personal. -->
+    <!-- Company: channel + members (management places people in departments). -->
     <div class="team-layout" id="teamLayout" hidden>
       <section class="channel" aria-labelledby="channelTitle">
         <header class="channel__head">
@@ -123,10 +124,10 @@
       const sub = document.getElementById('teamSub');
       if (ws.kind === 'TEAM' || ws.kind === 'SAMPLE') {
         title.textContent = MinitAI.workspaceName();
-        sub.textContent = t(ws.canManage ? 'team.sub.manager' : ws.kind === 'SAMPLE' ? 'team.sub.sample' : 'team.sub.member');
+        sub.textContent = t(ws.canAdminister ? 'team.sub.manager' : ws.kind === 'SAMPLE' ? 'team.sub.sample' : 'team.sub.member');
       } else {
         title.textContent = t('team.title');
-        sub.textContent = t('team.sub.personal');
+        sub.textContent = t('team.noCompany');
       }
     }
 
@@ -221,32 +222,60 @@
         if (!res.ok) return;
       } catch { return; }
       members = data.members || [];
-      const manager = !!data.canManage;
+      departmentsList = data.departments || [];
+      const manager = !!data.canAdminister; // only management places people
       document.getElementById('memberCount').textContent = String(members.length);
       const box = document.getElementById('inviteBox');
       box.hidden = !data.inviteCode;
       if (data.inviteCode) document.getElementById('inviteCode').textContent = data.inviteCode;
 
-      const roleLabel = (m) => m.isOwner ? t('team.owner') : t(m.role === 'MANAGER' ? 'ws.role.manager' : 'ws.role.member');
-      document.getElementById('memberList').innerHTML = members.map(m => `
+      // position + department, as Java stored them; management changes them with the two selects
+      const roleLabel = (m) => MinitAI.workspaceRole({ role: m.role, departmentName: m.departmentName });
+      const roleClass = (m) => m.role === 'ADMIN' ? 'manager' : m.role === 'SUPERVISOR' ? 'supervisor' : 'member';
+      const roleOptions = (m) => ['ADMIN', 'SUPERVISOR', 'EMPLOYEE'].map(r =>
+        `<option value="${r}" ${m.role === r ? 'selected' : ''}>${esc(t('ws.role.' + r.toLowerCase().replace('admin', 'admin')))}</option>`).join('');
+      const deptOptions = (m) => `<option value="">${esc(t('ws.noDept'))}</option>` + departmentsList.map(d =>
+        `<option value="${esc(d.key)}" ${m.department === d.key ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
+      const waiting = members.filter(m => m.role !== 'ADMIN' && !m.department).length;
+      document.getElementById('memberList').innerHTML = (manager && waiting
+        ? `<li class="member-note">${esc(t('team.unplaced', { n: waiting }))}</li>` : '') + members.map(m => `
         <li class="member">
           <span class="member__avatar" aria-hidden="true">${esc(MinitAIText.initials(m.fullName))}</span>
           <span class="member__main">
             <span class="member__name">${esc(m.fullName)}${m.isYou ? ` <span class="member__you">${esc(t('team.you'))}</span>` : ''}</span>
-            <span class="member__meta">@${esc(m.username)} · <span class="role-tag role-tag--${m.role === 'MANAGER' ? 'manager' : 'member'}">${esc(roleLabel(m))}</span></span>
+            <span class="member__meta">@${esc(m.username)} · <span class="role-tag role-tag--${roleClass(m)}">${esc(m.isOwner ? t('team.owner') : roleLabel(m))}</span></span>
+            ${manager && !m.isOwner ? `
+            <span class="member__place" data-member="${esc(m.username)}">
+              <label class="sr-only" for="role-${esc(m.username)}">${esc(t('team.position'))}</label>
+              <select class="select select--sm" id="role-${esc(m.username)}" data-f="role">${roleOptions(m)}</select>
+              <label class="sr-only" for="dept-${esc(m.username)}">${esc(t('team.department'))}</label>
+              <select class="select select--sm" id="dept-${esc(m.username)}" data-f="dept" ${m.role === 'ADMIN' ? 'hidden' : ''}>${deptOptions(m)}</select>
+            </span>` : ''}
           </span>
           ${manager && !m.isOwner && !m.isYou ? `
           <span class="member__actions">
-            <button type="button" class="link-btn link-btn--muted" onclick="setRole('${esc(m.username)}', '${m.role === 'MANAGER' ? 'MEMBER' : 'MANAGER'}')">${esc(t(m.role === 'MANAGER' ? 'team.makeMember' : 'team.makeManager'))}</button>
             <button type="button" class="icon-btn icon-btn--delete" title="${esc(t('team.remove'))}" aria-label="${esc(t('team.removeNamed', { name: m.fullName }))}" onclick="removeMember('${esc(m.username)}')">${ICONS.x}</button>
           </span>` : ''}
         </li>`).join('');
+      document.querySelectorAll('[data-member]').forEach(box => {
+        const role = box.querySelector('[data-f="role"]');
+        const dept = box.querySelector('[data-f="dept"]');
+        const save = () => {
+          dept.hidden = role.value === 'ADMIN';
+          // a supervisor or employee needs a department before Java accepts the change
+          if (role.value !== 'ADMIN' && !dept.value) { dept.focus(); return; }
+          setRole(box.dataset.member, role.value, role.value === 'ADMIN' ? '' : dept.value);
+        };
+        role.addEventListener('change', save);
+        dept.addEventListener('change', save);
+      });
       const me = members.find(m => m.isYou);
       document.getElementById('leaveBtn').hidden = !me || me.isOwner;
     }
 
-    async function setRole(username, role) {
-      const res = await postJson('/api/teams/members/role', { member: username, role });
+    let departmentsList = [];
+    async function setRole(username, role, department) {
+      const res = await postJson('/api/teams/members/role', { member: username, role, department });
       if (!res.ok) { await MinitAI.showApiError(res, t('team.err.role')); return; }
       showToast({ title: t('team.toast.role'), message: '', type: 'success', timeout: 3500 });
       loadMembers();
@@ -266,7 +295,10 @@
       const res = await postJson('/api/teams/members/remove', { member: MinitAI.username() });
       if (!res.ok) { await MinitAI.showApiError(res, t('team.err.remove')); return; }
       const data = await res.json().catch(() => ({}));
-      MinitAI.switchWorkspace({ id: data.defaultWorkspace || `P-${MinitAI.username()}` }, 'team.html');
+      if (data.defaultWorkspace) { MinitAI.switchWorkspace({ id: data.defaultWorkspace }, 'team.html'); return; }
+      MinitAI.ws = null; // no company left: only "join or create" remains
+      localStorage.removeItem(MinitAI.wsKey());
+      location.replace('team.html#join');
     }
 
     /* ---------- your workspaces + create / join ---------- */
@@ -276,7 +308,7 @@
       const cur = MinitAI.workspaceId();
       document.getElementById('wsList').innerHTML = list.map(w => `
         <li class="ws-row ${w.id === cur ? 'is-current' : ''}">
-          <span class="ws-menu__avatar ${w.kind === 'PERSONAL' ? 'is-personal' : ''}" aria-hidden="true">${esc(MinitAI.workspaceName(w).slice(0, 1).toUpperCase())}</span>
+          <span class="ws-menu__avatar" aria-hidden="true">${esc(MinitAI.workspaceName(w).slice(0, 1).toUpperCase())}</span>
           <span class="ws-row__main">
             <span class="ws-row__name">${esc(MinitAI.workspaceName(w))}</span>
             <span class="ws-row__meta">${esc(MinitAI.workspaceRole(w))}${w.kind === 'TEAM' ? ' · ' + esc(t(w.memberCount === 1 ? 'ws.members1' : 'ws.members', { n: w.memberCount })) : ''}${w.unread ? ' · ' + esc(t('ws.unread', { n: w.unread })) : ''}</span>
@@ -357,6 +389,9 @@
       loadChannel(true).then(startPolling);
       if (MinitAI.ws.kind === 'TEAM') loadMembers();
       else document.querySelector('.team-side').hidden = true;
+    }
+    if (!MinitAI.ws && !MinitAI.isGuest()) { // no company yet: explain, then the join / create forms
+      document.getElementById('teamSub').textContent = t('team.noCompany');
     }
     showArrivalToasts();
     if (location.hash === '#join') {

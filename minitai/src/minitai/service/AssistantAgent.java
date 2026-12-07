@@ -48,7 +48,7 @@ public class AssistantAgent {
 
     /** Short facts about how the app works. */
     static final String[] GUIDE = {
-        "Each workspace (Personal or a team) has its own meetings, tasks and departments. The switcher at the top of the sidebar changes workspace.",
+        "Each company has its own meetings, tasks and departments. Management sees every department, a supervisor leads one department, an employee works in one. The switcher at the top of the sidebar changes company.",
         "A department holds at most 5 open tasks. Finishing a task or moving it to another department makes room; the review screen warns before saving.",
         "Team managers record meetings, assign anyone, edit, move and delete tasks and manage members. Members mark tasks done, take a task nobody owns, give back their own task, comment and chat.",
         "Clicking a task on the Dashboard opens its panel: owner, activity history, comments, and Edit for managers.",
@@ -518,8 +518,8 @@ public class AssistantAgent {
             r.addLink("dashboard");
         } else if ("owner".equals(topic)) {
             if (!ctx.isTeam()) {
-                r.setText(ms ? "Dalam ruang kerja Peribadi, semua tugasan milik anda."
-                             : "In your Personal workspace every task is yours.");
+                r.setText(ms ? "Dalam pasukan contoh, tugasan hanya boleh dilihat."
+                             : "In the sample team tasks can only be viewed.");
             } else {
                 int[] free = ctx.openRows("UNASSIGNED", 1000);
                 if (free.length == 0) {
@@ -644,7 +644,7 @@ public class AssistantAgent {
         { "follow-up|susulan", "An earlier task that a new meeting says is finished; the manager confirms it before it closes.", "Tugasan lama yang dikatakan siap dalam mesyuarat baru; pengurus mengesahkannya sebelum ditutup.", "history" },
         { "owner|pemilik", "The person responsible for the task.", "Orang yang bertanggungjawab atas tugasan itu.", "dashboard" },
         { "invite code|kod jemputan", "A 6-character code a manager shares so staff can join the team.", "Kod 6 aksara yang dikongsi pengurus supaya staf boleh menyertai pasukan.", "team" },
-        { "workspace|ruang kerja|personal|peribadi", "A separate set of meetings and tasks: your private Personal one, or a team's.", "Set mesyuarat dan tugasan tersendiri: ruang Peribadi anda, atau milik pasukan.", "dashboard" },
+        { "workspace|ruang kerja|company|syarikat", "Your company: its meetings, departments and tasks. You see the departments your position allows.", "Syarikat anda: mesyuarat, jabatan dan tugasannya. Anda melihat jabatan yang dibenarkan oleh jawatan anda.", "dashboard" },
     };
 
     /** Explains a highlighted term from the glossary, or routes on the highlighted words. */

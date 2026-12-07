@@ -38,3 +38,7 @@ minitai/ai_log.txt
 # Runtime meeting/task data written while the server runs
 minitai/meetings.txt
 minitai/task_history.txt
+minitai/submissions.txt
+minitai/reviews.txt
+minitai/review_criteria.txt
+minitai/personal/

@@ -2,6 +2,15 @@
 
 Turn Malay, English, Manglish and Chinese meetings into actionable department tasks, powered by ILMU AI.
 
+> **Company structure round (2026-12-07).** No more Personal workspace: every account works inside a company, in a department, with a position.
+> - **Three positions** (abstract `CompanyRole` with `ManagementRole`, `SupervisorRole`, `EmployeeRole`, stored in `team_members.txt`): **management** runs the company (places people in departments, invite code, every department); a **department supervisor** records meetings for, assigns, reviews and follows one department; an **employee** sees only their department.
+> - **Employees**: the sidebar shows *My tasks* with two tabs, *My tasks* (hand in work) and *<Department>* (everyone's tasks, view only). Work is handed in inside the task itself; there is no separate review page for them, and they never tick a task done.
+> - **Supervisors and management**: *To review* (work ILMU AI already checked, waiting for a person, plus review criteria) and *Department progress* / *Department board*. Every task list is filtered in Java by department (dashboard, board, meeting history, insights, assistant, comments, reviews).
+> - **Joining**: a new account first sees only *Join a company*; management then sets their position and department on the Company page (also console option 15, `P`).
+> - **No more flicker when switching pages**: `boot.js` in every page head applies the theme before the first paint, keeps the content hidden until the sidebar is built, and plays entry animations only on the first page of a visit.
+> - Demo accounts: `admin`/`admin123` (management), `lead`/`lead123` (Marketing supervisor), `staff`/`staff123` (Marketing employee).
+> - Java: `CompanyRole`, `ManagementRole`, `SupervisorRole`, `EmployeeRole`, `NoCompanyException` (`PersonalWorkspace` removed); `Workspace.canAdminister / canSeeDepartment / canLeadDepartment / departmentOf`.
+
 > **Work review round (2026-12-07).** A task is now finished through its work, not a checkbox:
 > - **Work review page** (`work.html`, sidebar *Work review*; also *Hand in work for review* in a task's panel). *My work*: open one of your tasks (or an unassigned one, which becomes yours), see what the reviewers check, and hand in the work (text, a loaded `.txt`/`.md` file, an optional link). Managers also get *To review* and *Review criteria*. The Chrome extension stays a meeting-capture tool.
 > - **Two-stage review.** ILMU AI reviews the work at once against the department's review criteria, the task (title, description, how-to notes) and the minutes of the meeting it came from: a score out of 100, a check per criterion, feedback and suggestions. 70 or more sends it to a manager; less returns it with the suggestions (the submitter may still send it on, and the manager sees that). Department-wide criteria that do not fit a task are marked "not applicable" and do not lower its score. The manager approves (the task becomes done) or returns it with feedback and suggestions; then the submitter hands in a new attempt. In a team, members can no longer tick a task done directly. Offline, Java checks the words of each criterion against the work instead.
@@ -196,7 +205,7 @@ All records are one line each, fields separated by `|`. Newlines inside text are
 | `config.txt` | `KEY=VALUE` lines (`ILMU_API_KEY`, `ILMU_API_URL`, `ILMU_MODEL`, `ILMU_ASR_URL`, `ILMU_ASR_MODEL`, `ILMU_TTS_MODEL`, `SERVER_PORT`); `#` = comment |
 | `users.txt` | `username\|password\|fullName\|role` |
 | `teams.txt` | `teamId\|name\|inviteCode\|ownerUsername\|createdDate\|dataDir` (`dataDir` empty for Default team = the files in `minitai/`; other teams use `teams/T-n`) |
-| `team_members.txt` | `teamId\|username\|role\|joinedDate\|lastReadSeq` (role `MANAGER`/`MEMBER`; `lastReadSeq` = newest channel message the member has seen) |
+| `team_members.txt` | `teamId\|username\|role\|joinedDate\|lastReadSeq\|department` (role `ADMIN` = management, `SUPERVISOR` or `EMPLOYEE`; older files with `MANAGER`/`MEMBER` are read as `ADMIN`/`EMPLOYEE`; department = routing key such as `Marketing`, empty for management or someone not placed yet; `lastReadSeq` = newest channel message the member has seen) |
 | `messages.txt` (in each workspace folder) | `kind\|seq\|threadId\|authorUsername\|authorName\|timestamp\|text` (kind `CHANNEL` with threadId `general`, or `TASK` with threadId = task id; timestamp `yyyy-MM-dd HH:mm`; author `minitai` = a note from MinitAI itself) |
 | `personal/<username>/`, `teams/T-n/` | One folder per workspace with its own `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt` (created on first save) |
 | `departments.txt` | `routingKey\|displayName` |

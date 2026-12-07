@@ -72,7 +72,7 @@ public class Team {
         return true;
     }
 
-    /** Number of members with the MANAGER role. */
+    /** Number of members in company management. */
     public int getManagerCount() {
         int n = 0;
         for (int i = 0; i < memberCount; i++) {

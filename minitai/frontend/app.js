@@ -168,10 +168,11 @@ const ICONS = {
     return this.user && this.user.username ? this.user.username : null;
   },
 
-  /* ---- Workspaces (Personal or a team) ----
-   * Each user works in one workspace at a time; every API call carries its
-   * id as ?ws= (see the fetch wrapper below). What the user may do there
-   * (canManage / canEdit / hasChannel) is decided in Java and stored here. */
+  /* ---- Companies ----
+   * Each user works in one company at a time; every API call carries its id
+   * as ?ws= (see the fetch wrapper below). Their position there (ADMIN =
+   * management, SUPERVISOR, EMPLOYEE), their department and what they may do
+   * (canManage / canAdminister / canEdit) are decided in Java and stored here. */
   ws: null,
 
   wsKey() {
@@ -186,8 +187,9 @@ const ICONS = {
     if (!ws || !ws.id) return;
     this.ws = {
       id: ws.id, name: ws.name, kind: ws.kind, role: ws.role,
-      canManage: !!ws.canManage, canEdit: !!ws.canEdit, hasChannel: !!ws.hasChannel,
-      memberCount: ws.memberCount || 0,
+      canManage: !!ws.canManage, canAdminister: !!ws.canAdminister, canEdit: !!ws.canEdit,
+      hasChannel: !!ws.hasChannel, memberCount: ws.memberCount || 0,
+      department: ws.department || '', departmentName: ws.departmentName || '',
     };
     localStorage.setItem(this.wsKey(), JSON.stringify(this.ws));
   },
@@ -198,26 +200,37 @@ const ICONS = {
     window.location.href = target || 'dashboard.html';
   },
 
-  /** Display name: "Personal", "Sample team" or the team's name. */
+  /** Display name: "Sample team" or the company's name. */
   workspaceName(ws = this.ws) {
     if (!ws) return '';
-    if (ws.kind === 'PERSONAL') return t('ws.personal');
     if (ws.kind === 'SAMPLE') return t('ws.sample');
     return ws.name;
   },
 
-  /** Role in the workspace, in plain words. */
+  /** Position in the company, in plain words, with the department ("Supervisor · Marketing"). */
   workspaceRole(ws = this.ws) {
-    const key = { OWNER: 'ws.role.owner', MANAGER: 'ws.role.manager', MEMBER: 'ws.role.member', VIEWER: 'ws.role.viewer' }[ws && ws.role];
-    return key ? t(key) : '';
+    const key = { ADMIN: 'ws.role.admin', SUPERVISOR: 'ws.role.supervisor', EMPLOYEE: 'ws.role.employee', VIEWER: 'ws.role.viewer' }[ws && ws.role];
+    if (!key) return '';
+    if (ws.role === 'ADMIN' || ws.role === 'VIEWER') return t(key);
+    return t(key) + ' · ' + (ws.departmentName || t('ws.noDept'));
   },
 
-  /** True in the private Personal workspace, where every task is the owner's own. */
-  isPersonal() {
-    return !!this.ws && this.ws.kind === 'PERSONAL';
+  /** An employee: sees their department and hands in work for their own tasks. */
+  isEmployee() {
+    return !!this.ws && this.ws.role === 'EMPLOYEE';
   },
 
-  /** May create meetings, delete tasks and rename departments here (team managers, Personal owner). */
+  /** Management: runs the company (members, departments, every department's work). */
+  canAdminister() {
+    return !!(this.ws && this.ws.canAdminister);
+  },
+
+  /** Name of the person's own department ("" for management). */
+  departmentName() {
+    return (this.ws && this.ws.departmentName) || '';
+  },
+
+  /** Leads work here: records meetings, assigns and reviews (management and supervisors). */
   canManage() {
     if (this.ws) return !!this.ws.canManage;
     return !!this.user && String(this.user.role || '').startsWith('Meeting Host');
@@ -290,8 +303,17 @@ const ICONS = {
     return `<span class="due-chip due-chip--${d.tone}" title="${escapeAttr(task.dueDate || '')}">${icon}<span>${escapeHtmlApp(d.text)}</span></span>`;
   },
 
+  /** True on the page where people join or create a company. */
+  onJoinPage() {
+    return /(^|\/)team\.html$/.test(location.pathname);
+  },
+
   /** Internal pages need a real backend login; otherwise go to the login page. */
   requireLogin() {
+    if (this.user && !this.isGuest() && !this.ws && !this.onJoinPage()) {
+      window.location.replace('team.html#join'); // no company yet
+      return false;
+    }
     if (!this.username()) {
       window.location.replace('index.html');
       return false;
@@ -315,9 +337,9 @@ const ICONS = {
   login(user) {
     this.user = user;
     this.lastSessionAt = Date.now();
-    // start in the workspace Java picked (first team, otherwise Personal)
+    // start in the company Java picked; an account without one goes to "join a company"
     if (user.workspace) this.setWorkspace(user.workspace);
-    else this.ws = JSON.parse(localStorage.getItem(this.wsKey()) || 'null');
+    else this.ws = null;
     localStorage.setItem('minitai.user', JSON.stringify(user));
     localStorage.setItem('minitai.userBroadcast', JSON.stringify({ at: this.lastSessionAt, user }));
   },
@@ -422,14 +444,19 @@ function renderShell(activeId) {
           </div>
           <div class="sidebar__nav">
             ${navLink('dashboard', 'dashboard', 'shell.nav.dashboard', 'Dashboard', 'dashboard.html')}
-            ${MinitAI.isPersonal()
+            ${MinitAI.isEmployee()
               ? navLink('board', 'check', 'shell.nav.myTasks', 'My tasks', 'board.html')
-              : navLink('board', 'departments', 'shell.nav.board', 'Department board', 'board.html')}
-            ${navLink('work', 'review', 'shell.nav.work', 'Work review', 'work.html')}
+              : ''}
+            ${MinitAI.canManage()
+              ? navLink('work', 'review', 'shell.nav.review', 'To review', 'work.html').replace('</a>', '<span class="nav-badge" id="reviewBadge" hidden></span></a>')
+              : ''}
+            ${!MinitAI.isEmployee()
+              ? navLink('board', 'departments', MinitAI.canAdminister() || MinitAI.isGuest() ? 'shell.nav.board' : 'shell.nav.progress', 'Department board', 'board.html')
+              : ''}
             ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
             ${navLink('ask', 'ask', 'shell.nav.ask', 'Ask MinitAI', 'ask.html')}
             ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}
-            ${navLink('insights', 'chart', 'shell.nav.insights', 'Insights', 'insights.html')}
+            ${MinitAI.isEmployee() ? '' : navLink('insights', 'chart', 'shell.nav.insights', 'Insights', 'insights.html')}
             ${navLink('team', 'chat', 'shell.nav.team', 'Team', 'team.html').replace('</a>', '<span class="nav-badge" id="teamBadge" hidden></span></a>')}
           </div>
           <div class="sidebar__foot">
@@ -472,6 +499,12 @@ function renderShell(activeId) {
     });
 
   // Move pre-rendered page content into the shell's <main>.
+  // no company yet: the only place to go is "join or create a company"
+  if (!MinitAI.ws && !MinitAI.isGuest()) {
+    document.querySelectorAll('.sidebar__nav .sidebar__link:not([data-nav="team"])').forEach(a => a.remove());
+    const sw = document.getElementById('wsSwitch');
+    if (sw) sw.hidden = true;
+  }
   const pageRoot = document.getElementById('pageRoot');
   for (const el of Array.from(document.body.children).slice(1)) {
     if (el.tagName === 'SCRIPT' || el.tagName === 'LINK' || el.tagName === 'STYLE') continue;
@@ -545,12 +578,21 @@ const MinitAIWorkspaces = {
     this.list = data.workspaces || [];
     this.canCreateTeams = !!data.canCreateTeams;
     const before = MinitAI.ws;
+    if (data.needsCompany) { // left or removed from the last company
+      MinitAI.ws = null;
+      localStorage.removeItem(MinitAI.wsKey());
+      if (!MinitAI.onJoinPage()) location.replace('team.html#join');
+      return;
+    }
     let current = this.list.find(w => before && w.id === before.id);
     if (!current) current = this.list.find(w => w.id === data.defaultWorkspace) || this.list[0];
     if (!current) return;
     MinitAI.setWorkspace(current);
+    // reload only when what the page shows really changes (position, department, permissions)
     const changed = !before || before.id !== current.id || before.canManage !== !!current.canManage
-      || before.canEdit !== !!current.canEdit || before.hasChannel !== !!current.hasChannel;
+      || before.canEdit !== !!current.canEdit || before.hasChannel !== !!current.hasChannel
+      || before.role !== current.role || (before.department || '') !== (current.department || '')
+      || !!before.canAdminister !== !!current.canAdminister;
     if (changed) {
       if (before && before.id !== current.id) {
         sessionStorage.setItem('minitai.wsNotice', t('ws.moved', { name: MinitAI.workspaceName(current) }));
@@ -561,8 +603,22 @@ const MinitAIWorkspaces = {
     this.render();
   },
 
+  /** Number of submissions waiting for this leader's review, on the "To review" link. */
+  async refreshReviewBadge() {
+    const badge = document.getElementById('reviewBadge');
+    if (!badge || !MinitAI.canManage()) return;
+    try {
+      const res = await fetch(`${MinitAIDepts.API}/api/work/queue?username=${encodeURIComponent(MinitAI.username())}`);
+      const data = await res.json();
+      const n = res.ok ? (data.queue || []).length : 0;
+      badge.hidden = n === 0;
+      badge.textContent = n > 99 ? '99+' : String(n);
+    } catch { /* server offline: no badge */ }
+  },
+
   render() {
     const cur = MinitAI.ws;
+    this.refreshReviewBadge();
     const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
     set('wsName', MinitAI.workspaceName(cur));
     set('wsRole', MinitAI.workspaceRole(cur));
@@ -588,7 +644,7 @@ const MinitAIWorkspaces = {
       const isCur = w.id === cur.id;
       const count = w.unread ? `<span class="ws-menu__count ${w.mentions ? 'is-mention' : ''}">${w.mentions ? '@' : ''}${w.unread}</span>` : '';
       return `<button type="button" role="menuitem" class="ws-menu__item ${isCur ? 'is-current' : ''}" data-ws="${escapeAttr(w.id)}">
-          <span class="ws-menu__avatar ${w.kind === 'PERSONAL' ? 'is-personal' : ''}" aria-hidden="true">${escapeHtmlApp(MinitAI.workspaceName(w).slice(0, 1).toUpperCase())}</span>
+          <span class="ws-menu__avatar" aria-hidden="true">${escapeHtmlApp(MinitAI.workspaceName(w).slice(0, 1).toUpperCase())}</span>
           <span class="ws-menu__text"><span class="ws-menu__name">${escapeHtmlApp(MinitAI.workspaceName(w))}</span>
             <span class="ws-menu__role">${escapeHtmlApp(MinitAI.workspaceRole(w))}${w.kind === 'TEAM' ? ' · ' + escapeHtmlApp(t(w.memberCount === 1 ? 'ws.members1' : 'ws.members', { n: w.memberCount })) : ''}</span></span>
           ${count}${isCur ? ICONS.check : ''}
@@ -675,9 +731,9 @@ const MinitAIPeople = {
   },
 };
 
-/** Small owner chip for task cards: initials + first name, or "No owner". Hidden in Personal. */
+/** Small owner chip for task cards: initials + first name, or "No owner". */
 MinitAI.ownerChip = function (task) {
-  if (!this.ws || this.ws.kind === 'PERSONAL') return '';
+  if (!this.ws) return '';
   if (!task.assignee) {
     return `<span class="owner-chip owner-chip--none" title="${escapeAttr(t('owner.none.title'))}">${escapeHtmlApp(t('owner.none'))}</span>`;
   }
@@ -713,7 +769,6 @@ const MinitAIComments = {
             <p class="modal__sub">${escapeHtmlApp(task.taskId)} · ${escapeHtmlApp(task.department || '')} · ${MinitAI.dueChip(task)}</p>
           </div>
           <div class="comments__head-actions">
-            <a class="link-btn" id="workLink" href="work.html?task=${encodeURIComponent(task.taskId)}" hidden>${ICONS.review}<span>${escapeHtmlApp(t('task.submitWork'))}</span></a>
             <button type="button" class="link-btn link-btn--muted" id="editBtn" hidden>${ICONS.pencil}<span>${escapeHtmlApp(t('task.edit'))}</span></button>
             <button type="button" class="icon-btn" data-close aria-label="${escapeAttr(t('chat.close'))}">${ICONS.x}</button>
           </div>
@@ -731,6 +786,7 @@ const MinitAIComments = {
           </div>
         </form>
         <div class="task-panel__owner" id="ownerRow" hidden></div>
+        <section class="task-panel__work" id="workBox" hidden aria-label="${escapeAttr(t('work.title'))}"></section>
         <details class="task-panel__history" id="historyBox" hidden>
           <summary>${escapeHtmlApp(t('history.title'))} <span class="muted" id="historyCount"></span></summary>
           <ol class="activity" id="historyList"></ol>
@@ -764,8 +820,7 @@ const MinitAIComments = {
           this.task = data.task;
           this.overlay.querySelector('#commentsTitle').textContent = data.task.title;
           this.overlay.querySelector('#editBtn').hidden = !(data.canManage && MinitAI.canEdit());
-          // open work can be handed in for review on the Work review page (Java decides who may)
-          this.overlay.querySelector('#workLink').hidden = !(MinitAI.canEdit() && data.task.status !== 'COMPLETED');
+          await MinitAIWork.render(this.overlay.querySelector('#workBox'), data.task, () => { this.changed = true; load(); });
           await this.renderOwner(data.task, !!data.canManage);
         }
         return items.length;
@@ -856,7 +911,11 @@ const MinitAIComments = {
   /** Owner row: a select for managers, "Take it" / "Give back" for members, read-only otherwise. */
   async renderOwner(task, canManage) {
     const row = this.overlay.querySelector('#ownerRow');
-    const people = await MinitAIPeople.load();
+    let people = { people: [], assignable: false };
+    try {
+      const res = await fetch(`${MinitAIDepts.API}/api/people?username=${encodeURIComponent(MinitAI.username())}&taskId=${encodeURIComponent(task.taskId)}`);
+      if (res.ok) people = await res.json();
+    } catch { /* offline: read-only owner */ }
     if (!people.assignable) { row.hidden = true; return; }
     row.hidden = false;
     const me = MinitAI.username();
@@ -867,7 +926,7 @@ const MinitAIComments = {
           <option value="">${escapeHtmlApp(t('owner.none'))}</option>
           ${people.people.map(p => `<option value="${escapeAttr(p.username)}" ${p.username === task.assignee ? 'selected' : ''}>${escapeHtmlApp(p.fullName)}${p.isYou ? ' ' + escapeHtmlApp(t('team.you')) : ''}</option>`).join('')}
         </select>`;
-    } else if (MinitAI.canEdit() && !task.assignee) {
+    } else if (MinitAI.canEdit() && !task.assignee && people.people.some(p => p.isYou)) {
       control += ` <button type="button" class="link-btn" data-owner="${escapeAttr(me)}">${escapeHtmlApp(t('owner.take'))}</button>`;
     } else if (MinitAI.canEdit() && MinitAI.isMine(task)) {
       control += ` <button type="button" class="link-btn link-btn--muted" data-owner="">${escapeHtmlApp(t('owner.giveBack'))}</button>`;
@@ -905,6 +964,156 @@ const MinitAIComments = {
     const n = task.commentCount || 0;
     return `<button type="button" class="link-btn link-btn--muted task-card__comments" data-comments="${escapeAttr(task.taskId)}"
       aria-label="${escapeAttr(t('comments.open', { title: task.title }))}">${ICONS.chat}<span>${n ? n : escapeHtmlApp(t('comments.add'))}</span></button>`;
+  },
+};
+
+/* ---------- Work review: a task's submissions and reviews ----------
+ * Used inside the task panel (the owner hands in work there) and on the
+ * "To review" page. Java decides everything: canSubmit, the AI score and
+ * pass mark, the criteria checks; this only shows them. */
+const MinitAIWork = {
+  esc(s) { return escapeHtmlApp(s == null ? '' : String(s)); },
+
+  badge(status) {
+    const cls = { APPROVED: 'is-ok', WAITING_REVIEW: 'is-wait', AI_RETURNED: 'is-fix', RETURNED: 'is-fix', AI_CHECKING: 'is-busy' }[status] || '';
+    return `<span class="work-state ${cls}">${this.esc(t(status ? 'st.' + status : 'st.none'))}</span>`;
+  },
+
+  review(r) {
+    const head = r.kind === 'AI'
+      ? `${this.esc(t('r.ai'))}: <span class="tabular">${this.esc(t('r.score', { score: r.score, pass: r.passScore }))}</span>`
+      : this.esc(t(r.passed ? 'r.approvedBy' : 'r.returnedBy', { name: r.reviewerName || r.reviewer }));
+    let html = `<div class="work-review ${r.passed ? 'is-pass' : 'is-fail'}">
+      <div class="work-review__head">${head}</div><div class="work-review__time">${this.esc(r.timestamp)}</div>`;
+    if (r.kind === 'AI' && r.aiSource === 'OFFLINE_FALLBACK') html += `<p class="work-note">${this.esc(t('r.offline'))}</p>`;
+    if (r.feedback) html += `<p class="work-review__label">${this.esc(t('r.feedback'))}</p><p class="work-text">${this.esc(r.feedback)}</p>`;
+    if (r.checks && r.checks.length) {
+      html += `<p class="work-review__label">${this.esc(t('r.checks'))}</p><ul class="work-checks">`
+        + r.checks.map(c => `<li class="${c.ok ? 'is-ok' : 'is-miss'}"><span class="sr-only">${this.esc(t(c.ok ? 'r.met' : 'r.missing'))}</span>${this.esc(c.text)}</li>`).join('') + '</ul>';
+    }
+    if (r.suggestions && r.suggestions.length) {
+      html += `<p class="work-review__label">${this.esc(t('r.suggestions'))}</p><ul class="work-suggest">`
+        + r.suggestions.map(x => `<li>${this.esc(x)}</li>`).join('') + '</ul>';
+    }
+    return html + '</div>';
+  },
+
+  body(sub) {
+    let html = `<p class="work-text">${this.esc(sub.content)}</p>`;
+    if (sub.link) html += `<p><a class="work-link" href="${this.esc(sub.link)}" target="_blank" rel="noopener noreferrer">${this.esc(sub.link)}</a></p>`;
+    if (sub.forced) html += `<p class="work-note">${this.esc(t('r.forced'))}</p>`;
+    return html;
+  },
+
+  /** Criteria lines without "- " bullets. */
+  lines(text) {
+    return String(text || '').split('\n').map(l => l.replace(/^\s*[-*]\s*/, '').trim()).filter(Boolean);
+  },
+
+  async post(path, body) {
+    const res = await fetch(`${MinitAIDepts.API}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ username: MinitAI.username() }, body)),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(data.message || `HTTP ${res.status}`);
+    return data;
+  },
+
+  /**
+   * The "Work" part of the task panel. The owner sees what reviewers check,
+   * the latest feedback and the hand-in form; leaders see the latest
+   * submission and a link to review it; everyone else sees nothing here.
+   */
+  async render(box, task, onChange) {
+    if (!box) return;
+    if (!task.isMine && !task.canLead) { box.hidden = true; return; }
+    let data;
+    try {
+      const res = await fetch(`${MinitAIDepts.API}/api/work/task?username=${encodeURIComponent(MinitAI.username())}&taskId=${encodeURIComponent(task.taskId)}`);
+      data = await res.json();
+      if (!res.ok) { box.hidden = true; return; }
+    } catch { box.hidden = true; return; }
+    const subs = data.submissions || [];
+    const latest = subs[0];
+    const owner = task.isMine && !task.canLead;
+    if (!owner && !latest) { box.hidden = true; return; }
+    box.hidden = false;
+    let html = `<div class="work-detail__head"><h3 class="work-block__title">${this.esc(t('work.title'))}</h3>${this.badge(data.task.reviewStatus)}</div>`;
+    if (owner) {
+      const crit = data.criteria ? this.lines(data.criteria.criteria) : [];
+      html += `<p class="work-review__label">${this.esc(t('d.standard'))}</p>` + (crit.length
+        ? `<ul class="work-suggest">${crit.map(l => `<li>${this.esc(l)}</li>`).join('')}</ul>`
+        : `<p class="muted">${this.esc(t('d.standardNone'))}</p>`);
+    }
+    if (latest) {
+      html += `<div class="work-block"><div class="work-detail__head"><h4 class="work-block__title">${this.esc(t(owner ? 'd.your' : 'd.their', { n: latest.attempt, name: latest.name }))}</h4>${this.badge(latest.status)}</div>
+        <p class="work-review__time">${this.esc(latest.submittedAt)}</p>${this.body(latest)}`;
+      (latest.reviews || []).slice().reverse().forEach(r => { html += this.review(r); });
+      if (latest.status === 'WAITING_REVIEW') {
+        html += owner ? `<p class="work-note">${this.esc(t('d.waiting'))}</p>`
+          : `<p class="work-actions"><a class="btn btn--primary btn--sm" href="work.html">${this.esc(t('d.goReview'))}</a></p>`;
+      }
+      if (latest.status === 'APPROVED') html += `<p class="work-note">${this.esc(t('d.approved'))}</p>`;
+      if (owner && latest.status === 'AI_RETURNED') {
+        html += `<div class="work-actions"><button type="button" class="btn btn--subtle btn--sm" data-work="forward">${this.esc(t('d.forward'))}</button>
+          <span class="muted">${this.esc(t('d.forwardHint'))}</span></div>`;
+      }
+      html += '</div>';
+    }
+    if (owner && data.canSubmit) {
+      html += `<div class="work-block"><h4 class="work-block__title">${this.esc(t(latest ? 'd.again' : 'd.new'))}</h4>
+        <label class="sr-only" for="workContent">${this.esc(t('d.new'))}</label>
+        <textarea class="textarea" id="workContent" rows="5" placeholder="${this.esc(t('d.contentPh'))}"></textarea>
+        <label class="field__label" for="workLinkInput" style="margin-top:8px">${this.esc(t('d.link'))}</label>
+        <input class="input" id="workLinkInput" type="url" placeholder="${this.esc(t('d.linkPh'))}" />
+        <div class="work-actions">
+          <label class="btn btn--subtle btn--sm">${this.esc(t('work.file'))}<input type="file" id="workFile" accept=".txt,.md,.csv,text/plain" hidden /></label>
+          <button type="button" class="btn btn--primary" data-work="submit">${this.esc(t('d.submit'))}</button>
+        </div></div>`;
+    }
+    if (subs.length > 1) {
+      html += `<details class="work-history"><summary>${this.esc(t('d.history', { n: subs.length - 1 }))}</summary>`
+        + subs.slice(1).map(x => `<div class="work-block"><div class="work-detail__head"><h4 class="work-block__title">${this.esc(t('d.your', { n: x.attempt }))}</h4>${this.badge(x.status)}</div>
+          <p class="work-review__time">${this.esc(x.submittedAt)}</p>${this.body(x)}${(x.reviews || []).map(r => this.review(r)).join('')}</div>`).join('')
+        + '</details>';
+    }
+    box.innerHTML = html;
+
+    const fwd = box.querySelector('[data-work="forward"]');
+    if (fwd) fwd.addEventListener('click', async () => {
+      fwd.disabled = true;
+      try {
+        await this.post('/api/work/forward', { submissionId: latest.id });
+        showToast({ title: this.esc(t('forwarded')), message: '', type: 'success', timeout: 3000 });
+        onChange();
+      } catch (err) { fwd.disabled = false; showToast({ title: this.esc(t('work.err')), message: this.esc(err.message) }); }
+    });
+    const file = box.querySelector('#workFile');
+    if (file) file.addEventListener('change', async () => {
+      const f = file.files && file.files[0];
+      if (f) box.querySelector('#workContent').value = (await f.text()).slice(0, 8000);
+    });
+    const btn = box.querySelector('[data-work="submit"]');
+    if (btn) btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = t('d.submitting');
+      try {
+        const res = await this.post('/api/work/submit', {
+          taskId: task.taskId, content: box.querySelector('#workContent').value,
+          link: box.querySelector('#workLinkInput').value, lang: MinitAILang.lang,
+        });
+        const ai = (res.submission.reviews || [])[0];
+        if (ai) showToast({ title: this.esc(t(ai.passed ? 'submitted.pass' : 'submitted.fail', { score: ai.score })),
+          message: res.fallbackMessage ? this.esc(res.fallbackMessage) : '', type: ai.passed ? 'success' : 'info', timeout: 6000 });
+        onChange();
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = t('d.submit');
+        showToast({ title: this.esc(t('work.err')), message: this.esc(err.message) });
+      }
+    });
   },
 };
 
@@ -1353,7 +1562,7 @@ const MinitAIHelper = {
   /* Starter questions that fit the person's role here (sent in the current language). */
   suggestions() {
     if (MinitAI.isGuest()) return ['helper.q.overdue', 'helper.q.team', 'helper.q.app', 'helper.q.share'];
-    if (!MinitAI.ws || MinitAI.ws.kind === 'PERSONAL') return ['helper.q.today', 'helper.q.overdue', 'helper.q.mine', 'helper.q.record'];
+    if (MinitAI.isEmployee()) return ['helper.q.today', 'helper.q.mine', 'helper.q.week', 'helper.q.channel'];
     if (MinitAI.canManage()) return ['helper.q.overdue', 'helper.q.owners', 'helper.q.full', 'helper.q.team'];
     return ['helper.q.today', 'helper.q.week', 'helper.q.take', 'helper.q.channel'];
   },

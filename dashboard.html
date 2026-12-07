@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dashboard · MinitAI</title>
   <link rel="stylesheet" href="styles.css" />
+  <script src="boot.js"></script>
 </head>
 <body>
   <div class="page" id="page">
@@ -174,7 +175,7 @@
     function renderMyWork(mine) {
       const body = document.getElementById('myWorkBody');
       const tile = document.getElementById('myWork');
-      const teamLike = MinitAI.ws && MinitAI.ws.kind !== 'PERSONAL';
+      const teamLike = true; // every company has people, so "mine" and "all" both make sense
       tile.hidden = MinitAI.isGuest();
       const overdue = mine.filter(task => task.dueBucket === 'OVERDUE').length;
       const dueSoon = mine.filter(task => task.dueBucket === 'TODAY').length;
@@ -201,7 +202,7 @@
     function renderFocus(data) {
       const s = data.stats || {};
       const mine = data.mine || [];
-      const teamLike = MinitAI.ws && MinitAI.ws.kind !== 'PERSONAL';
+      const teamLike = true; // every company has people, so "mine" and "all" both make sense
       const modeBox = document.getElementById('focusMode');
       modeBox.hidden = !teamLike;
       if (!teamLike) focusMode = 'all';
@@ -229,8 +230,6 @@
             ${MinitAI.canManage()
               ? `<a class="btn btn--primary" href="transcribe.html">${ICONS.mic}<span>${esc(t('onboard.cta'))}</span></a>`
               : `<p class="muted">${esc(t(MinitAI.ws && MinitAI.ws.kind === 'TEAM' ? 'onboard.member' : 'onboard.lead'))}</p>`}
-            ${MinitAI.ws && MinitAI.ws.kind === 'PERSONAL' && !MinitAI.isGuest()
-              ? `<p class="onboard__team">${ICONS.users}<span>${esc(t('onboard.team'))}</span> <a href="team.html#join">${esc(t('onboard.teamLink'))}</a></p>` : ''}
           </div>`;
         return;
       }
@@ -262,13 +261,13 @@
             <ul class="focus__rows">
               ${items.map(task => `
                 <li class="focus-row">
-                  ${MinitAI.canEdit()
+                  ${task.canLead
                     ? `<button type="button" class="check-btn" onclick="toggleTask('${esc(task.taskId)}')"
                         title="${esc(t('task.markDone'))}" aria-label="${esc(t('task.markDoneNamed', { title: task.title }))}">${ICONS.check}</button>`
                     : '<span class="check-btn check-btn--static" aria-hidden="true"></span>'}
                   <div class="focus-row__main">
                     <span class="focus-row__title">${esc(task.title)}</span>
-                    <span class="focus-row__meta">${esc(task.department)} · ${esc(MinitAI.typeLabel(task))} · ${esc(task.taskId)}${task.assignee && focusMode !== 'mine' && !MinitAI.isPersonal() ? ' · ' + esc(task.assigneeName || task.assignee) : ''}</span>
+                    <span class="focus-row__meta">${esc(task.department)} · ${esc(MinitAI.typeLabel(task))} · ${esc(task.taskId)}${task.assignee && focusMode !== 'mine' ? ' · ' + esc(task.assigneeName || task.assignee) : ''}</span>
                   </div>
                   ${MinitAI.dueChip(task)}
                 </li>`).join('')}
@@ -282,7 +281,7 @@
     /* Personal workspace: the side panel counts my tasks by due date instead of departments. */
     function renderMyTasksPreview() {
       const all = [];
-      departments.forEach(dep => dep.tasks.forEach(task => all.push(task)));
+      departments.forEach(dep => dep.tasks.forEach(task => { if (task.isMine) all.push(task); }));
       const rows = [
         { key: 'OVERDUE', label: 'focus.group.overdue', alert: true },
         { key: 'TODAY', label: 'focus.group.today' },
@@ -302,7 +301,7 @@
     }
 
     function renderBoardPreview() {
-      if (MinitAI.isPersonal()) { renderMyTasksPreview(); return; }
+      if (MinitAI.isEmployee()) { renderMyTasksPreview(); return; }
       document.getElementById('boardTitle').textContent = t('board.title');
       document.getElementById('openBoardBtn').querySelector('span').textContent = t('board.open');
       const box = document.getElementById('boardPreview');
