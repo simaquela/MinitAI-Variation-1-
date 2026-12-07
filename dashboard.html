@@ -43,19 +43,19 @@
       <div id="focusList" class="focus__list"><p class="muted" data-i18n="common.loading">Loading…</p></div>
     </section>
 
-    <!-- Department board -->
+    <!-- Department board preview: the full board with every card is on board.html -->
     <section class="board-section" aria-labelledby="boardTitle">
       <div class="section-head">
         <div>
           <h2 class="section-title" id="boardTitle" data-i18n="board.title">Department board</h2>
-          <p class="section-sub" data-i18n="board.sub">Each department can hold up to 5 open tasks, so nobody is overloaded.</p>
+          <p class="section-sub" data-i18n="board.preview.sub">A quick look at each department. Open the board to work on the tasks.</p>
         </div>
-        <button type="button" class="btn btn--ghost" id="renameDeptBtn" onclick="openDepartmentRenameModal()" hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>
-          <span data-i18n="board.rename">Rename departments</span>
-        </button>
+        <a class="btn btn--ghost" href="board.html" id="openBoardBtn">
+          <span data-i18n="board.open">Open full board</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+        </a>
       </div>
-      <div class="board" id="board" aria-label="Department task board"></div>
+      <div class="board-preview" id="boardPreview" aria-label="Department board preview"></div>
     </section>
   </div>
 
@@ -100,7 +100,7 @@
         lastDashboardData = data;
         renderAll();
       } catch (err) {
-        document.getElementById('board').innerHTML = `<div class="empty-state">${esc(t('dash.unreachable', { err: err.message }))}</div>`;
+        document.getElementById('boardPreview').innerHTML = `<div class="empty-state">${esc(t('dash.unreachable', { err: err.message }))}</div>`;
         document.getElementById('focusList').innerHTML = '';
         showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.unreachable.msg') });
       }
@@ -110,7 +110,7 @@
       if (!lastDashboardData) return;
       renderSummary(lastDashboardData);
       renderFocus(lastDashboardData);
-      renderBoard();
+      renderBoardPreview();
     }
 
     /* One plain sentence instead of a row of big-number cards. */
@@ -202,81 +202,32 @@
       }).join('');
     }
 
-    /* Plain-language explanation behind a card's numbers (Java polymorphic logic). */
-    function taskExplanation(task) {
-      const parts = [];
-      parts.push(t('dash.exp.origin', { id: task.meetingId || '—' }));
-      if (task.dueDate) parts.push(t('dash.exp.due', { date: MinitAI.fmtDate(task.dueDate), rel: MinitAI.dueLabel(task).text }));
-      const key = task.taskType === 'URGENT' ? 'dash.exp.urgent' : task.taskType === 'CLIENT' ? 'dash.exp.client' : 'dash.exp.routine';
-      parts.push(t(key, { n: task.priorityScore }));
-      parts.push(task.status === 'COMPLETED' ? t('dash.exp.done') : t('dash.exp.pending'));
-      return parts;
-    }
-
-    function renderBoard() {
-      const board = document.getElementById('board');
-      board.innerHTML = departments.map(dep => {
-        const active = dep.pendingCount; // counted by the Java backend
+    /* One row per department: how full it is, what is overdue and the next task due.
+     * Counts and order come from the Java backend; this only picks what to show. */
+    function renderBoardPreview() {
+      const box = document.getElementById('boardPreview');
+      box.innerHTML = departments.map(dep => {
+        const active = dep.pendingCount;
         const isFull = active >= dep.capacity;
         const pct = Math.min(100, Math.round((active / dep.capacity) * 100));
-        // open tasks first (most urgent first), then completed
-        const tasks = dep.tasks.slice().sort((a, b) => {
-          const da = a.status === 'COMPLETED' ? 1 : 0;
-          const db = b.status === 'COMPLETED' ? 1 : 0;
-          return da - db || (a.daysLeft ?? 0) - (b.daysLeft ?? 0);
-        });
-        // NOTE: task objects are named `task` — a `t` parameter would shadow t().
-        const cards = tasks.map(task => {
-          const done = task.status === 'COMPLETED';
-          return `
-          <article class="task-card ${done ? 'is-done' : ''} ${MinitAI.isMine(task) && !done ? 'is-mine' : ''}" data-id="${esc(task.taskId)}">
-            <div class="task-card__top">
-              <span class="type-tag type-tag--${esc((task.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task))}</span>
-              ${MinitAI.dueChip(task)}
-            </div>
-            <h3 class="task-card__title">${esc(task.title)}</h3>
-            ${task.description ? `<p class="task-card__desc">${esc(task.description)}</p>` : ''}
-            ${MinitAI.ownerChip(task) ? `<div class="task-card__owner">${MinitAI.ownerChip(task)}</div>` : ''}
-            <div class="task-card__actions">
-              ${MinitAI.canEdit() ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
-                  ${done ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
-              ${MinitAIComments.button(task)}
-              <button type="button" class="link-btn link-btn--muted task-card__expand" aria-expanded="false"
-                onclick="toggleCardDetail('${esc(task.taskId)}', this)">
-                <span>${esc(t('dash.expand.label'))}</span>${ICONS.chevron}
-              </button>
-              ${MinitAI.canManage() ? `<button type="button" class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}"
-                aria-label="${esc(t('dash.delete.named', { title: task.title }))}" onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
-            </div>
-            <div class="task-card__detail" id="detail-${esc(task.taskId)}" hidden>
-              <ul class="task-card__detail-list">
-                ${taskExplanation(task).map(line => `<li>${esc(line)}</li>`).join('')}
-              </ul>
-              ${task.notes ? `<div class="task-card__detail-quote"><strong>${esc(t('task.notes'))}</strong> ${esc(task.notes)}</div>` : ''}
-            </div>
-          </article>`;
-        }).join('');
-
+        const open = dep.tasks.filter(task => task.status !== 'COMPLETED')
+          .sort((x, y) => (x.daysLeft ?? 0) - (y.daysLeft ?? 0));
+        const overdue = open.filter(task => task.dueBucket === 'OVERDUE').length;
+        const next = open[0];
+        const key = dep.routingKey || dep.name;
         return `
-          <section class="lane ${isFull ? 'is-full' : ''}" aria-label="${esc(dep.name)}">
-            <header class="lane__head">
-              <a class="lane__name" href="department.html?dept=${encodeURIComponent(dep.routingKey || dep.name)}" title="${esc(t('dash.col.viewDept', { name: dep.name }))}">${esc(dep.name)}</a>
-              <span class="lane__count ${isFull ? 'is-full' : ''}">${esc(t('board.count', { n: active, cap: dep.capacity }))}</span>
-            </header>
-            <div class="capacity-bar" role="img" aria-label="${esc(t('board.count', { n: active, cap: dep.capacity }))}"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
-            <div class="lane__list">${cards || `<p class="lane__empty">${esc(t('dash.noTasks'))}</p>`}</div>
-          </section>`;
+          <a class="bp-item ${isFull ? 'is-full' : ''}" href="board.html#dept-${encodeURIComponent(key)}">
+            <span class="bp-item__head">
+              <span class="bp-item__name">${esc(dep.name)}</span>
+              <span class="bp-item__count ${isFull ? 'is-full' : ''}">${esc(t('board.count', { n: active, cap: dep.capacity }))}</span>
+            </span>
+            <span class="capacity-bar" role="img" aria-label="${esc(t('board.count', { n: active, cap: dep.capacity }))}"><span class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></span></span>
+            <span class="bp-item__meta">
+              ${overdue ? `<span class="bp-item__overdue">${ICONS.alert}${esc(t('focus.count.overdue', { n: overdue }))}</span>` : ''}
+              <span class="bp-item__next">${next ? esc(t('board.next', { title: next.title })) : esc(t('board.noOpen'))}</span>
+            </span>
+          </a>`;
       }).join('');
-    }
-
-    /* Expand / collapse a task card's detail explanation. */
-    function toggleCardDetail(taskId, btn) {
-      const detail = document.getElementById(`detail-${taskId}`);
-      if (!detail) return;
-      const open = !detail.hidden;
-      detail.hidden = open;
-      btn.setAttribute('aria-expanded', String(!open));
-      btn.closest('.task-card').classList.toggle('is-expanded', !open);
     }
 
     function findTask(taskId) {
@@ -311,22 +262,6 @@
             action: { label: esc(t('task.undo')), onClick: () => toggleTask(taskId, true) },
           });
         }
-      } catch (err) {
-        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
-      }
-    }
-
-    async function deleteTask(taskId) {
-      const task = findTask(taskId);
-      if (!window.confirm(t('dash.delete.confirm', { title: task ? task.title : taskId }))) return;
-      try {
-        const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}&username=${encodeURIComponent(MinitAI.username())}`, { method: 'DELETE' });
-        if (!res.ok) {
-          await MinitAI.showApiError(res, t('dash.toast.delete.title'));
-          return;
-        }
-        showToast({ title: t('dash.toast.deleted.title'), message: t('dash.toast.deleted.msg'), type: 'success', timeout: 4000 });
-        await loadDashboard();
       } catch (err) {
         showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
       }
@@ -369,7 +304,6 @@
     window.addEventListener('minitai:langchange', renderNextMeeting);
     // Department Leads cannot create meetings (enforced again by the Java backend).
     if (!MinitAI.canManage()) document.getElementById('newMeetingBtn').remove();
-    if (MinitAI.canManage()) document.getElementById('renameDeptBtn').hidden = false;
     loadDashboard().then(() => {
       // first visit (or "Take the tour" from another page): run the guided tour
       if (sessionStorage.getItem('minitai.tourPending')) {

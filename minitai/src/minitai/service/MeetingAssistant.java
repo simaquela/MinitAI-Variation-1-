@@ -33,10 +33,17 @@ public class MeetingAssistant {
         "dalam", "pada", "dari", "kepada", "berapa", "macam", "mana", "tugas", "mesyuarat", "meeting"
     };
 
+    /** Two-character Chinese words that carry no search meaning. */
+    private static final String[] CHINESE_STOP_WORDS = {
+        "什么", "哪些", "哪个", "我们", "你们", "他们", "这个", "那个", "一下", "现在", "有没", "没有",
+        "是不", "不是", "怎么", "怎样", "为什", "可以", "告诉", "请问", "的是", "了吗", "会议", "任务"
+    };
+
     /** Words meaning the user asks about dates / deadlines / progress. */
     private static final String[] DEADLINE_WORDS = {
         "deadline", "due", "overdue", "late", "lewat", "tarikh", "bila", "when", "today", "hari ini",
-        "esok", "tomorrow", "minggu", "week", "pending", "belum", "outstanding", "urgent", "segera"
+        "esok", "tomorrow", "minggu", "week", "pending", "belum", "outstanding", "urgent", "segera",
+        "截止", "逾期", "什么时候", "几时", "今天", "明天", "本周", "这个星期", "未完成", "紧急", "迟"
     };
 
     private final AIHelper aiHelper;
@@ -61,6 +68,16 @@ public class MeetingAssistant {
      * sample data). Always returns a result; AI failures become a fallback.
      */
     public AskResult ask(FileManager data, String question) throws InvalidQuestionException {
+        return ask(data, question, "");
+    }
+
+    /**
+     * Same, answering in the language of the person's screen: "zh" Simplified
+     * Chinese, "ms" Bahasa Melayu; anything else answers in the language of
+     * the question (so Manglish questions get Manglish-friendly answers).
+     */
+    public AskResult ask(FileManager data, String question, String lang) throws InvalidQuestionException {
+        boolean zh = "zh".equals(lang);
         String q = validateQuestion(question);
         String lower = q.toLowerCase();
         String[] keywords = keywordsOf(lower);
@@ -125,7 +142,9 @@ public class MeetingAssistant {
 
         if (result.getSourceCount() == 0) {
             result.setAiSource(IlmuAiService.SOURCE_OFFLINE);
-            result.setAnswer("There are no meetings or tasks in this workspace yet, so there is nothing to search. "
+            result.setAnswer(zh
+                    ? "这个工作区还没有会议或任务，所以没有可搜索的内容。请先在“新会议”录制或粘贴第一场会议。"
+                    : "There are no meetings or tasks in this workspace yet, so there is nothing to search. "
                     + "Record or paste your first meeting under New Meeting.");
             return result;
         }
@@ -135,7 +154,7 @@ public class MeetingAssistant {
                 + withWeekday(Task.today().toString()) + ". Answer the user's question using ONLY the records below. "
                 + "Cite every record you rely on with its id in square brackets, e.g. [M-2] or [T-7]. "
                 + "If the records do not contain the answer, say so plainly and suggest what to check. "
-                + "Reply in the same language as the question (Bahasa Melayu, English or Manglish). "
+                + replyLanguage(lang)
                 + "Be concise: at most 120 words, plain text, short bullet lines allowed.\n\n"
                 + "RECORDS:\n" + records + "\nQUESTION: " + q;
         try {
@@ -147,7 +166,7 @@ public class MeetingAssistant {
             AIHelper.logFallback("Ask MinitAI", message);
             result.setFallbackMessage(message);
             result.setAiSource(IlmuAiService.SOURCE_OFFLINE);
-            result.setAnswer(offlineAnswer(pickedMeetings, pm, pickedTasks, pt));
+            result.setAnswer(offlineAnswer(pickedMeetings, pm, pickedTasks, pt, zh));
         }
         result.markCitations();
         return result;
@@ -232,8 +251,17 @@ public class MeetingAssistant {
     /** Splits the question into search words (3+ letters, not stop words). */
     private static String[] keywordsOf(String lower) {
         String[] raw = lower.split("[^a-z0-9]+");
-        String[] temp = new String[raw.length];
+        // Chinese has no spaces: every pair of neighbouring characters is a search word
+        String[] cjk = chineseBigrams(lower);
+        String[] temp = new String[raw.length + cjk.length];
         int n = 0;
+        for (int i = 0; i < cjk.length; i++) {
+            boolean seen = false;
+            for (int j = 0; j < n; j++) {
+                if (temp[j].equals(cjk[i])) seen = true;
+            }
+            if (!seen) temp[n++] = cjk[i];
+        }
         for (int i = 0; i < raw.length; i++) {
             String w = raw[i];
             if (w.length() < 3 || isStopWord(w)) continue;
@@ -246,6 +274,28 @@ public class MeetingAssistant {
         String[] result = new String[n];
         for (int i = 0; i < n; i++) result[i] = temp[i];
         return result;
+    }
+
+    /** Two-character pieces of every run of Chinese characters, without stop words. */
+    private static String[] chineseBigrams(String text) {
+        String[] out = new String[text.length()];
+        int n = 0;
+        for (int i = 0; i + 1 < text.length(); i++) {
+            if (!isChinese(text.charAt(i)) || !isChinese(text.charAt(i + 1))) continue;
+            String pair = text.substring(i, i + 2);
+            boolean stop = false;
+            for (int k = 0; k < CHINESE_STOP_WORDS.length; k++) {
+                if (CHINESE_STOP_WORDS[k].equals(pair)) stop = true;
+            }
+            if (!stop) out[n++] = pair;
+        }
+        String[] result = new String[n];
+        for (int i = 0; i < n; i++) result[i] = out[i];
+        return result;
+    }
+
+    private static boolean isChinese(char c) {
+        return c >= '\u4e00' && c <= '\u9fff';
     }
 
     // ---------------- record text ----------------
@@ -274,8 +324,8 @@ public class MeetingAssistant {
     }
 
     /** Plain list of the matching records, used when the AI is unavailable. */
-    private static String offlineAnswer(Meeting[] meetings, int pm, Task[] tasks, int pt) {
-        StringBuilder sb = new StringBuilder("Records that match your question:");
+    private static String offlineAnswer(Meeting[] meetings, int pm, Task[] tasks, int pt, boolean zh) {
+        StringBuilder sb = new StringBuilder(zh ? "与你的问题最相关的记录：" : "Records that match your question:");
         for (int i = 0; i < pm; i++) {
             sb.append("\n- [").append(meetings[i].getMeetingId()).append("] ").append(meetings[i].getTitle())
               .append(" (").append(meetings[i].getDate()).append(")");
@@ -284,12 +334,23 @@ public class MeetingAssistant {
             Task t = tasks[i];
             sb.append("\n- [").append(t.getTaskId()).append("] ").append(t.getTitle()).append(" - ")
               .append(t.getDepartmentName()).append(", ")
-              .append(t.isCompleted() ? "completed" : (t.isOverdue() ? "OVERDUE" : "due " + t.getDueDate()));
+              .append(zh ? (t.isCompleted() ? "已完成" : (t.isOverdue() ? "逾期" : t.getDueDate() + " 截止"))
+                         : (t.isCompleted() ? "completed" : (t.isOverdue() ? "OVERDUE" : "due " + t.getDueDate())));
         }
         return sb.toString();
     }
 
     // ---------------- helpers ----------------
+
+    /** The answer-language rule of the prompt for the person's interface language. */
+    private static String replyLanguage(String lang) {
+        if ("zh".equals(lang)) {
+            return "Reply in Simplified Chinese (简体中文), even when the question or the records are in another "
+                    + "language; keep record ids, people's names and department names as written. ";
+        }
+        if ("ms".equals(lang)) return "Reply in Bahasa Melayu. ";
+        return "Reply in the same language as the question (Bahasa Melayu, English, Manglish or Chinese). ";
+    }
 
     /** "2026-12-07" -> "2026-12-07 (Monday)" so the AI never has to guess the weekday. */
     private static String withWeekday(String date) {

@@ -82,7 +82,8 @@
         const res = await fetch(`${API}/api/ask`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: MinitAI.username(), question }),
+          // lang: the answer comes back in the interface language (EN / BM / 中文)
+          body: JSON.stringify({ username: MinitAI.username(), question, lang: MinitAILang.lang }),
         });
         const data = await res.json().catch(() => ({}));
         const answer = item.querySelector('.qa__a');

@@ -796,7 +796,7 @@ public class AppServer {
     // ---------------- POST /api/ask ----------------
 
     /**
-     * Body: {username, question}. "Ask MinitAI": Java finds the matching
+     * Body: {username, question, lang?}. "Ask MinitAI": Java finds the matching
      * meetings/tasks, AIHelper.ask() answers from them with [id] citations.
      * Guests ask about the sample data. Falls back to a record list offline.
      */
@@ -805,7 +805,8 @@ public class AppServer {
         try {
             User user = workspace.requireUser(body == null ? null : body.getString("username"));
             AskResult result = workspace.ask(user, requestWorkspace(exchange, user, body),
-                    body == null ? null : body.getString("question"));
+                    body == null ? null : body.getString("question"),
+                    body == null ? null : body.getString("lang")); // answer in the screen's language
             Json res = Json.newObject();
             res.put("ok", Json.ofBool(true));
             res.put("question", result.getQuestion());

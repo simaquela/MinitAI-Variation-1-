@@ -98,6 +98,12 @@ public class WorkspaceService {
         return assistant.ask(ws.getData(), question);
     }
 
+    /** Ask MinitAI with the language of the person's screen ("en", "ms" or "zh"). */
+    public synchronized AskResult ask(User user, Workspace ws, String question, String lang)
+            throws minitai.exception.InvalidQuestionException {
+        return assistant.ask(ws.getData(), question, lang);
+    }
+
     /** Pending tasks most urgent first, from one workspace. */
     public synchronized Task[] openTasksFor(Workspace ws) {
         return ws.getData().getOpenTasksByDueDate();

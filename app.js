@@ -404,6 +404,7 @@ function renderShell(activeId) {
           </div>
           <div class="sidebar__nav">
             ${navLink('dashboard', 'dashboard', 'shell.nav.dashboard', 'Dashboard', 'dashboard.html')}
+            ${navLink('board', 'departments', 'shell.nav.board', 'Department board', 'board.html')}
             ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
             ${navLink('ask', 'ask', 'shell.nav.ask', 'Ask MinitAI', 'ask.html')}
             ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}
@@ -1024,7 +1025,7 @@ const MinitAITour = {
       { title: 'tour.1.title', body: MinitAI.isGuest() ? 'tour.1.bodyGuest' : 'tour.1.body' },
       { target: '#newMeetingBtn', title: 'tour.2.title', body: 'tour.2.body' },
       { target: '#focusPanel', title: 'tour.3.title', body: 'tour.3.body' },
-      { target: '#board', title: 'tour.4.title', body: MinitAI.canEdit() ? 'tour.4.body' : 'tour.4.bodyGuest' },
+      { target: '#boardPreview', title: 'tour.4.title', body: MinitAI.canEdit() ? 'tour.4.body' : 'tour.4.bodyGuest' },
       { target: '[data-nav="ask"]', title: 'tour.5.title', body: 'tour.5.body' },
       { target: '[data-nav="history"]', title: 'tour.6.title', body: 'tour.6.body' },
       { target: '[data-nav="team"]', title: 'tour.team.title', body: MinitAI.isGuest() ? 'tour.team.bodyGuest' : 'tour.team.body' },
