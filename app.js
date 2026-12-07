@@ -20,8 +20,24 @@ const MinitAITheme = {
     window.dispatchEvent(new CustomEvent('minitai:themechange', { detail: { theme: this.theme } }));
   },
 
-  toggle() {
-    this.setTheme(this.theme === 'dark' ? 'light' : 'dark');
+  /* Switching theme: a circle of the new theme grows from the button that was
+   * pressed (View Transitions API). Plain switch when unsupported or reduced motion. */
+  toggle(ev) {
+    const next = this.theme === 'dark' ? 'light' : 'dark';
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!document.startViewTransition || reduce) { this.setTheme(next); return; }
+    const x = ev && ev.clientX ? ev.clientX : window.innerWidth - 40;
+    const y = ev && ev.clientY ? ev.clientY : 24;
+    const r = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    const root = document.documentElement;
+    root.classList.add('theme-vt');
+    const vt = document.startViewTransition(() => this.setTheme(next));
+    vt.ready.then(() => root.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+      { duration: 560, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', pseudoElement: '::view-transition-new(root)' }))
+      .catch(() => { /* skipped (tab hidden): the theme is already switched */ });
+    const done = () => root.classList.remove('theme-vt');
+    vt.finished.then(done, done);
   },
 };
 MinitAITheme.apply();
@@ -373,7 +389,7 @@ function renderShell(activeId) {
         <div class="topbar__spacer"></div>
         <div class="topbar__right">
           <span class="status-pill" id="aiStatusPill" title="ILMU AI status"><span class="status-pill__dot"></span> <span id="aiStatusText">ILMU AI…</span></span>
-          <button type="button" class="theme-toggle" id="themeToggleBtn" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle()">${ICONS.moon}</button>
+          <button type="button" class="theme-toggle" id="themeToggleBtn" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle(event)">${ICONS.moon}</button>
           <div class="lang-switch" role="group" data-i18n-title="shell.lang.aria" title="Interface language">
             <button type="button" class="lang-switch__btn" data-lang-btn="en" onclick="MinitAILang.setLang('en')">EN</button>
             <button type="button" class="lang-switch__btn" data-lang-btn="ms" onclick="MinitAILang.setLang('ms')">BM</button>
@@ -1588,12 +1604,23 @@ function showToast({ title, message, stacktrace, type = 'error', timeout = 9000,
     </div>
     <button class="toast__close" aria-label="Dismiss">${ICONS.x}</button>
   `;
-  toast.querySelector('.toast__close').addEventListener('click', () => toast.remove());
+  // leave with a short slide instead of vanishing
+  const dismiss = () => {
+    if (toast.classList.contains('is-leaving')) return;
+    toast.classList.add('is-leaving');
+    setTimeout(() => toast.remove(), 200);
+  };
+  toast.querySelector('.toast__close').addEventListener('click', dismiss);
   if (action) {
-    toast.querySelector('.toast__action').addEventListener('click', () => { toast.remove(); action.onClick(); });
+    toast.querySelector('.toast__action').addEventListener('click', () => { dismiss(); action.onClick(); });
+  }
+  if (timeout) {
+    // a thin bar shows how long the toast stays
+    toast.classList.add('toast--timed');
+    toast.style.setProperty('--toast-ms', timeout + 'ms');
+    setTimeout(dismiss, timeout);
   }
   region.appendChild(toast);
-  if (timeout) setTimeout(() => toast.remove(), timeout);
   return toast;
 }
 
@@ -1717,3 +1744,11 @@ function escapeHtmlApp(s) {
 function escapeAttr(s) {
   return escapeHtmlApp(s).replace(/"/g, '&quot;');
 }
+
+/* ---------- Motion ----------
+ * Entry animations (sections and list rows rising in) only run while the page
+ * is first loading. After that, <html> gets .is-settled so re-rendering a list
+ * (ticking a task, switching a tab) does not replay them. */
+window.addEventListener('load', () => {
+  setTimeout(() => document.documentElement.classList.add('is-settled'), 1400);
+});

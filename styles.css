@@ -2525,3 +2525,98 @@ table, dd, time, .kpi__value, .tl__count, .due, [class*="__count"], [class*="__d
 @media (prefers-reduced-motion: reduce) {
   .bp-item:hover, .history-item:hover, .btn:active { transform: none; }
 }
+
+/* ============================================================
+   Motion layer
+   - pages cross-fade (View Transitions); the sidebar and top bar
+     stay still while the active nav item slides to its new place
+   - theme switch: a circle of the new theme grows from the button
+   - first load: sections and rows rise in, staggered; the timeline
+     rail draws itself; progress bars fill
+   - toasts and dialogs spring in; toasts show their remaining time
+   All of it is off for prefers-reduced-motion.
+   ============================================================ */
+:root { --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* ---- page to page ---- */
+  @view-transition { navigation: auto; }
+  .sidebar { view-transition-name: sidebar; }
+  .topbar { view-transition-name: topbar; }
+  .sidebar__link.is-active { view-transition-name: nav-active; }
+  ::view-transition-group(nav-active) { animation-duration: 380ms; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  ::view-transition-old(root) { animation: vt-out 160ms ease-out both; }
+  ::view-transition-new(root) { animation: vt-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+  @keyframes vt-out { to { opacity: 0; } }
+  @keyframes vt-in { from { opacity: 0; transform: translateY(8px); } }
+
+  /* ---- theme switch (circle reveal driven from app.js) ---- */
+  html.theme-vt::view-transition-old(root), html.theme-vt::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  html.theme-vt::view-transition-group(*) { animation: none; }
+
+  /* ---- first load: sections, then rows ---- */
+  html:not(.is-settled) .page > * { animation: rise 520ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+  html:not(.is-settled) .page > :nth-child(2) { animation-delay: 60ms; }
+  html:not(.is-settled) .page > :nth-child(3) { animation-delay: 120ms; }
+  html:not(.is-settled) .page > :nth-child(4) { animation-delay: 180ms; }
+  html:not(.is-settled) .page > :nth-child(5) { animation-delay: 240ms; }
+  html:not(.is-settled) .page > :nth-child(6) { animation-delay: 300ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane) { animation: rise 460ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(2) { animation-delay: 40ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(3) { animation-delay: 80ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(4) { animation-delay: 120ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(5) { animation-delay: 160ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(6) { animation-delay: 200ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(7) { animation-delay: 240ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(8) { animation-delay: 280ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(9) { animation-delay: 320ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(10) { animation-delay: 360ms; }
+  html:not(.is-settled) :is(.focus-row, .bp-item, .side-row, .tl__meeting, .tl-task, .task-card, .history-item, .up-item, .history-task-row, .lane):nth-child(n+11) { animation-delay: 400ms; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+
+  /* the timeline rail draws down, each meeting node pops in */
+  html:not(.is-settled) .tl__meeting::before { transform-origin: top; animation: draw-y 700ms cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: inherit; }
+  html:not(.is-settled) .tl__meeting::after { animation: node-pop 420ms var(--ease-spring) both; animation-delay: inherit; }
+  @keyframes draw-y { from { transform: scaleY(0); } }
+  @keyframes node-pop { from { transform: scale(0); opacity: 0; } }
+
+  /* progress bars fill from the left */
+  .tl__fill, .meter__fill, .capacity-bar__fill { transform-origin: left; animation: fill-x 900ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both; }
+  html.is-settled :is(.tl__fill, .meter__fill, .capacity-bar__fill) { animation: none; }
+  @keyframes fill-x { from { transform: scaleX(0); } }
+
+  /* ticking a task: the check pops */
+  .check-btn:active:not(:disabled) { transform: scale(0.86); }
+
+  /* ---- toasts ---- */
+  .toast { animation: toast-spring 460ms var(--ease-spring) both; position: relative; overflow: hidden; }
+  @keyframes toast-spring { from { transform: translateX(40px) scale(0.96); opacity: 0; } }
+  .toast.is-leaving { animation: toast-leave 200ms ease-in both; }
+  @keyframes toast-leave { to { transform: translateX(24px); opacity: 0; } }
+  .toast--timed::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+    background: currentColor; opacity: .25; transform-origin: left;
+    animation: toast-time var(--toast-ms, 9000ms) linear both;
+  }
+  .toast--timed:hover::after { animation-play-state: paused; }
+  @keyframes toast-time { to { transform: scaleX(0); } }
+
+  /* ---- dialogs ---- */
+  .modal-overlay { animation: modal-fade 200ms ease-out; }
+  .modal { animation: modal-pop 380ms var(--ease-spring) both; }
+  @keyframes modal-pop { from { opacity: 0; transform: translateY(12px) scale(0.96); } }
+
+  /* ---- hover: tiles and cards answer the pointer ---- */
+  .dash-tile, .task-card { transition: transform var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+  @media (hover: hover) {
+    .dash-tile:hover { border-color: var(--brand-500); }
+    .task-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); }
+    .sidebar__link svg { transition: transform var(--dur-2) var(--ease-spring); }
+    .sidebar__link:hover svg { transform: translateX(2px) scale(1.08); }
+    .tl-task:hover { background: var(--surface-sunken); }
+  }
+
+  /* the live "connected" dot breathes */
+  .status-pill .dot, .status-pill__dot { animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .45; } }
+}

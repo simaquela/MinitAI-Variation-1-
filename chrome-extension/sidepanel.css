@@ -349,3 +349,27 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 ::selection { background: var(--brand-100); color: var(--ink); }
 .sp-status, time, [class*="count"] { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { button:active { transform: none; } }
+
+/* ---- Motion (same feel as the web app; off for reduced motion) ---- */
+@media (prefers-reduced-motion: no-preference) {
+  :root { --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .sp-card { animation: sp-rise 480ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .sp-card:nth-of-type(2) { animation-delay: 60ms; }
+  .sp-card:nth-of-type(3) { animation-delay: 120ms; }
+  .sp-card:nth-of-type(4) { animation-delay: 180ms; }
+  .sp-card:nth-of-type(n+5) { animation-delay: 240ms; }
+  @keyframes sp-rise { from { opacity: 0; transform: translateY(10px); } }
+  .sp-option { transition: border-color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out); }
+  .sp-option:hover { transform: translateY(-1px); }
+  .sp-switch * { transition-timing-function: var(--ease-spring) !important; }
+  /* recording: a soft ring keeps expanding around the button */
+  .sp-btn--record { position: relative; }
+  .sp-btn--record.is-recording::after {
+    content: ''; position: absolute; inset: -2px; border-radius: inherit;
+    border: 2px solid var(--red-600); pointer-events: none;
+    animation: sp-ring 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+  @keyframes sp-ring { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(1.12, 1.4); } }
+  .sp-status__dot { animation: sp-breathe 2.4s ease-in-out infinite; }
+  @keyframes sp-breathe { 50% { opacity: .45; } }
+}
