@@ -1,5 +1,6 @@
 package minitai.service;
 
+import java.nio.charset.StandardCharsets;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
@@ -203,7 +204,7 @@ public class ReportGenerator {
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IOException("Cannot create folder " + REPORT_DIR);
         }
-        try (PrintWriter pw = new PrintWriter(new FileWriter(path))) {
+        try (PrintWriter pw = new PrintWriter(new FileWriter(path, StandardCharsets.UTF_8))) {
             pw.print(content);
         }
     }

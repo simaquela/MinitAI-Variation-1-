@@ -2,6 +2,8 @@
 
 Turns Bahasa Melayu / English / Manglish / Chinese meetings (live mic via ILMU ASR, pasted or uploaded `.txt`) into formal minutes and department tasks (Marketing, Finance, Engineering, Operations), reviewed by a human before saving. WIX1002 FOP Hackathon, Track 5: Business & Productivity.
 
+See the [evaluator walkthrough](../README.md#evaluator-walkthrough) for current setup, the offline demo, draft storage and recovery.
+
 ## Run
 
 ```bash
@@ -12,7 +14,7 @@ java  -cp out minitai.server.AppServer                            # console menu
 - The server reads `config.txt` from the working directory (run from inside `minitai/`). `SERVER_PORT` defaults to 8090. The web GUI is at http://localhost:8090 (guest mode: "Login as guest").
 - No `ILMU_API_KEY` in config.txt? The app still runs — AI features (minutes analysis, ASR, Ask MinitAI, Lambtae) show a clear fallback message; everything else works.
 - Console menu: text menu with `Scanner` input (login / register / guest, meetings, tasks, ask, teams) alongside the GUI, per the assignment brief.
-- Demo accounts: `admin` / `admin123` (Meeting Host), `lead` / `lead123` (Department Lead).
+- See [demo sign-ins](../README.md#demo-sign-ins) for the default usernames, passwords, and company roles.
 
 ## Java topics coverage
 
@@ -66,12 +68,12 @@ java  -cp out minitai.server.AppServer                            # console menu
 
 ## ASR accuracy round 5 (2026-12-06)
 
-> ILMU ASR voice-to-text efficacy, re-measured and improved, with a **50,000-case benchmark evenly distributed across all four supported languages** (12,500 cases each: English, Bahasa Melayu, Manglish, Chinese):
+> Transcript post-processing checked with a **50,000-case synthetic regression benchmark evenly distributed across all four supported languages** (12,500 cases each: English, Bahasa Melayu, Manglish, Chinese):
 > 1. **Production bug fixed — overlap duplication was never actually removed.** The recorders prepend the previous chunk's 1s tail to every chunk, and the round-4 claim "server-side dedup removes the duplicated run" was wrong: the endpoint was stateless and `IlmuAsrService` never called any dedup, so every chunk boundary left duplicated words in real transcripts (the old benchmark tested a pipeline production never ran). Fixed with a proper streaming design: `POST /api/asr/transcribe` now accepts `?session=<id>` (generated per recording by transcribe.html and the extension), `IlmuAsrService` keeps the previous chunk's RAW text in a bounded session table (plain arrays, ring of 16), and `AsrTextNormalizer.stripChunkOverlap` removes the exact suffix/prefix word run (4-8 character run for Chinese) from each new chunk. `POST /api/asr/session-end` releases the state on stop.
 > 2. **Chinese hallucination-gate bug fixed.** `isLikelyHallucination(text)` marked any ≤7-"word" text that merely CONTAINED a filler phrase as fabricated — Chinese has no spaces, so a whole real sentence counted as one word and got deleted. Now the gate only fires when the text consists SOLELY of hallucination phrases (greedy full cover), and a new `stripHallucinationTails` removes fabricated phrases tacked onto the end of otherwise real speech ("…confirm the budget thank you" → "…confirm the budget", longest-match wins).
 > 3. **Content-preservation bug fixed.** The normalizer digitized recognized word-numbers ("komplen dua kali" → "komplen 2 kali") — rewriting recognized words changes meaning and hurt Manglish accuracy. Word-to-digit conversion removed; only casing of fixed-form tokens (Q1-Q4, acronyms, days, months) is restored. Chinese now also restores a lost sentence-final 。.
 > 4. **Chunk-level hallucination gate in production.** `IlmuAsrService.transcribe` now applies the tail strip + gate to every returned chunk (the PCM energy gate cannot measure non-WAV payloads), returning `AsrChunk{raw, text}` so stream callers can chain the raw text for overlap dedup.
-> 5. **50,000-case benchmark (`service/AsrAccuracyBenchmark.java`, deterministic LCG seed 20261206, zero collections):** runs each case as a stream of chunks through the EXACT production pipeline (tail strip → gate → overlap dedup → normalize) vs raw passthrough, scored per language (WER for en/ms/manglish, character error rate for zh) — **error rate 5.56% → 0.38% (93.2% reduction); exact match 53.78% → 93.87%; well-formed 0% → 100%.** Per language: en 0.24% / ms 0.07% / manglish 0.70% / zh 0.49% error. The program exits non-zero unless accuracy improves for EVERY language. Run: `java -cp out minitai.service.AsrAccuracyBenchmark [logpath]`.
+> 5. **50,000-case synthetic regression benchmark (`service/AsrAccuracyBenchmark.java`, deterministic LCG seed 20261206, zero collections):** runs each case as a stream of chunks through the EXACT production pipeline (tail strip → gate → overlap dedup → normalize) vs raw passthrough, scored per language (WER for en/ms/manglish, character error rate for zh) — **error rate 5.56% → 0.38% (93.2% reduction); exact match 53.78% → 93.87%; well-formed 0% → 100%.** Per language: en 0.24% / ms 0.07% / manglish 0.70% / zh 0.49% error. The program exits non-zero unless accuracy improves for EVERY language. Run: `java -cp out minitai.service.AsrAccuracyBenchmark [logpath]`.
 
 ## Build & Verify
 

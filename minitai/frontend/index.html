@@ -197,6 +197,7 @@
     function doLogin(user) {
       MinitAI.login({
         username: user.username,
+        sessionToken: user.sessionToken,
         name: user.fullName || user.username,
         role: user.role,
         profilePhoto: user.profilePhoto || '',

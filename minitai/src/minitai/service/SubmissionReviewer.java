@@ -237,8 +237,8 @@ public class SubmissionReviewer {
             if (parsed == null) throw new AIServiceException("ILMU AI did not answer in the review format.");
             return new Object[] { parsed, null };
         } catch (AIServiceException e) {
-            String message = "ILMU AI is unavailable (" + e.getMessage() + "). MinitAI checked the work against "
-                    + "the criteria itself.";
+            String message = "ILMU AI is unavailable. The offline keyword check is advisory. "
+                    + "Your work was sent directly to a human reviewer.";
             AIHelper.logFallback("Submission review", message);
             return new Object[] { offlineReview(task, sub, checklist, lang, timestamp), message };
         }

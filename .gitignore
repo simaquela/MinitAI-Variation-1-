@@ -42,3 +42,8 @@ minitai/submissions.txt
 minitai/reviews.txt
 minitai/review_criteria.txt
 minitai/personal/
+
+# Workspace save receipts and recovery staging
+minitai/meeting_commits.txt
+minitai/.minitai-pending/
+minitai/reports/

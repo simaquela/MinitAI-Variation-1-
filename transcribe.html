@@ -70,6 +70,7 @@
           <span class="nm-step__n" aria-hidden="true">2</span>
           <h2 class="nm-step__title" data-i18n="hub.step.source">Get the transcript</h2>
         </div>
+        <p class="hub-note" data-i18n="capture.privacy"></p>
         <div class="hub-tabs" role="tablist" aria-label="Transcript source" data-i18n-title="hub.tabs.label">
           <button type="button" class="hub-tab" role="tab" id="srcTabExt" data-src="ext" aria-controls="srcExt" aria-selected="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
@@ -330,7 +331,7 @@
      * then editable live while the meeting runs. */
     let participants = [];
     let speakingIdx = -1; // -1 = unlabelled
-    const SPEAKERS_KEY = 'minitai.participants';
+    let handoffId = MinitAIDrafts.read('transcript')?.handoffId;
 
     /* Seeds the participant list from the session: the signed-in user
      * first, then any previously used names (deduped, newest-first). */
@@ -346,7 +347,7 @@
       };
       add(MinitAI.user?.name);
       try {
-        const saved = JSON.parse(localStorage.getItem(SPEAKERS_KEY) || 'null');
+        const saved = MinitAIDrafts.read('participants');
         if (saved && Array.isArray(saved.list)) saved.list.forEach(add);
       } catch { /* corrupted entry — ignore */ }
       if (!names.length) return false;
@@ -371,7 +372,7 @@
     }
 
     function persistParticipants() {
-      try { localStorage.setItem(SPEAKERS_KEY, JSON.stringify({ list: participants, speakingIdx })); } catch { /* storage full/blocked */ }
+      MinitAIDrafts.write('participants', { list: participants, speakingIdx });
     }
 
     function renderSpeakerChips() {
@@ -634,7 +635,7 @@
 
     // restore a previous session's participant list
     try {
-      const saved = JSON.parse(localStorage.getItem(SPEAKERS_KEY) || 'null');
+      const saved = MinitAIDrafts.read('participants');
       if (saved && Array.isArray(saved.list) && saved.list.length) {
         participants = saved.list.slice(0, 12);
         speakingIdx = typeof saved.speakingIdx === 'number' ? saved.speakingIdx : -1;
@@ -756,7 +757,7 @@
     let asrLive = null;
     (async () => {
       try {
-        const res = await fetch('http://localhost:8090/api/asr/status');
+        const res = await fetch('/api/asr/status');
         const data = await res.json();
         asrLive = res.ok && typeof data.live === 'boolean' ? data.live : null;
         asrEngineStatus.textContent = asrLive
@@ -823,7 +824,7 @@
     }
 
     function createAsrQueue() {
-      return new LiveAsrQueue('http://localhost:8090',
+      return new LiveAsrQueue('',
         n => {
           if (recording) showAsrStatus(t('trans.status.transcribing', { n }), 'transcribing');
         },
@@ -868,7 +869,7 @@
     });
 
     function logBrowserSpeech(text) {
-      fetch('http://localhost:8090/api/asr/browser-log', {
+      fetch('/api/asr/browser-log', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: MinitAI.username(), text, language: asrLangEl.value }),
@@ -1226,17 +1227,41 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
     document.getElementById('analyzeBtn').addEventListener('click', async () => {
       if (recordBtn.disabled) return;
       if (recording) await stopRecording();
-      // Transcript validation (blank / too short) is done by the Java backend
-      // and shown on the Review screen as InvalidTranscriptException.
-      localStorage.setItem('minitai.pendingTranscript', JSON.stringify({
+      if (saveCapture()) window.location.href = 'review.html';
+    });
+
+    function saveCapture() {
+      const draft = {
         title: document.getElementById('meetingTitle').value,
         date: document.getElementById('meetingDate').value,
         transcript: transcriptEl.value,
         participants,
-        workspace: MinitAI.ws,
-      }));
-      window.location.href = 'review.html';
-    });
+        handoffId,
+      };
+      const previous = MinitAIDrafts.read('transcript');
+      if (previous && previous.title === draft.title && previous.date === draft.date
+          && previous.transcript === draft.transcript && previous.handoffId === draft.handoffId
+          && JSON.stringify(previous.participants) === JSON.stringify(draft.participants)) {
+        draft.id = previous.id;
+      } else {
+        draft.id = crypto.randomUUID();
+        MinitAIDrafts.remove('review');
+      }
+      const kept = MinitAIDrafts.write('transcript', draft);
+      if (!kept) showToast({ title: t('draft.unavailable') });
+      return kept;
+    }
+
+    const previousCapture = MinitAIDrafts.read('transcript');
+    if (previousCapture) {
+      document.getElementById('meetingTitle').value = previousCapture.title;
+      document.getElementById('meetingDate').value = previousCapture.date;
+      transcriptEl.value = previousCapture.transcript;
+      participants = previousCapture.participants || [];
+      participantsInput.value = participants.join(', ');
+      renderSpeakerChips();
+      updateCounts();
+    }
 
     /* ---------- Capture hub: where the transcript comes from ----------
      * Three sources share one transcript box: the Chrome extension (online
@@ -1264,7 +1289,7 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
         showSource(next.dataset.src, true);
       });
     });
-    showSource(localStorage.getItem(SOURCE_KEY) || 'ext', false);
+    showSource(localStorage.getItem(SOURCE_KEY) || 'file', false);
     document.getElementById('hubUploadBtn').addEventListener('click', () => document.getElementById('fileInput').click());
     document.getElementById('hubSampleBtn').addEventListener('click', () => document.getElementById('sampleBtn').click());
 
@@ -1399,14 +1424,20 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
       }
     });
 
-    /* Calendar download link: Java writes the .ics (all open tasks' due dates + planned meetings). */
-    function updateCalendarLink() {
-      const a = document.getElementById('calendarBtn');
-      a.href = `${MinitAIDepts.API}/api/calendar.ics?username=${encodeURIComponent(MinitAI.username() || '')}`
-        + `&ws=${encodeURIComponent(MinitAI.workspaceId() || '')}&tasks=all&lang=${encodeURIComponent(MinitAILang.lang)}`;
-    }
-    updateCalendarLink();
-    window.addEventListener('minitai:langchange', updateCalendarLink);
+    /* Fetch the calendar with the same authentication as the meeting list. */
+    document.getElementById('calendarBtn').addEventListener('click', async event => {
+      event.preventDefault();
+      try {
+        const response = await fetch('/api/calendar.ics?tasks=all&lang=' + encodeURIComponent(MinitAILang.lang));
+        if (!response.ok) { await MinitAI.showApiError(response); return; }
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'minitai-calendar.ics';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch { showToast({ title: t('report.failed.msg') }); }
+    });
 
     async function loadUpcoming() {
       try {
@@ -1536,11 +1567,18 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
      * "Open Full Kanban Dashboard" link in the panel) the page continues
      * straight into the ILMU analysis → review flow so the captured minutes
      * become board tasks in one click. */
-    let handoffReceived = false;
-    window.addEventListener('message', (event) => {
+    window.addEventListener('message', async (event) => {
       const msg = event.data;
       if (event.source !== window || msg?.source !== 'minitai-extension' || msg?.type !== 'TRANSCRIPT_HANDOFF') return;
+      if (msg.owner !== MinitAI.username()) return;
+      const response = await fetch('/api/workspaces').catch(() => null);
+      if (!response?.ok || msg.owner !== MinitAI.username()) return;
+      const { workspaces } = await response.json();
+      const destination = workspaces.find(ws => ws.id === msg.workspace && ws.canManage);
+      if (!destination) return;
       if (msg.transcript && msg.transcript.trim()) {
+        MinitAI.setWorkspace(destination);
+        handoffId = msg.id;
         transcriptEl.value = msg.transcript.trim();
         updateCounts();
         if (msg.title && msg.title.trim()) {
@@ -1560,7 +1598,9 @@ Last sekali, everyone update your status in the tracker by Thursday. Meeting adj
           type: 'success',
           timeout: 6000,
         });
-        handoffReceived = true;
+        if (!saveCapture()) return;
+        window.postMessage({ type: 'MINITAI_HANDOFF_RECEIVED', id: msg.id, owner: msg.owner,
+          workspace: msg.workspace }, location.origin);
         showSource('ext', false);
         if (msg.openReview) {
           // Run the same Analyze path the button uses — review.html then

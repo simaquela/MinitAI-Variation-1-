@@ -100,7 +100,7 @@ public class AIHelper {
             throw new AIServiceException("ILMU AI returned no reply text.");
         }
         content = content.trim();
-        logReply("ask() model=" + model, shorten(prompt, 300), content);
+        logReply("ask() model=" + model, content);
         return content;
     }
 
@@ -145,8 +145,7 @@ public class AIHelper {
             throw new AIServiceException("ILMU ASR reply contained no transcription text.");
         }
         text = text.trim();
-        logReply("transcribe() model=" + asrModel + " language=" + language,
-                audio.length + " bytes of audio", text);
+        logReply("transcribe() model=" + asrModel + " language=" + language, text);
         return text;
     }
 
@@ -240,7 +239,7 @@ public class AIHelper {
         byte[] audio = postForBytes(url, "application/json; charset=utf-8",
                 requestJson.getBytes(StandardCharsets.UTF_8));
         logReply("synthesizeSpeech() model=" + ttsModel + " voice=" + voice,
-                shorten(text, 300), audio.length + " bytes of WAV audio");
+                audio.length + " bytes of WAV audio");
         return audio;
     }
 
@@ -402,8 +401,8 @@ public class AIHelper {
     // =====================================================================
 
     /** Appends one AI reply that is shown to a user to ai_log.txt. */
-    private static synchronized void logReply(String source, String request, String reply) {
-        writeLog("AI REPLY | " + source, "REQUEST: " + request + "\nREPLY:\n" + reply);
+    private static synchronized void logReply(String source, String reply) {
+        writeLog("AI REPLY | " + source, "REPLY:\n" + reply);
     }
 
     /**
@@ -421,7 +420,7 @@ public class AIHelper {
     }
 
     private static void writeLog(String header, String body) {
-        try (PrintWriter pw = new PrintWriter(new FileWriter(LOG_FILE, true))) {
+        try (PrintWriter pw = new PrintWriter(new FileWriter(LOG_FILE, StandardCharsets.UTF_8, true))) {
             pw.println("[" + LocalDateTime.now().format(TIME_FORMAT) + "] " + header);
             pw.println(body);
             pw.println("------------------------------------------------------------");

@@ -9,3 +9,6 @@ ILMU_MODEL=ilmu-v3.1
 ILMU_ASR_URL=https://api.ilmu.ai
 ILMU_ASR_MODEL=ilmu-asr-v4.2
 SERVER_PORT=8090
+
+# Browser and Chrome companion session lifetime (seconds, maximum eight hours)
+SESSION_TTL_SECONDS=28800

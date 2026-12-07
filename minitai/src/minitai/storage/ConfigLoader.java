@@ -1,7 +1,7 @@
 package minitai.storage;
 
+import java.nio.file.Path;
 import java.io.BufferedReader;
-import java.io.FileReader;
 
 /**
  * Reads settings from config.txt (one KEY=VALUE per line, '#' starts a comment).
@@ -31,7 +31,7 @@ public class ConfigLoader {
 
     /** Loads the given KEY=VALUE file. */
     public ConfigLoader(String filename) {
-        try (BufferedReader br = new BufferedReader(new FileReader(filename))) {
+        try (BufferedReader br = TextFiles.read(Path.of(filename))) {
             fileFound = true;
             String line;
             while ((line = br.readLine()) != null && entryCount < MAX_ENTRIES) {

@@ -125,8 +125,6 @@ public class IlmuAsrService {
         // when nothing but the hallucination remains.
         raw = AsrTextNormalizer.stripHallucinationTails(raw);
         if (AsrTextNormalizer.isLikelyHallucination(raw)) {
-            System.out.println("[ASR] hallucination gate dropped chunk ("
-                    + (raw.length() > 60 ? raw.substring(0, 60) + "..." : raw) + ")");
             return new AsrChunk("", "");
         }
 
@@ -141,8 +139,6 @@ public class IlmuAsrService {
         // --- accuracy stage 5: text post-processing with participant names ---
         String[] safeParticipants = participants == null ? new String[0] : participants;
         String normalized = AsrTextNormalizer.normalize(deduped, safeParticipants);
-        System.out.println("[ASR] normalize: raw=" + (raw.length() > 80 ? raw.substring(0, 80) + "..." : raw)
-                + " -> normalized=" + (normalized.length() > 80 ? normalized.substring(0, 80) + "..." : normalized));
         return new AsrChunk(raw, normalized);
     }
 

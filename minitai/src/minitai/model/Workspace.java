@@ -22,7 +22,7 @@ public abstract class Workspace {
     }
 
     public String getWorkspaceId() { return workspaceId; }
-    public FileManager getData() { return data; }
+    public FileManager getData() { data.ensureReady(); return data; }
 
     /** TEAM or SAMPLE (sent to the GUI). */
     public abstract String getKind();

@@ -13,6 +13,7 @@ public class Meeting {
     private String date;
     private String rawTranscript;
     private String formalMinutes;
+    private final String departmentScope;
     private String participants; // ";"-separated attendee names ("" when none)
 
     public Meeting(String meetingId, String title, String date, String rawTranscript, String formalMinutes) {
@@ -21,12 +22,19 @@ public class Meeting {
 
     public Meeting(String meetingId, String title, String date, String rawTranscript,
                    String formalMinutes, String participants) {
+        this(meetingId, title, date, rawTranscript, formalMinutes, participants, "");
+    }
+
+    /** Stores the departments approved at commit time, independently of later task moves. */
+    public Meeting(String meetingId, String title, String date, String rawTranscript,
+                   String formalMinutes, String participants, String departmentScope) {
         this.meetingId = meetingId;
         this.title = title;
         this.date = date;
         this.rawTranscript = rawTranscript;
         this.formalMinutes = formalMinutes;
         this.participants = participants == null ? "" : participants;
+        this.departmentScope = departmentScope;
     }
 
     public String getMeetingId() { return meetingId; }
@@ -35,6 +43,7 @@ public class Meeting {
     public void setDate(String date) { this.date = date; }
     public String getRawTranscript() { return rawTranscript; }
     public String getFormalMinutes() { return formalMinutes; }
+    public String getDepartmentScope() { return departmentScope; }
     public String getParticipants() { return participants; }
     public void setFormalMinutes(String formalMinutes) { this.formalMinutes = formalMinutes; }
     public void setParticipants(String participants) { this.participants = participants == null ? "" : participants; }
