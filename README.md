@@ -8,11 +8,20 @@ MinitAI turns meeting transcripts into editable minutes and action items. It sup
 
 ### Option A — Use the hosted website
 
-1. Open [MinitAI on Render](https://minitai-variation-1.onrender.com/). This option runs entirely in your browser.
+1. Open [MinitAI on Render](https://minitai-variation-1.onrender.com/). You can browse the web demo and work with pasted transcripts without installing anything.
 2. To browse sample data, choose **Log in as guest**. Open **Meeting history** to read sample minutes or **Department board** to see the sample tasks. Guest access is read-only.
 3. To try saving a meeting, choose **Create an account** on the sign-in page and select **Meeting Host / Manager**. Use your **Personal** workspace and follow the [sample meeting walkthrough](#sample-meeting-walkthrough) below.
 
 The hosted demo uses offline drafting. Render Free may take a moment to wake up, and hosted accounts and meetings reset after a server restart or redeploy.
+
+#### Optional — Capture with the Chrome extension and save on Render
+
+The Chrome companion connects to `http://localhost:8090` for sign-in and capture. Keep your hosted MinitAI account open in a separate tab for reviewing and saving.
+
+1. Extract the judging ZIP, install **JDK 17 or newer**, and double-click `start-minitai.bat` on Windows. Leave the server window open. On macOS or Linux, use the [local startup commands](#start-the-app).
+2. In desktop Chrome, open `chrome://extensions`, turn on **Developer mode**, and click **Load unpacked**. Select the extracted `minitai/chrome-extension` folder containing `manifest.json`.
+3. Open **MinitAI Meeting Companion** and sign in with the local demo account `admin` / `admin123`. In a Meet, Teams, or Zoom test meeting, turn on captions and enable **Sync live captions** in the companion. Caption capture works without an ILMU API key.
+4. Copy the captured transcript from the side panel. In your Render tab, open **New meeting → Paste or upload**, paste the transcript, and choose **Continue to draft review**. Review the minutes and tasks, then click **Approve and save meeting** to save them on Render.
 
 ### Option B — Download and run on localhost
 
