@@ -21,6 +21,7 @@ import minitai.exception.SubmissionNotFoundException;
 import minitai.exception.InvalidTranscriptException;
 import minitai.exception.MeetingNotFoundException;
 import minitai.exception.NoCompanyException;
+import minitai.model.PersonalWorkspace;
 import minitai.exception.TaskNotFoundException;
 import minitai.exception.TeamNotFoundException;
 import minitai.exception.UnauthorizedActionException;
@@ -135,22 +136,26 @@ public class WorkspaceService {
     // ---------------- workspaces ----------------
 
     /**
-     * Opens the company workspace a request names, after checking the user
-     * belongs to it. Guests always get the sample workspace. A blank id means
-     * the user's first company; an account without a company gets a
-     * NoCompanyException (the GUI then offers "join a company").
+     * Opens the workspace a request names, after checking the user may see it.
+     * Guests always get the sample workspace. "P-<username>" is the user's own
+     * Personal workspace (only the owner may open it); a blank id means the
+     * user's first company, or Personal when they are in none.
      *
-     * @param workspaceId a company id like "T-2", or blank
+     * @param workspaceId "P-<username>", a company id like "T-2", or blank
      */
     public synchronized Workspace workspaceFor(User user, String workspaceId)
             throws UnauthorizedActionException, TeamNotFoundException {
         if (user == null) throw new UnauthorizedActionException("Please log in first.");
         if (user.isGuest()) return sample;
         String id = workspaceId == null ? "" : workspaceId.trim();
-        if (id.isEmpty() || SampleWorkspace.ID.equals(id) || id.startsWith("P-")) { // P- = old personal id
-            Workspace first = defaultWorkspaceFor(user);
-            if (first == null) throw new NoCompanyException();
-            return first;
+        if (id.startsWith(PersonalWorkspace.PREFIX)) {
+            if (!id.substring(PersonalWorkspace.PREFIX.length()).equalsIgnoreCase(user.getUsername())) {
+                throw new UnauthorizedActionException("A personal workspace is visible only to its owner.");
+            }
+            return personalWorkspace(user);
+        }
+        if (id.isEmpty() || SampleWorkspace.ID.equals(id)) {
+            return defaultWorkspaceFor(user);
         }
         Team team = teams.findTeam(id);
         if (team == null) throw new TeamNotFoundException("No team with id '" + id + "' exists.");
@@ -161,20 +166,26 @@ public class WorkspaceService {
         return ws;
     }
 
-    /** First company the user belongs to; null when they are in none yet. */
+    /** First company the user belongs to, otherwise their Personal workspace. */
     public synchronized Workspace defaultWorkspaceFor(User user) {
         if (user.isGuest()) return sample;
         Team[] mine = teams.teamsOf(user.getUsername());
-        return mine.length > 0 ? teamWorkspace(mine[0]) : null;
+        return mine.length > 0 ? teamWorkspace(mine[0]) : personalWorkspace(user);
     }
 
-    /** Every company a user can switch to (empty until they join or create one). */
+    /** Every workspace a user can switch to: their companies, then Personal (their own notebook). */
     public synchronized Workspace[] workspacesOf(User user) {
         if (user.isGuest()) return new Workspace[] { sample };
         Team[] mine = teams.teamsOf(user.getUsername());
-        Workspace[] result = new Workspace[mine.length];
+        Workspace[] result = new Workspace[mine.length + 1];
         for (int i = 0; i < mine.length; i++) result[i] = teamWorkspace(mine[i]);
+        result[mine.length] = personalWorkspace(user);
         return result;
+    }
+
+    /** True when the user belongs to at least one company. */
+    public synchronized boolean hasCompany(User user) {
+        return !user.isGuest() && teams.teamsOf(user.getUsername()).length > 0;
     }
 
     /** Finished tasks stay in the Team tasks tab for this many days. */
@@ -216,6 +227,16 @@ public class WorkspaceService {
 
     private void remember(Workspace ws) {
         if (openCount < MAX_OPEN) open[openCount++] = ws;
+    }
+
+    /** The user's own Personal workspace (folder personal/<username>/), opened once and kept. */
+    private Workspace personalWorkspace(User user) {
+        Workspace ws = findOpen(PersonalWorkspace.PREFIX + user.getUsername());
+        if (ws != null) return ws;
+        String dir = "personal/" + FileManager.safeFolderName(user.getUsername());
+        ws = new PersonalWorkspace(user.getUsername(), new FileManager(dir, false, false));
+        remember(ws);
+        return ws;
     }
 
     private Workspace teamWorkspace(Team team) {
@@ -1407,6 +1428,10 @@ public class WorkspaceService {
                 people[i] = new String[] { u, fullNameOf(u) };
             }
             return people;
+        }
+        if (ws instanceof PersonalWorkspace) { // only the owner works here
+            String u = ((PersonalWorkspace) ws).getOwnerUsername();
+            return new String[][] { { u, fullNameOf(u) } };
         }
         // sample team: collect usernames from tasks and channel authors (no duplicates)
         FileManager data = ws.getData();

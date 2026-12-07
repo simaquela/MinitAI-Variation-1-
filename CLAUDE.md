@@ -56,7 +56,12 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
 - Report/video must name at least one **UN SDG** and explain how MinitAI addresses it.
 
 ## Roles and business rules
-- **Companies, departments, positions** (no Personal workspace any more): a team is a company
+- **Personal workspace** (`PersonalWorkspace`, id `P-<username>`, folder `personal/<username>/`): every account has
+  one, only its owner sees it and may do everything there (record and analyse meetings, assign, tick done). It is
+  for personal use; an employee who may not analyse meetings in their company does it here ("Open my Personal
+  workspace" on the record / review pages). The switcher lists the companies first, then Personal; an account
+  without a company starts in Personal.
+- **Companies, departments, positions**: a team is a company
   (`teams/T-n/`; the files in `minitai/` are "Default team", T-1). Each member has a position
   (`CompanyRole` -> `ManagementRole` ADMIN / `SupervisorRole` SUPERVISOR / `EmployeeRole` EMPLOYEE) and a
   department (routing key) in `team_members.txt`. Management sees and runs every department (members,
@@ -65,8 +70,8 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   ONLY their department's tasks (others' read-only) and hands in work for their own tasks inside the task
   panel; they never tick tasks done. Java filters every task list by `WorkspaceService.canSeeTask` /
   `canLeadTask` (dashboard, board, meetings, insights, assistant, comments, reviews); tasks of other
-  departments answer TaskNotFoundException. An account without a company gets NoCompanyException and the
-  GUI only shows "join / create a company" (team.html#join). Every API call carries `?ws=`.
+  departments answer TaskNotFoundException. An account without a company works in Personal and joins or
+  creates one on the Company page (team.html#join). Every API call carries `?ws=`.
   `teams.txt` + `team_members.txt` are handled by `TeamStore`. Demo: admin (management), lead
   (Marketing supervisor), staff (Marketing employee).
 - Only a Meeting Host account can create a company (`canCreateTeams()`) and becomes its management;

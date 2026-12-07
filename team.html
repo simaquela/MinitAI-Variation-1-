@@ -128,6 +128,9 @@
       if (ws.kind === 'TEAM' || ws.kind === 'SAMPLE') {
         title.textContent = MinitAI.workspaceName();
         sub.textContent = t(ws.canAdminister ? 'team.sub.manager' : ws.kind === 'SAMPLE' ? 'team.sub.sample' : 'team.sub.member');
+      } else if (ws.kind === 'PERSONAL') {
+        title.textContent = t('team.title');
+        sub.textContent = t('team.sub.personal');
       } else {
         title.textContent = t('team.title');
         sub.textContent = t('team.noCompany');

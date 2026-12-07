@@ -205,14 +205,26 @@ const ICONS = {
   workspaceName(ws = this.ws) {
     if (!ws) return '';
     if (ws.kind === 'SAMPLE') return t('ws.sample');
+    if (ws.kind === 'PERSONAL') return t('ws.personal');
     return ws.name;
+  },
+
+  /** The signed-in person's own Personal workspace, as Java describes it (P-<username>, owner does everything). */
+  personalWorkspace() {
+    return { id: `P-${this.username()}`, name: 'Personal', kind: 'PERSONAL', role: 'OWNER',
+      canManage: true, canAdminister: true, canEdit: true, hasChannel: false, memberCount: 1 };
+  },
+
+  /** True in the Personal workspace (private notebook: no company, no departments to answer to). */
+  isPersonal(ws = this.ws) {
+    return !!ws && ws.kind === 'PERSONAL';
   },
 
   /** Position in the company, in plain words, with the department ("Supervisor · Marketing"). */
   workspaceRole(ws = this.ws) {
-    const key = { ADMIN: 'ws.role.admin', SUPERVISOR: 'ws.role.supervisor', EMPLOYEE: 'ws.role.employee', VIEWER: 'ws.role.viewer' }[ws && ws.role];
+    const key = { ADMIN: 'ws.role.admin', SUPERVISOR: 'ws.role.supervisor', EMPLOYEE: 'ws.role.employee', VIEWER: 'ws.role.viewer', OWNER: 'ws.role.owner' }[ws && ws.role];
     if (!key) return '';
-    if (ws.role === 'ADMIN' || ws.role === 'VIEWER') return t(key);
+    if (ws.role === 'ADMIN' || ws.role === 'VIEWER' || ws.role === 'OWNER') return t(key);
     return t(key) + ' · ' + (ws.departmentName || t('ws.noDept'));
   },
 
@@ -521,7 +533,7 @@ function renderShell(activeId) {
             ${MinitAI.isEmployee()
               ? navLink('board', 'check', 'shell.nav.myTasks', 'My tasks', 'board.html')
               : ''}
-            ${MinitAI.canManage()
+            ${MinitAI.canManage() && !MinitAI.isPersonal()
               ? navLink('work', 'review', 'shell.nav.review', 'To review', 'work.html').replace('</a>', '<span class="nav-badge" id="reviewBadge" hidden></span></a>')
               : ''}
             ${!MinitAI.isEmployee()
