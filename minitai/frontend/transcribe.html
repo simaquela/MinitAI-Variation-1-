@@ -902,7 +902,10 @@
         if (fallbackRecognition === recognition) { try { recognition.start(); } catch { /* restarting too fast */ } }
       };
       recognition.onerror = () => { /* onend restarts while active */ };
-      try { recognition.start(); } catch { /* already started */ }
+      try { recognition.start(); } catch {
+        showAsrStatus(t('trans.status.noAsr'), 'error');
+        return;
+      }
       fallbackRecognition = recognition;
       recording = true;
       recordBtn.classList.add('is-recording');
@@ -923,68 +926,32 @@
 
     async function startRecorder() {
       meetingAudioEnded = false;
-      mediaStream = await navigator.mediaDevices.getUserMedia({
-        // echoCancellation / noiseSuppression stay OFF on purpose: they strip
-        // the meeting audio coming out of the speakers, which is exactly the
-        // remote participants' speech we want transcribed alongside the local
-        // voice.
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-      });
-
-      // "Capture all participants": pull the meeting tab's audio (remote
-      // speakers) through getDisplayMedia and sum it with the mic, so the
-      // transcript covers everyone — this is also the only way remote voices
-      // reach the transcript when headphones prevent speaker bleed.
+      let shareStatus = '';
       if (allVoicesToggle.checked) {
         try {
-          displayStream = await navigator.mediaDevices.getDisplayMedia({
-            video: true, // Chrome requires a video track for tab sharing
-            audio: true,
-          });
-          // Video track is unused — drop it immediately so the tab keeps
-          // rendering normally and we don't hold a live capture of it.
-          displayStream.getVideoTracks().forEach((t) => {
-            t.stop();
-            displayStream.removeTrack(t);
-          });
-          const shared = displayStream;
-          shared.getAudioTracks().forEach(track => {
-            track.addEventListener('ended', () => {
-              if (displayStream !== shared) return;
-              displayStream = null;
-              meetingAudioEnded = true;
-              if (recording) showAsrStatus(t('trans.status.rec', { src: sourceLabel(), n: transcribedWords }), 'live');
-            });
-          });
-          if (!displayStream.getAudioTracks().length) {
-            // User shared a tab without audio, or a plain screen — remote
-            // participants won't be captured.
-            displayStream.getTracks().forEach((t) => t.stop());
-            displayStream = null;
-            showAsrStatus(t('trans.status.notShared'), 'error');
-          }
+          displayStream = await captureMeetingTabAudio();
+          if (!displayStream) shareStatus = 'trans.status.notShared';
         } catch {
-          // User cancelled the share picker or browser blocked it — mic-only.
-          displayStream = null;
-          showAsrStatus(t('trans.status.shareCancelled'), 'error');
+          shareStatus = 'trans.status.shareCancelled';
         }
       }
 
-      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      const mic = await openRecordingMicrophone();
+      mediaStream = mic;
+      // Keep the capture graph off the system's playback device.
+      audioContext = new (window.AudioContext || window.webkitAudioContext)({ sinkId: { type: 'none' } });
       if (audioContext.state === 'suspended') {
         await audioContext.resume(); // autoplay policy can start contexts suspended
       }
       if (audioContext.state !== 'running') {
-        stopRecorderOnly();
         throw new Error(t('trans.status.audioContext'));
       }
-      const mic = mediaStream;
       mic.getAudioTracks().forEach(track => {
         track.addEventListener('ended', () => {
           if (mediaStream === mic && recording) stopRecording(t('trans.status.captureEnded'));
         });
       });
-      if (!mic.getAudioTracks().some(track => track.readyState === 'live')) {
+      if (!hasLiveAudio(mic)) {
         throw new Error(t('trans.status.captureEnded'));
       }
       const source = audioContext.createMediaStreamSource(mic);
@@ -992,6 +959,7 @@
       // warns on every recording session). pcm-worklet.js is a separate
       // same-origin script file the Java server serves with a JS MIME type.
       await audioContext.audioWorklet.addModule('pcm-worklet.js');
+      if (!hasLiveAudio(mic)) throw new Error(t('trans.status.captureEnded'));
       workletNode = new AudioWorkletNode(audioContext, 'pcm-capture-processor', {
         numberOfInputs: 1,
         numberOfOutputs: 0, // capture-only: nothing is played back
@@ -1002,12 +970,23 @@
       // Sum the meeting audio into the same mono input as the mic: Web Audio
       // mixes every source connected to a node's input, and the explicit mono
       // channel count down-mixes stereo tab audio automatically.
-      if (displayStream) {
+      const shared = displayStream;
+      if (shared) {
         try {
-          audioContext.createMediaStreamSource(displayStream).connect(workletNode);
+          if (!hasLiveAudio(shared)) throw new Error(t('trans.status.captureEnded'));
+          const meetingSource = audioContext.createMediaStreamSource(shared);
+          meetingSource.connect(workletNode);
+          shared.getAudioTracks().forEach(track => track.addEventListener('ended', () => {
+            if (displayStream !== shared || hasLiveAudio(shared)) return;
+            meetingSource.disconnect();
+            displayStream = null;
+            meetingAudioEnded = true;
+            if (recording) showAsrStatus(t('trans.status.recWait', { src: sourceLabel(), n: transcribedWords }), 'live');
+          }));
         } catch {
-          displayStream.getTracks().forEach(track => track.stop());
+          shared.getTracks().forEach(track => track.stop());
           displayStream = null;
+          shareStatus = 'trans.status.notShared';
         }
       }
       pcmBuffer = [];
@@ -1064,6 +1043,7 @@
       workletNode.__getFlushState = flushState;
       workletNode.onprocessorerror = () => stopRecording(t('trans.status.captureEnded'));
       source.connect(workletNode);
+      return shareStatus;
     }
 
     /* Prepends the previous chunk's tail (up to 1s) to the current samples,
@@ -1081,11 +1061,13 @@
 
     function stopRecorderOnly() {
       if (workletNode) {
-        try { workletNode.port.onmessage = null; workletNode.disconnect(); } catch { /* already gone */ }
+        workletNode.port.onmessage = null;
+        workletNode.onprocessorerror = null;
+        workletNode.disconnect();
         workletNode = null;
       }
       if (audioContext) {
-        try { audioContext.close(); } catch { /* already closed */ }
+        audioContext.close().catch(() => {});
         audioContext = null;
       }
       if (displayStream) {
@@ -1110,8 +1092,9 @@
         return;
       }
       recordBtn.disabled = true;
+      let shareStatus;
       try {
-        await startRecorder();
+        shareStatus = await startRecorder();
       } catch {
         stopRecorderOnly();
         asrQueue = null;
@@ -1153,8 +1136,9 @@
       }
       const langNames = { ms: 'Bahasa Malaysia', en: 'English', manglish: 'Manglish', zh: '中文 Chinese' };
       showAsrStatus(
-        t('trans.status.rec', { src: sourceLabel(), n: 0 }) + ` · ILMU ASR v4.2 (${langNames[asrLangEl.value] || 'BM'})`,
-        displayStream ? 'live' : 'transcribing'
+        shareStatus ? t(shareStatus)
+          : t('trans.status.recWait', { src: sourceLabel(), n: 0 }) + ` · ILMU ASR v4.2 (${langNames[asrLangEl.value] || 'BM'})`,
+        shareStatus ? 'error' : 'live'
       );
       showToast({
         title: t(displayStream ? 'trans.toast.recAll.title' : 'trans.toast.recMic.title'),

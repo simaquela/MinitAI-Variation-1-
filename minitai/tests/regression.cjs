@@ -113,6 +113,8 @@ async function test() {
     });
     assert.equal(companion.status, 200);
     assert.equal((await companion.json()).username, 'admin');
+    await checkRecordingInputs();
+    await checkMicrophonePermissionPage();
     await checkHandoff(panelUser);
     const users = await fs.readFile(path.join(dir, 'users.txt'), 'utf8');
     assert.match(users, /admin|[a-f0-9]{32}:[a-f0-9]{64}|.*|pbkdf2|/);
@@ -255,6 +257,98 @@ async function test() {
     await stop();
     await fs.rm(dir, { recursive: true, force: true });
   }
+}
+
+/* Two recorder entry points use the same constraints and tab-only audio policy. */
+async function checkRecordingInputs() {
+  for (const file of ['frontend/live-asr.js', 'chrome-extension/live-asr.js']) {
+    const script = await fs.readFile(path.join(__dirname, '..', file), 'utf8');
+    let micOptions;
+    let displayOptions;
+    let shared;
+    const mediaDevices = {
+      getUserMedia: async options => { micOptions = options; },
+      getDisplayMedia: async options => { displayOptions = options; return shared; },
+    };
+    const { openRecordingMicrophone, captureMeetingTabAudio } = vm.runInNewContext(
+      script + '\n({ openRecordingMicrophone, captureMeetingTabAudio })', { navigator: { mediaDevices } });
+    await openRecordingMicrophone();
+    assert.deepEqual(structuredClone(micOptions.audio), {
+      echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+    });
+
+    function stream(surface, audioState) {
+      const video = { readyState: 'live', getSettings: () => ({ displaySurface: surface }),
+        stop() { this.readyState = 'ended'; } };
+      const audio = audioState ? { readyState: audioState, stop() { this.readyState = 'ended'; } } : null;
+      let videoTracks = [video];
+      const audioTracks = audio ? [audio] : [];
+      return { video, audio, getVideoTracks: () => videoTracks, getAudioTracks: () => audioTracks,
+        getTracks: () => [...videoTracks, ...audioTracks], removeTrack() { videoTracks = []; } };
+    }
+    shared = stream('browser', 'live');
+    assert.equal(await captureMeetingTabAudio(), shared);
+    assert.equal(displayOptions.audio.suppressLocalAudioPlayback, false);
+    assert.equal(displayOptions.systemAudio, 'exclude');
+    assert.equal(displayOptions.windowAudio, 'exclude');
+    assert.equal(shared.video.readyState, 'ended');
+    assert.deepEqual(shared.getTracks(), [shared.audio]);
+    assert.equal(shared.audio.readyState, 'live');
+
+    for (const candidate of [stream('monitor', 'live'), stream('window', 'live'),
+      stream('browser', null), stream('browser', 'ended')]) {
+      shared = candidate;
+      assert.equal(await captureMeetingTabAudio(), null);
+      assert.ok(shared.getTracks().every(track => track.readyState === 'ended'));
+    }
+  }
+  console.log('Passed microphone processing, local playback, tab audio, and rejected surface cleanup for both recorders.');
+}
+
+/* Exercise the extension permission page with the three Chrome permission outcomes. */
+async function checkMicrophonePermissionPage() {
+  const script = await fs.readFile(path.join(__dirname, '../chrome-extension/microphone-permission.js'), 'utf8');
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const origin = 'chrome-extension://minitai-fixture';
+  const elements = Object.fromEntries(['Title', 'Status', 'Retry', 'Settings'].map(suffix => [
+    'micPermission' + suffix, { addEventListener(_event, handler) { this.click = handler; } },
+  ]));
+  let state = 'denied';
+  let trackStopped = false;
+  const events = [];
+  vm.runInNewContext(script, {
+    URLSearchParams, location: { search: '?lang=en', origin },
+    document: { documentElement: {}, getElementById: id => elements[id] },
+    microphonePermissionState: async () => state,
+    async openRecordingMicrophone() {
+      if (state !== 'granted') throw new DOMException('Permission denied', 'NotAllowedError');
+      return { getTracks: () => [{ stop() { trackStopped = true; } }] };
+    },
+    chrome: { tabs: {
+      getCurrent: async () => ({ id: 2, active: true, openerTabId: 1 }),
+      create: async ({ url }) => { events.push(url); },
+      update: async id => { events.push(['focus', id, trackStopped]); },
+      remove: async id => { events.push(['close', id]); },
+    } },
+  });
+  await flush();
+  assert.equal(elements.micPermissionSettings.hidden, false);
+  assert.match(elements.micPermissionStatus.textContent, /blocked/);
+  elements.micPermissionSettings.click();
+  assert.equal(events[0], 'chrome://settings/content/siteDetails?site=' + encodeURIComponent(origin));
+
+  state = 'prompt';
+  await elements.micPermissionRetry.click();
+  assert.equal(elements.micPermissionSettings.hidden, true);
+  assert.equal(elements.micPermissionRetry.hidden, false);
+  assert.equal(trackStopped, false);
+  assert.equal(events.length, 1);
+
+  state = 'granted';
+  await elements.micPermissionRetry.click();
+  assert.match(elements.micPermissionStatus.textContent, /granted/);
+  assert.deepEqual(events.slice(1), [['focus', 1, true], ['close', 2]]);
+  console.log('Passed extension microphone permission retry, settings, track cleanup, and return to the meeting.');
 }
 
 /* Exercise the actual bridge script with disposable Chrome storage and a local page session. */
