@@ -17,6 +17,7 @@ public class TeamMember {
     private final String username;
     private CompanyRole role;
     private String department;          // routing key of the department, "" = none
+    private String jobTitle = "";       // free text shown next to the name ("Designer"); not a permission
     private final String joinedDate;
     private int lastReadSeq;
 
@@ -37,6 +38,9 @@ public class TeamMember {
     public String getRole() { return role.getKey(); }
     public CompanyRole getCompanyRole() { return role; }
     public String getDepartment() { return department; }
+    /** What the person does ("Accountant"), "" when not set. Positions (permissions) stay ADMIN/SUPERVISOR/EMPLOYEE. */
+    public String getJobTitle() { return jobTitle; }
+    public void setJobTitle(String title) { this.jobTitle = title == null ? "" : title.trim(); }
     public String getJoinedDate() { return joinedDate; }
     public int getLastReadSeq() { return lastReadSeq; }
 

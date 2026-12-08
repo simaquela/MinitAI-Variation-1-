@@ -1416,6 +1416,74 @@ public class FileManager {
         return dept;
     }
 
+    /**
+     * Adds a department (management). Its name is also its routing key, which
+     * never changes afterwards (renaming only changes the display name).
+     * Same rules as renaming: 1-30 characters, no '|', unique name and key.
+     */
+    public Department addDepartment(String name) throws minitai.exception.InvalidDepartmentNameException {
+        String clean = name == null ? "" : name.trim();
+        if (clean.isEmpty()) {
+            throw new minitai.exception.InvalidDepartmentNameException("Department name cannot be blank.");
+        }
+        if (clean.length() > 30) {
+            throw new minitai.exception.InvalidDepartmentNameException(
+                    "Department name must be 30 characters or fewer (got " + clean.length() + ").");
+        }
+        if (clean.contains("|") || clean.contains(";")) {
+            throw new minitai.exception.InvalidDepartmentNameException(
+                    "Department name cannot contain '|' or ';' (used by the .txt storage format).");
+        }
+        for (int i = 0; i < departmentCount; i++) {
+            if (departments[i].getName().equalsIgnoreCase(clean) || departments[i].getRoutingKey().equalsIgnoreCase(clean)) {
+                throw new minitai.exception.InvalidDepartmentNameException(
+                        "A department called '" + clean + "' already exists. Names must be unique.");
+            }
+        }
+        if (departmentCount >= departments.length) {
+            throw new minitai.exception.InvalidDepartmentNameException(
+                    "A company can have at most " + departments.length + " departments.");
+        }
+        Department dept = new Department(clean, clean);
+        departments[departmentCount++] = dept;
+        saveDepartments();
+        return dept;
+    }
+
+    /**
+     * Removes an empty department: it may hold no tasks (open or done), so no
+     * task or report loses its department. At least one department stays.
+     * Whether people still work in it is checked by the caller (TeamStore).
+     */
+    public Department removeDepartment(String routingKey)
+            throws minitai.exception.DepartmentNotFoundException, minitai.exception.InvalidDepartmentNameException {
+        int index = -1;
+        for (int i = 0; i < departmentCount; i++) {
+            if (departments[i].getRoutingKey().equalsIgnoreCase(routingKey == null ? "" : routingKey.trim())) index = i;
+        }
+        if (index < 0) {
+            throw new minitai.exception.DepartmentNotFoundException(
+                    "No department with routing key '" + routingKey + "' exists in departments.txt.");
+        }
+        Department dept = departments[index];
+        if (departmentCount <= 1) {
+            throw new minitai.exception.InvalidDepartmentNameException("A company needs at least one department.");
+        }
+        int used = 0;
+        for (int i = 0; i < taskCount; i++) {
+            if (tasks[i].getDepartmentName() != null && tasks[i].getDepartmentName().equalsIgnoreCase(dept.getName())) used++;
+        }
+        if (used > 0) {
+            throw new minitai.exception.InvalidDepartmentNameException(dept.getName() + " still has " + used
+                    + " task(s). Move them to another department (or delete them) first.");
+        }
+        for (int i = index; i < departmentCount - 1; i++) departments[i] = departments[i + 1];
+        departments[--departmentCount] = null;
+        saveDepartments();
+        rebuildDepartmentTasks();
+        return dept;
+    }
+
     /** Linear search for a user by username (case-insensitive); null when absent. */
     public User findUser(String username) {
         if (username == null) return null;

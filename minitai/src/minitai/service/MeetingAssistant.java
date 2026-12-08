@@ -55,6 +55,27 @@ public class MeetingAssistant {
         this.aiHelper = aiHelper;
     }
 
+    /** Words that mark a question about what was said in a meeting (EN, BM, Chinese). */
+    private static final String[] MEETING_WORDS = {
+        "meeting", "mesyuarat", "会议", "开会", "said", "say ", "says", "cakap", "kata ", "说了", "说过",
+        "discuss", "bincang", "讨论", "decide", "decision", "keputusan", "决定", "agree", "setuju", "同意",
+        "minutes", "minit", "纪要", "mention", "sebut", "提到", "promise", "janji", "答应"
+    };
+
+    /**
+     * True when a question asks what was said, decided or agreed in a meeting.
+     * Lambtae passes such questions here, so the answer quotes the exact
+     * transcript lines (the old "Ask MinitAI" page).
+     */
+    public static boolean isMeetingQuestion(String question) {
+        if (question == null) return false;
+        String lower = " " + question.toLowerCase() + " ";
+        for (int i = 0; i < MEETING_WORDS.length; i++) {
+            if (lower.contains(MEETING_WORDS[i])) return true;
+        }
+        return false;
+    }
+
     /** Rejects blank, too-short or too-long questions. */
     public static String validateQuestion(String question) throws InvalidQuestionException {
         if (question == null || question.trim().isEmpty()) {

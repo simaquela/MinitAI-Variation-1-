@@ -27,7 +27,11 @@
 
     <div class="dash-grid">
       <div class="dash-main">
-        <section class="focus" id="pendingReviews" hidden></section>
+        <!-- What to do next: worked out in Java (WorkspaceService.nextSteps), shown as links -->
+        <section class="focus next-steps" id="nextSteps" aria-labelledby="nextStepsTitle" hidden>
+          <div class="focus__head"><h2 class="section-title" id="nextStepsTitle" data-i18n="next2.title">Next steps</h2></div>
+          <ul class="next-steps__list" id="nextStepsList"></ul>
+        </section>
         <!-- Today's focus: overdue, due today and next 7 days, sorted by the Java backend -->
         <section class="focus" id="focusPanel" aria-labelledby="focusTitle">
           <div class="focus__head">
@@ -140,7 +144,121 @@
       renderSummary(lastDashboardData);
       renderFocus(lastDashboardData);
       renderBoardPreview();
-      renderPendingReviews(lastDashboardData);
+      renderNextSteps(lastDashboardData);
+      maybeAskToPlace(lastDashboardData);
+    }
+
+    /* "Next steps": each kind from Java becomes one sentence and one action. */
+    function stepAction(step) {
+      const open = (section) => `<button type="button" class="btn btn--subtle btn--sm" data-comments="${esc(step.taskId)}" data-task-section="${section}">${esc(t('next2.open', { title: step.title }))}</button>`;
+      const link = (href, key) => `<a class="btn btn--subtle btn--sm" href="${href}">${esc(t(key))}</a>`;
+      switch (step.kind) {
+        case 'PLACE_MEMBERS': return `<button type="button" class="btn btn--primary btn--sm" onclick="openPlacement(true)">${esc(t('next2.placeBtn'))}</button>`;
+        case 'INVITE_PEOPLE': return link('team.html', 'next2.inviteBtn');
+        case 'REVIEW_WORK': return link('work.html', 'next2.reviewBtn');
+        case 'PICK_OWNERS': return open('details');
+        case 'FIX_RETURNED': return open('feedback');
+        case 'START_TASK': return open('submission');
+        case 'FIRST_MEETING': return `<a class="btn btn--primary btn--sm" href="transcribe.html">${esc(t('onboard.cta'))}</a>`;
+        default: return '';
+      }
+    }
+    function renderNextSteps(data) {
+      const onboarding = !(data.stats?.activeTasks > 0) && !(data.stats?.meetings > 0);
+      // the empty-workspace guide already says "record your first meeting"
+      const steps = (data.nextSteps || []).filter(s => !(onboarding && s.kind === 'FIRST_MEETING'));
+      const panel = document.getElementById('nextSteps');
+      panel.hidden = !steps.length;
+      document.getElementById('nextStepsList').innerHTML = steps.map(s => `
+        <li class="next-step">
+          <p class="next-step__text">${esc(t('next2.' + s.kind, { n: s.count, title: s.title, names: s.names }))}</p>
+          ${stepAction(s)}
+        </li>`).join('');
+    }
+
+    /* Management: a pop-up when someone new joined and still needs a department.
+     * Shown once per person (remembered in this browser); "Next steps" keeps the reminder. */
+    function seenKey() { return `minitai.placeSeen.${MinitAI.workspaceId()}`; }
+    function maybeAskToPlace(data) {
+      const step = (data.nextSteps || []).find(s => s.kind === 'PLACE_MEMBERS');
+      if (!step || document.querySelector('.modal-overlay')) return;
+      const seen = JSON.parse(localStorage.getItem(seenKey()) || '[]');
+      const names = step.names.split(', ').filter(Boolean);
+      if (names.every(n => seen.includes(n))) return;
+      localStorage.setItem(seenKey(), JSON.stringify([...new Set([...seen, ...names])]));
+      openPlacement(false);
+    }
+    async function openPlacement() {
+      let info;
+      try {
+        const res = await fetch(`${API}/api/teams/members?username=${encodeURIComponent(MinitAI.username())}`);
+        info = await res.json();
+        if (!res.ok || !info.canAdminister) return;
+      } catch { return; }
+      const waiting = (info.members || []).filter(m => m.role !== 'ADMIN' && !m.department);
+      if (!waiting.length) return;
+      const depts = info.departments || [];
+      const app = document.getElementById('page');
+      const overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.innerHTML = `
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="placeTitle">
+          <h2 class="modal__title" id="placeTitle" tabindex="-1">${esc(t(waiting.length === 1 ? 'place.title1' : 'place.title', { name: waiting[0].fullName, n: waiting.length }))}</h2>
+          <p class="modal__sub">${esc(t('place.sub'))}</p>
+          <div class="modal__rows">
+            ${waiting.map(m => `
+            <div class="place-row" data-member="${esc(m.username)}">
+              <span class="place-row__name">${esc(m.fullName)} <span class="muted">@${esc(m.username)}</span></span>
+              <label class="sr-only" for="pr-${esc(m.username)}">${esc(t('team.position'))}</label>
+              <select class="select select--sm" id="pr-${esc(m.username)}" data-f="role">
+                ${['EMPLOYEE', 'SUPERVISOR', 'ADMIN'].map(r => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${esc(t('ws.role.' + r.toLowerCase()))}</option>`).join('')}
+              </select>
+              <label class="sr-only" for="pd-${esc(m.username)}">${esc(t('team.department'))}</label>
+              <select class="select select--sm" id="pd-${esc(m.username)}" data-f="dept">
+                <option value="">${esc(t('place.choose'))}</option>
+                ${depts.map(d => `<option value="${esc(d.key)}">${esc(d.name)}</option>`).join('')}
+              </select>
+            </div>`).join('')}
+          </div>
+          <div class="modal__error" id="placeError" hidden></div>
+          <div class="modal__actions">
+            <button type="button" class="btn btn--subtle" data-close>${esc(t('place.later'))}</button>
+            <button type="button" class="btn btn--primary" id="placeSave">${esc(t('place.save'))}</button>
+          </div>
+        </div>`;
+      document.body.appendChild(overlay);
+      app.inert = true;
+      const close = () => { overlay.remove(); app.inert = false; document.removeEventListener('keydown', onKey); };
+      const onKey = (e) => { if (e.key === 'Escape') close(); };
+      document.addEventListener('keydown', onKey);
+      overlay.querySelector('[data-close]').addEventListener('click', close);
+      overlay.querySelectorAll('[data-f="role"]').forEach(sel => sel.addEventListener('change', () => {
+        sel.parentElement.querySelector('[data-f="dept"]').hidden = sel.value === 'ADMIN';
+      }));
+      overlay.querySelector('#placeTitle').focus();
+      overlay.querySelector('#placeSave').addEventListener('click', async () => {
+        const err = overlay.querySelector('#placeError');
+        let placed = 0;
+        for (const row of overlay.querySelectorAll('[data-member]')) {
+          const role = row.querySelector('[data-f="role"]').value;
+          const dept = row.querySelector('[data-f="dept"]').value;
+          if (role !== 'ADMIN' && !dept) continue; // left for later
+          const res = await fetch(`${API}/api/teams/members/role`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: MinitAI.username(), member: row.dataset.member, role, department: role === 'ADMIN' ? '' : dept }),
+          });
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            err.textContent = data.message || t('team.err.role');
+            err.hidden = false;
+            return;
+          }
+          placed++;
+        }
+        close();
+        if (placed) showToast({ title: t('place.done', { n: placed }), message: esc(t('place.doneMsg')), type: 'success', timeout: 6000 });
+        loadDashboard();
+      });
     }
 
     /* One plain sentence instead of a row of big-number cards. */
@@ -215,15 +333,6 @@
       }
       return `<p><button type="button" class="link-btn" onclick="event.stopPropagation(); MinitAIWorkspaces.toggleMenu(true)">
         ${esc(t('ux.switchCompany'))}</button></p>`;
-    }
-
-    function renderPendingReviews(data) {
-      const panel = document.getElementById('pendingReviews');
-      panel.hidden = data.pendingReviews == null;
-      if (panel.hidden) return;
-      panel.innerHTML = `<div class="focus__head"><h2 class="section-title">${esc(t('review.title'))}</h2></div>
-        <div class="focus__list"><p>${esc(data.pendingReviews ? t('ux.reviewsWaiting', { n: data.pendingReviews }) : t('q.none'))}</p>
-        ${data.pendingReviews ? `<a class="btn btn--subtle" href="work.html">${esc(t('review.title'))}</a>` : ''}</div>`;
     }
 
     /* Today's focus: overdue / due today / next 7 days (sorted in Java). */

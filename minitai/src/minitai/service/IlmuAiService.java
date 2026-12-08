@@ -152,7 +152,7 @@ public class IlmuAiService {
             String department = t.getString("department");
             String taskType = t.getString("taskType");
             int deadlineDays = t.getInt("deadlineDays");
-            String routingKey = normalizeDepartment(department);
+            String routingKey = matchDepartment(department, departments);
             tasks[count] = buildTask("T-" + (taskSeq + i + 1), title,
                     description == null ? "" : description,
                     displayDepartment(routingKey, departments),
@@ -381,7 +381,7 @@ public class IlmuAiService {
             if (sentence.trim().isEmpty() || used[i]) continue;
             String lower = sentence.toLowerCase();
 
-            String department = classifyDepartment(lower);
+            String department = classifyDepartment(lower, departments);
             String type = classifyType(lower);
             int deadline = classifyDeadline(lower);
 
@@ -423,6 +423,24 @@ public class IlmuAiService {
 
     private static String[] splitSentences(String text) {
         return text.split("[\\r\\n.!?。！？]+");
+    }
+
+    /**
+     * Offline routing: a department the sentence names (by its key or its
+     * display name, so custom departments work too), else the keyword lists
+     * of the four default departments, matched to this company's list.
+     */
+    private static String classifyDepartment(String lower, String[][] departments) {
+        if (departments != null) {
+            for (int i = 0; i < departments.length; i++) {
+                if (departments[i] == null || departments[i].length < 2) continue;
+                for (int k = 0; k < 2; k++) {
+                    String name = departments[i][k] == null ? "" : departments[i][k].trim().toLowerCase();
+                    if (name.length() >= 3 && lower.contains(name)) return departments[i][0];
+                }
+            }
+        }
+        return matchDepartment(classifyDepartment(lower), departments);
     }
 
     private static String classifyDepartment(String lower) {
@@ -727,6 +745,39 @@ public class IlmuAiService {
     }
 
     // ---------------- shared helpers ----------------
+
+    /**
+     * The routing key of this company's department that the AI's answer names:
+     * exact key or display name first, then the first 3 letters, then the old
+     * four-department guess when that department exists; else the first
+     * department. Works for departments the company added itself.
+     */
+    public static String matchDepartment(String reply, String[][] departments) {
+        if (departments == null || departments.length == 0 || departments[0] == null) return normalizeDepartment(reply);
+        String r = reply == null ? "" : reply.trim().toLowerCase();
+        if (!r.isEmpty()) {
+            for (int i = 0; i < departments.length; i++) {
+                if (departments[i] == null) continue;
+                if (r.equals(nz(departments[i][0]).toLowerCase()) || r.equals(nz(departments[i][1]).toLowerCase())) return departments[i][0];
+            }
+            if (r.length() >= 3) {
+                String head = r.substring(0, 3);
+                for (int i = 0; i < departments.length; i++) {
+                    if (departments[i] == null) continue;
+                    if (nz(departments[i][0]).toLowerCase().startsWith(head) || nz(departments[i][1]).toLowerCase().startsWith(head)) {
+                        return departments[i][0];
+                    }
+                }
+            }
+            String legacy = normalizeDepartment(r);
+            for (int i = 0; i < departments.length; i++) {
+                if (departments[i] != null && legacy.equalsIgnoreCase(departments[i][0])) return departments[i][0];
+            }
+        }
+        return departments[0][0];
+    }
+
+    private static String nz(String s) { return s == null ? "" : s.trim(); }
 
     public static String normalizeDepartment(String department) {
         if (department == null) return "Operations";

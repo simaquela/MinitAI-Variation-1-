@@ -102,7 +102,7 @@
     const params = new URLSearchParams(window.location.search);
     // Accept either the routing key (preferred, stable across renames) or a
     // display name from older links.
-    const deptRef = params.get('dept') || 'Marketing';
+    const deptRef = params.get('dept') || MinitAIDepts.list()[0].routingKey;
     let deptName = deptRef;
     let deptKey = deptRef;
 
@@ -183,7 +183,7 @@
       const profile = DEPT_PROFILE[deptKey];
       document.getElementById('deptAboutText').textContent = profile
         ? profile[MinitAILang.lang === 'ms' ? 'ms' : 'en']
-        : t('dept.notFound', { name: deptName });
+        : t('dept.custom', { name: deptName });
     }
 
     async function toggleTask(taskId) {

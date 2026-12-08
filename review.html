@@ -171,9 +171,9 @@
         ? 'UrgentTask'
         : type.includes('CLIENT') ? 'ClientDeliverable' : 'RoutineTask';
       // Live (possibly renamed) department display names; fall back to the
-      // canonical Operations column when the server value is unknown.
+      // first department (as Java does) when the server value is unknown.
       const names = MinitAIDepts.names();
-      const dept = names.includes(src.department) ? src.department : 'Operations';
+      const dept = names.includes(src.department) ? src.department : names[0] || src.department;
       const days = Number.isFinite(src.deadlineDays) && src.deadlineDays > 0 ? src.deadlineDays : 7;
       return {
         title: String(src.title || 'Untitled task').trim(),
@@ -460,14 +460,32 @@
           </div>
           ${peopleInfo.assignable ? `<div>
             <label class="task-row__label" for="owner-${i}">${t('owner.label')}</label>
-            <select class="select" id="owner-${i}" onchange="reviewTasks[${i}].assignee = this.value">
+            <select class="select" id="owner-${i}" onchange="setOwner(${i}, this.value)">
               <option value="">${escapeHtmlText(t('owner.none'))}</option>
-              ${peopleInfo.people.map(p => `<option value="${escapeHtmlText(p.username)}" ${p.username === task.assignee ? 'selected' : ''}>${escapeHtmlText(p.fullName)}</option>`).join('')}
+              ${MinitAIPeople.options(peopleInfo.people, task.assignee)}
             </select>
           </div>` : ''}
         </div>`).join('') || `<div class="empty-state">${t('review.emptyRows')}</div>`;
       document.getElementById('taskCountPill').textContent = t('review.taskCount', { n: reviewTasks.length });
       updateSaveSummary();
+      saveDraft();
+    }
+
+    /* Pick the person first: the task follows them into their department
+     * (Java does the same on commit and checks the department's capacity). */
+    function setOwner(i, username) {
+      const task = reviewTasks[i];
+      task.assignee = username;
+      const p = peopleInfo.people.find(x => x.username === username);
+      if (p && p.departmentName && p.departmentName !== task.dept && allowedDepts().includes(p.departmentName)) {
+        task.dept = p.departmentName;
+        showToast({ title: t('owner.followTitle', { dept: p.departmentName }), message: escapeHtmlText(t('owner.followMsg', { name: p.fullName })), type: 'success', timeout: 5000 });
+        renderRows();
+        scheduleCapacityCheck();
+        return;
+      }
+      const note = document.querySelector(`[data-index="${i}"] [data-draft-owner]`);
+      if (note) note.hidden = Boolean(username);
       saveDraft();
     }
 
@@ -487,11 +505,9 @@
 
     /* ---------- owners ---------- */
     let peopleInfo = { people: [], assignable: false };
-    // a supervisor picks owners from their own department only (Java: /api/people?department=)
-    (ownDept
-      ? fetch(`${MinitAIDepts.API}/api/people?username=${encodeURIComponent(MinitAI.username())}&department=${encodeURIComponent(ownDept)}`)
-          .then(r => r.ok ? r.json() : { people: [], assignable: false }).catch(() => ({ people: [], assignable: false }))
-      : MinitAIPeople.load()).then(info => { peopleInfo = info; renderRows(); });
+    // everyone with their department; Java marks who this user may give a task to
+    // (a supervisor: people of their own department and management)
+    MinitAIPeople.load().then(info => { peopleInfo = info; renderRows(); });
 
     /* ---------- department capacity (counted in Java: POST /api/capacity/check) ----------
      * Warns before commit when a department would hold more than 5 open tasks,
