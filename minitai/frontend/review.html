@@ -108,7 +108,7 @@
     }
     renderDestination();
     window.addEventListener('minitai:langchange', renderDestination);
-    const meetingDate = /^\d{4}-\d{2}-\d{2}$/.test(pending?.date || '') ? pending.date : new Date().toISOString().slice(0, 10);
+    const meetingDate = /^\d{4}-\d{2}-\d{2}$/.test(pending?.date || '') ? pending.date : new Date().toLocaleDateString('en-CA'); // local day, not UTC
     const participants = (pending && Array.isArray(pending.participants)) ? pending.participants : [];
 
     const TYPES = ['UrgentTask', 'RoutineTask', 'ClientDeliverable'];

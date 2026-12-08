@@ -261,7 +261,7 @@
     /* One plain sentence instead of a row of big-number cards. */
     function renderSummary(data) {
       const s = data.stats || {};
-      const today = MinitAI.fmtDate(data.today || new Date().toISOString().slice(0, 10));
+      const today = MinitAI.fmtDate(data.today || new Date().toLocaleDateString('en-CA'));
       const n = (v) => v ?? 0;
       const plural = (key, v) => t(n(v) === 1 ? key + '1' : key, { n: n(v) });
       const summary = [MinitAI.workspaceName(), today];

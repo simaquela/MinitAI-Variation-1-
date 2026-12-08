@@ -140,7 +140,6 @@ const SP_I18N = {
     'rev.addTask': 'Add task',
     'rev.removeTask': 'Remove task',
     'rev.newTask': 'New task',
-    'rev.titleNeeded': 'Give every task a title.',
     'owner.followed': 'Moved to {dept}',
     'owner.noDept': 'no department',
     'toast.saved': 'Saved {n} tasks to {workspace}.',
@@ -296,7 +295,6 @@ const SP_I18N = {
     'rev.addTask': 'Tambah tugas',
     'rev.removeTask': 'Buang tugas',
     'rev.newTask': 'Tugas baharu',
-    'rev.titleNeeded': 'Berikan tajuk kepada setiap tugas.',
     'owner.followed': 'Dipindah ke {dept}',
     'owner.noDept': 'tiada jabatan',
     'toast.saved': '{n} tugas disimpan ke {workspace}.',
@@ -452,7 +450,6 @@ const SP_I18N = {
     'rev.addTask': '添加任务',
     'rev.removeTask': '删除任务',
     'rev.newTask': '新任务',
-    'rev.titleNeeded': '每个任务都需要标题。',
     'owner.followed': '已移到{dept}',
     'owner.noDept': '未分配部门',
     'toast.saved': '已保存 {n} 个任务到{workspace}。',
@@ -2144,15 +2141,37 @@ els.minutesText.addEventListener('input', () => {
   saveSession();
 });
 
-/* One click copies the whole text; the button says so for a moment. */
+/* One click copies the whole text; the button says so for a moment.
+ * The async Clipboard API is refused when the side panel is not the focused
+ * document, so fall back to a hidden textarea + copy command (allowed in
+ * extension pages by the clipboardWrite permission). */
+function copyWithSelection(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  area.remove();
+  return ok;
+}
+
 async function copyText(text, button) {
+  let ok = false;
   try {
     await navigator.clipboard.writeText(text);
-    button.textContent = tt('act.copied');
-    setTimeout(() => { button.textContent = tt('act.copy'); }, 1500);
+    ok = true;
   } catch {
-    showToastPanel(tt('err.copy'));
+    try { ok = copyWithSelection(text); } catch { ok = false; }
   }
+  if (!ok) {
+    showToastPanel(tt('err.copy'));
+    return;
+  }
+  button.textContent = tt('act.copied');
+  setTimeout(() => { button.textContent = tt('act.copy'); }, 1500);
 }
 
 els.copyTranscriptBtn.addEventListener('click', () => copyText(els.transcript.value, els.copyTranscriptBtn));
@@ -2185,7 +2204,7 @@ els.commitBtn.addEventListener('click', async () => {
         commitKey: session.id,
         username: panelUser ? panelUser.username : null,
         title: (session.meetingTitle || '').trim() || sessionTitle(),
-        date: new Date(session.startedAt).toISOString().slice(0, 10),
+        date: new Date(session.startedAt).toLocaleDateString('en-CA'), // local day, not UTC
         transcript: els.transcript.value,
         // the minutes written by the Java backend's AI analysis
         formalMinutes: session.formalMinutes || '',
