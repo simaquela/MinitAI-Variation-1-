@@ -279,7 +279,7 @@ button, input, select, textarea { font: inherit; }
 }
 .speaker-chip.is-speaking, .sp-mode-btn.is-on { background: var(--brand-700); color: var(--on-brand); }
 .speaker-chip.is-speaking .speaker-chip__dot { background: var(--on-brand); }
-.sp-mode-bar { display: none; align-items: flex-start; flex-wrap: wrap; gap: 6px; }
+.sp-mode-bar { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; }
 
 .sp-btn {
   display: inline-flex;

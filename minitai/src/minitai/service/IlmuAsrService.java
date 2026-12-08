@@ -125,7 +125,7 @@ public class IlmuAsrService {
         // when nothing but the hallucination remains.
         raw = AsrTextNormalizer.stripHallucinationTails(raw);
         if (AsrTextNormalizer.isLikelyHallucination(raw)) {
-            return new AsrChunk("", "");
+            return new AsrChunk("", "", "");
         }
 
         // --- accuracy stage 4: rolling-overlap dedup ---
@@ -139,7 +139,7 @@ public class IlmuAsrService {
         // --- accuracy stage 5: text post-processing with participant names ---
         String[] safeParticipants = participants == null ? new String[0] : participants;
         String normalized = AsrTextNormalizer.normalize(deduped, safeParticipants);
-        return new AsrChunk(raw, normalized);
+        return new AsrChunk(raw, normalized, SpeakerNameDetector.detect(deduped, safeParticipants));
     }
 
     /**

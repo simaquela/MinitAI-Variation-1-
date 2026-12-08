@@ -1,6 +1,7 @@
 /* Runs real HTTP and Scanner entry points with a disposable working directory. */
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const http = require('node:http');
 const fs = require('node:fs/promises');
 const net = require('node:net');
 const vm = require('node:vm');
@@ -89,6 +90,7 @@ async function test() {
     sessions.guest = guest.sessionToken;
     await request('dashboard', 'guest');
     await request('ask', 'guest', { question: 'What is due this week?' });
+    await checkTranscriptSpeakers(request);
     await request('meetings/commit?ws=T-1', 'guest', { username: 'admin' }, 403);
     await request('logout', 'guest', {});
     await request('dashboard', 'guest', undefined, 401);
@@ -250,12 +252,133 @@ async function test() {
     assert.match(output, /Siapkan poster 海报/);
     assert.doesNotMatch(output, /Budget|InvalidCredentialsException/);
     assert.match(output, /Goodbye/);
+    await checkLiveSpeakers({ base, dir, port, start, stop, login });
+    await checkCaptionSpeakers();
     console.log('Passed write-failure rollback, journal recovery after restart, and idempotent meeting and human approval retries.');
     console.log('Passed session issuance, expiry, logout, guest restrictions, restart revocation, companion origin, and server-derived identity.');
     console.log('Passed alternate port, Scanner sign-in, board and meeting history, offline analysis, workspace routing, capacity, department isolation, and UTF-8 / owner / date persistence after restart.');
   } finally {
     await stop();
     await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
+/* Exercise the same Java detector used by live capture with thousands of transcript lines. */
+async function checkTranscriptSpeakers(request) {
+  const fixtures = [
+    ["Hi everyone, I'm Ahmad Faiz. Let's begin.", 'Ahmad Faiz'],
+    ["I'm Ahmad Fariz from Engineering.", 'Ahmad Fariz'],
+    ['Saya Nurul Aina. Kita mula.', 'Nurul Aina'],
+    ['大家好，我是陈明，今天我们核对预算。', '陈明'],
+    ['我叫李小华。', '李小华'],
+    ['nama saya siti nurhaliza dan saya dari pemasaran', 'Siti Nurhaliza'],
+    ["My name is chloé o’neill, from Finance.", 'Chloé O’Neill'],
+    ['My name is Aina Tan.', 'Aina Tan'],
+    ['My name is Aina.', 'Aina'],
+    ['My name is not on the list.', ''],
+    ['Ahmad Faiz, can you take this?', ''],
+    ['I am ready to start.', ''],
+    ["I'm Ahmad.", ''],
+    ["I'm Nurul Ainaz.", ''],
+    ['Aina: Please check the budget.', ''],
+    ['陈明：财务部请核对预算。', ''],
+    ['We met Siti Nurhaliza this morning.', ''],
+    ['', ''],
+  ];
+  const participants = ['Ahmad Fariz', 'Ahmad Faiz', 'Nurul Aina', '陈明', 'Aina'];
+  const statements = Array.from({ length: 5400 }, (_, i) => fixtures[i % fixtures.length]);
+  const text = statements.map(([line]) => line).join('\n');
+  const expected = statements.map(([line, name]) => name ? name + ': ' + line : line).join('\n');
+  const result = await request('asr/identify-text', 'guest', { text, participants });
+  assert.equal(result.text === expected, true);
+  assert.equal(result.labelled, statements.filter(([, name]) => name).length);
+  assert.deepEqual(result.participants, [...participants, '李小华', 'Siti Nurhaliza', 'Chloé O’Neill', 'Aina Tan']);
+  const repeat = await request('asr/identify-text', 'guest', result);
+  assert.equal(repeat.labelled, 0);
+  assert.equal(repeat.text === expected, true);
+  const browser = await request('asr/browser-log?ws=P-admin', 'admin', { text: 'My name is Aina.' });
+  assert.equal(browser.speaker, 'Aina');
+  await request('asr/browser-log?ws=T-1', 'staff', { text: 'My name is Aina.' }, 403);
+  const browserGuest = await request('asr/browser-log', 'guest', { text: '我叫李小华。' });
+  assert.equal(browserGuest.speaker, '李小华');
+  console.log('Passed 5,400 multilingual transcript lines and a repeat labelling pass, plus browser speech attribution.');
+}
+
+/* Exercise real WAV requests against the Java server with a local ASR response fixture. */
+async function checkLiveSpeakers({ base, dir, port, start, stop, login }) {
+  const replies = [
+    'my name is nurul aina and today we review our budget',
+    'review our budget ahmad faiz can you update the slides',
+    '你好，我叫陈明，今天我们核对预算。',
+    'my name is chloé o’neill',
+  ];
+  const provider = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(req.url === '/v1/audio/transcriptions' ? { text: replies.shift() } : { data: [] }));
+    });
+  });
+  await new Promise((resolve, reject) => provider.once('error', reject).listen(0, '127.0.0.1', resolve));
+  try {
+    const mockUrl = 'http://127.0.0.1:' + provider.address().port;
+    await fs.writeFile(path.join(dir, 'config.txt'),
+      'SERVER_PORT=' + port + '\nILMU_API_KEY=fixture\nILMU_ASR_URL=' + mockUrl
+      + '\nILMU_API_URL=' + mockUrl + '/v1/chat/completions\n');
+    await start();
+    const user = await login('admin', 'admin123');
+    const authFetch = (url, init) => fetch(url, {
+      ...init, headers: { ...init.headers, Authorization: 'Bearer ' + user.sessionToken },
+    });
+    const wav = Buffer.alloc(32044);
+    wav.write('RIFF');
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(16000, 24);
+    wav.writeUInt32LE(32000, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write('data', 36);
+    wav.writeUInt32LE(wav.length - 44, 40);
+    for (let i = 44; i < wav.length; i += 2) wav.writeInt16LE(i % 4 ? -2000 : 2000, i);
+    for (const file of ['frontend/live-asr.js', 'chrome-extension/live-asr.js']) {
+      const script = await fs.readFile(path.join(__dirname, '..', file), 'utf8');
+      const { LiveAsrQueue, BrowserSpeechQueue, renderSpeakerLine, stopBrowserRecognition } =
+        vm.runInNewContext(script + '\n({ LiveAsrQueue, BrowserSpeechQueue, renderSpeakerLine, stopBrowserRecognition })',
+          { fetch: authFetch, URLSearchParams, AbortSignal, setTimeout, clearTimeout });
+      const lines = [];
+      const failures = [];
+      const queue = new LiveAsrQueue(base, () => {}, (text, speaker, selection) => {
+        lines.push(renderSpeakerLine(text, speaker, selection));
+      }, (_seq, error) => failures.push(error));
+      const web = file.startsWith('frontend');
+      queue.enqueue(wav, web ? 'en' : 'zh', ['Nurul Aina', 'Ahmad Faiz'], '', true);
+      queue.enqueue(wav, 'en', ['Nurul Aina', 'Ahmad Faiz'], web ? '' : 'Suresh', true);
+      await queue.finish();
+      assert.deepEqual(failures, []);
+      assert.match(lines[0], web ? /^Nurul Aina: / : /^陈明: /);
+      assert.match(lines[1], web ? /^Ahmad Faiz[,. ]/i : /^Suresh: /);
+      assert.equal(renderSpeakerLine('Chen：Hello', 'Chen'), 'Chen：Hello');
+      const fallback = [];
+      const browserQueue = new BrowserSpeechQueue(base, (text, speaker, selection) =>
+        fallback.push(renderSpeakerLine(text, speaker, selection)));
+      browserQueue.enqueue('My name is Dev.', 'en', [], '', true);
+      browserQueue.enqueue('My name is Tessa.', 'en', [], '', false);
+      const recognition = { stop() {
+        browserQueue.enqueue('My name is Imani.', 'en', [], '', true);
+        this.onend();
+      } };
+      await stopBrowserRecognition(recognition);
+      await browserQueue.pending;
+      assert.deepEqual(fallback, ['Dev: My name is Dev.', 'My name is Tessa.', 'Imani: My name is Imani.']);
+    }
+    console.log('Passed live WAV attribution, overlap deduplication, manual overrides, opt-out and final browser speech delivery in both clients.');
+  } finally {
+    await stop();
+    await new Promise(resolve => provider.close(resolve));
   }
 }
 
@@ -351,6 +474,54 @@ async function checkMicrophonePermissionPage() {
   console.log('Passed extension microphone permission retry, settings, track cleanup, and return to the meeting.');
 }
 
+/* Run the real Meet adapter against caption elements that change and then finalize. */
+async function checkCaptionSpeakers() {
+  const script = await fs.readFile(path.join(__dirname, '../chrome-extension/content.js'), 'utf8');
+  const messages = [];
+  const blocks = [];
+  const region = { querySelectorAll: () => blocks };
+  const window = { addEventListener() {} };
+  window.top = window;
+  let listener;
+  let scan;
+  let now = 0;
+  vm.runInNewContext(script, {
+    window, location: { hostname: 'meet.google.com' },
+    document: { body: {}, querySelector: () => region },
+    chrome: { runtime: {
+      id: 'fixture',
+      onMessage: { addListener: fn => { listener = fn; } },
+      sendMessage: async message => { messages.push(message); },
+    } },
+    MutationObserver: class { observe() {} disconnect() {} },
+    Date: { now: () => now },
+    setInterval: fn => { scan = fn; },
+    clearInterval() {},
+  });
+  function caption(name, initialText) {
+    const words = { textContent: initialText };
+    blocks.push({ querySelector: selector => selector.startsWith('.NWpY1d') ? { textContent: name } : words });
+    return words;
+  }
+  const first = caption('Nurul Aina', 'Kita');
+  listener({ type: 'TOGGLE_SYNC', enabled: true }, null, () => {});
+  now = 500;
+  first.textContent = 'Kita mula sekarang.';
+  scan();
+  caption('陈明', '我来核对预算。');
+  now = 1000;
+  scan();
+  now = 2400;
+  scan();
+  listener({ type: 'TOGGLE_SYNC', enabled: false }, null, () => {});
+  assert.deepEqual(messages.filter(message => message.type === 'CAPTION_LINE')
+    .map(({ who, text }) => [who, text]), [
+    ['Nurul Aina', 'Kita mula sekarang.'],
+    ['陈明', '我来核对预算。'],
+  ]);
+  console.log('Passed growing and final named Meet captions plus speaker-labelled handoff.');
+}
+
 /* Exercise the actual bridge script with disposable Chrome storage and a local page session. */
 async function checkHandoff(user) {
   const script = await fs.readFile(path.join(__dirname, '../chrome-extension/handoff.js'), 'utf8');
@@ -360,7 +531,8 @@ async function checkHandoff(user) {
   const id = 'synthetic-handoff-id';
   const store = {
     'minitai.extensionUser': { at: Date.now(), user },
-    [key]: { id, owner: 'admin', workspace: 'T-1', transcript: 'Finance to check the budget.', at: Date.now() },
+    [key]: { id, owner: 'admin', workspace: 'T-1', transcript: '陈明: Finance to check the budget.',
+      participants: ['陈明'], at: Date.now() },
     [panelKey]: { id },
   };
   async function run(username) {
@@ -394,7 +566,10 @@ async function checkHandoff(user) {
   const other = await run('staff');
   assert.ok(!other.posted.some(message => message.type === 'TRANSCRIPT_HANDOFF'));
   const owner = await run('admin');
-  assert.equal(owner.posted.find(message => message.type === 'TRANSCRIPT_HANDOFF')?.id, id);
+  const handoff = owner.posted.find(message => message.type === 'TRANSCRIPT_HANDOFF');
+  assert.equal(handoff?.id, id);
+  assert.equal(handoff.transcript, '陈明: Finance to check the budget.');
+  assert.equal(handoff.participants[0], '陈明');
   await owner.send('MINITAI_HANDOFF_RECEIVED');
   assert.equal(store[key], undefined);
   await owner.send('MINITAI_DRAFT_DONE');
