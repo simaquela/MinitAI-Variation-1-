@@ -117,3 +117,18 @@ On Render Free, server data resets when the service restarts or redeploys. Use s
 ## Project notes
 
 MinitAI was built for the WIX1002 Fundamentals of Programming hackathon. The Java backend handles workspace rules, AI integration and text-file storage. The app includes a browser interface and a Scanner-based console. See the [Java and assignment notes](minitai/README.md).
+
+### Team
+
+WIX1002 Fundamentals of Programming, Group 12, OCC 15 (lecturer: Dr. Syazwani binti Ramli). Track 5: Business & Productivity.
+
+| Member |
+| --- |
+| Ho Jin Xian |
+| Joy-Elle Abigail Andy |
+| Chew Chee Kin |
+| Amir Hazriq |
+
+### UN Sustainable Development Goal
+
+MinitAI supports **SDG 8: Decent Work and Economic Growth** (target 8.2, higher productivity through technological upgrading and innovation). Malaysian SMEs often hold meetings in a mix of Bahasa Melayu, English and Chinese, and the decisions are lost when nobody writes formal minutes. MinitAI turns those meetings into minutes and owned, dated tasks for each department, checks that no department is overloaded (at most five open tasks), tracks completion and on-time rates, and reviews submitted work against clear criteria. Teams spend less time on admin and follow-up, and workloads stay fair and visible.

@@ -20,9 +20,9 @@ java  -cp out minitai.server.AppServer                            # console menu
 
 | Topic | Where |
 |---|---|
-| Classes & objects | 68 classes in `src/minitai/` (model / service / storage / server / console / exception) |
-| Inheritance & polymorphism | `Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`; `Workspace` → `PersonalWorkspace`/`TeamWorkspace`/`SampleWorkspace`; `Message` → `ChannelMessage`/`TaskComment` |
-| Custom exceptions | 20+ in `exception/`, thrown and caught — see the demo recipes below |
+| Classes & objects | 90 classes in `src/minitai/`: 33 model, 27 service, 5 storage, 2 server, 1 console, 22 custom exceptions |
+| Inheritance & polymorphism | `Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`; `Workspace` → `PersonalWorkspace`/`TeamWorkspace`/`SampleWorkspace`; `Message` → `ChannelMessage`/`TaskComment`; `CompanyRole` → `ManagementRole`/`SupervisorRole`/`EmployeeRole`; `Review` → `AIReview`/`HumanReview` (6 abstract parents) |
+| Custom exceptions | 22 in `exception/`, thrown and caught — see the demo recipes below |
 | Text files | `users.txt`, `teams.txt`, `team_members.txt`; per workspace: `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt`, `task_history.txt`, `submissions.txt`, `reviews.txt`, `review_criteria.txt`; reports in `reports/` |
 | Text menu (Scanner) | `console/ConsoleMenu.java` |
 | HTTP server | `server/AppServer.java` (`com.sun.net.httpserver`) |
@@ -54,6 +54,13 @@ java  -cp out minitai.server.AppServer                            # console menu
 | `UnauthorizedActionException` (owners) | As a team member, try to assign a task that someone else owns (task panel or console option 16) |
 | `DepartmentCapacityExceededException` (advice) | On the review screen add tasks to a full department: the capacity panel offers moves and **Ask ILMU AI**; in the console option 8 prints the advice |
 | `InvalidRegistrationException` (username) | Register the username `a b` or `<x>` |
+| `InvalidSubmissionException` | As `staff`, open one of your tasks in **My tasks** and submit it with no work description |
+| `SubmissionNotFoundException` | Call `/api/work/review` with a submission id that does not exist (e.g. `S-999`) |
+| `InvalidMeetingException` | Plan an upcoming meeting with a past date or a link that is not `https://` |
+| `InvalidAudioException` | Record a silent microphone chunk: it is rejected before ILMU ASR is called |
+| `DepartmentNotFoundException` | Rename or move a task to a department key that does not exist (`/api/departments/rename`) |
+| `NoCompanyException` | In the console, leave your only company (option 15 → `L`); you are logged out and asked to join or create one |
+| `WorkspaceSaveException` | Make a workspace's `tasks.txt` read-only and save a meeting: the draft is kept and the error explains how to retry |
 | `UnauthorizedActionException` (teams) | Sign in as `lead` and try to create a team (console option 12 → `C`), or open another team's data with `?ws=T-2` |
 
 ## Priority Score Reference (polymorphism)
