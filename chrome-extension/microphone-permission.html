@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MinitAI Microphone Access</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <main class="sp-main">
+    <section class="sp-section" aria-labelledby="micPermissionTitle">
+      <h2 id="micPermissionTitle"></h2>
+      <p class="sp-help" id="micPermissionStatus" role="status"></p>
+      <button class="sp-btn sp-btn--primary sp-btn--block" id="micPermissionSettings" type="button" hidden></button>
+      <button class="sp-btn sp-btn--block" id="micPermissionRetry" type="button" hidden></button>
+    </section>
+  </main>
+  <script src="live-asr.js"></script>
+  <script src="microphone-permission.js"></script>
+</body>
+</html>

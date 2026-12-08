@@ -1,3 +1,36 @@
+/* Both recorders use a processed mic alongside separate meeting-tab audio. */
+function openRecordingMicrophone() {
+  return navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+}
+
+/* Call directly from the record click so the picker has user activation. */
+async function captureMeetingTabAudio() {
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: { displaySurface: 'browser' }, // Chrome requires video for tab sharing.
+    audio: { suppressLocalAudioPlayback: false },
+    systemAudio: 'exclude',
+    windowAudio: 'exclude',
+    selfBrowserSurface: 'exclude',
+  });
+  const video = stream.getVideoTracks()[0];
+  const surface = video?.getSettings().displaySurface;
+  if ((surface && surface !== 'browser') || !hasLiveAudio(stream)) {
+    stream.getTracks().forEach(track => track.stop());
+    return null;
+  }
+  stream.getVideoTracks().forEach(track => {
+    track.stop();
+    stream.removeTrack(track);
+  });
+  return stream;
+}
+
+function hasLiveAudio(stream) {
+  return stream.getAudioTracks().some(track => track.readyState === 'live');
+}
+
 /* Submit one WAV at a time so the server can deduplicate each chunk against
  * its predecessor. A temporary failure must never close the audio inputs. */
 class LiveAsrQueue {

@@ -143,11 +143,13 @@ const SP_I18N = {
     'toast.autoSpeaker.on': 'Auto speaker identification ON, labels switch by voice and name cues (per-session, never stored).',
     'toast.autoSpeaker.off': 'Auto speaker identification OFF, click the chips to label speakers manually.',
     'mic.ready': 'Mic ready, press Record Mic to transcribe the meeting with ILMU ASR.',
-    'mic.blocked': "Microphone is blocked. Click the tune (site settings) icon in Chrome's address bar → Microphone → Allow, then reopen this panel.",
-    'mic.blockedRetry': "Microphone is blocked for this extension. Click the site-settings (tune) icon in Chrome's address bar → Microphone → Allow, then press Record again.",
     'src.micMeeting': 'mic + meeting audio (all participants)',
     'src.micOnly': 'mic only',
     'st.transcribing': '◌ Transcribing chunk {n}, listening continues…',
+    'mic.request': 'Allow microphone access in the MinitAI tab.',
+    'mic.ready': 'Microphone access granted. Start recording when ready.',
+    'mic.retry': 'Microphone access is needed. Try starting recording again.',
+    'mic.unavailable': 'Microphone access failed. Check your Chrome and device microphone settings.',
     'st.rec': '● Recording, {src} · ILMU ASR: {n} words transcribed',
     'st.recWait': '● Recording, {src} · waiting for speech…',
     'st.stopped': 'Recording stopped, {n} words transcribed. Edit the transcript, then Analyze.',
@@ -284,11 +286,13 @@ const SP_I18N = {
     'toast.autoSpeaker.on': 'Pengecaman pembicara automatik AKTIF, label bertukar mengikut suara dan isyarat nama (sesi-sahaja, tidak disimpan).',
     'toast.autoSpeaker.off': 'Pengecaman pembicara automatik MATI, klik cip untuk melabelkan pembicara secara manual.',
     'mic.ready': 'Mic sedia, tekan Rakam Mic untuk mentranskripsi mesyuarat dengan ILMU ASR.',
-    'mic.blocked': 'Mikrofon disekat. Klik ikon tala (tetapan tapak) dalam bar alamat Chrome → Mikrofon → Benarkan, kemudian buka semula panel ini.',
-    'mic.blockedRetry': 'Mikrofon disekat untuk ekstensi ini. Klik ikon tetapan tapak (tala) dalam bar alamat Chrome → Mikrofon → Benarkan, kemudian tekan Rakam semula.',
     'src.micMeeting': 'mic + audio mesyuarat (semua peserta)',
     'src.micOnly': 'mic sahaja',
     'st.transcribing': '◌ Mentranskrip cebisan {n}, pendengaran diteruskan…',
+    'mic.request': 'Benarkan akses mikrofon dalam tab MinitAI.',
+    'mic.ready': 'Akses mikrofon dibenarkan. Mulakan rakaman apabila bersedia.',
+    'mic.retry': 'Akses mikrofon diperlukan. Cuba mulakan rakaman sekali lagi.',
+    'mic.unavailable': 'Akses mikrofon gagal. Semak tetapan mikrofon Chrome dan peranti anda.',
     'st.rec': '● Merakam, {src} · ILMU ASR: {n} perkataan ditranskrip',
     'st.recWait': '● Merakam, {src} · menunggu ucapan…',
     'st.stopped': 'Rakaman dihentikan, {n} perkataan ditranskrip. Sunting transkrip, kemudian Analisis.',
@@ -425,11 +429,13 @@ const SP_I18N = {
     "toast.autoSpeaker.on": "已开启自动识别说话人，标签会根据声音和名字切换（只在这次使用，不会保存）。",
     "toast.autoSpeaker.off": "已关闭自动识别说话人，点击名字标签手动标注。",
     "mic.ready": "麦克风已就绪，按“录制麦克风”用 ILMU ASR 转录会议。",
-    "mic.blocked": "麦克风被阻止。点击 Chrome 地址栏的网站设置图标 → 麦克风 → 允许，然后重新打开这个侧边栏。",
-    "mic.blockedRetry": "这个扩展的麦克风被阻止。点击 Chrome 地址栏的网站设置图标 → 麦克风 → 允许，然后再按“录制”。",
     "src.micMeeting": "麦克风 + 会议声音（所有参与者）",
     "src.micOnly": "只有麦克风",
     "st.transcribing": "◌ 正在转录第 {n} 段，持续聆听中…",
+    "mic.request": "请在 MinitAI 标签页中允许使用麦克风。",
+    "mic.ready": "已允许使用麦克风。准备好后即可开始录制。",
+    "mic.retry": "需要麦克风权限。请再次尝试开始录制。",
+    "mic.unavailable": "无法使用麦克风。请检查 Chrome 和设备的麦克风设置。",
     "st.rec": "● 录音中，{src} · ILMU ASR：已转录 {n} 个词",
     "st.recWait": "● 录音中，{src} · 等待说话…",
     "st.stopped": "录音已停止，已转录 {n} 个词。修改会议记录后再分析。",
@@ -1205,7 +1211,7 @@ async function restoreSession() {
   if (!key) return;
   try {
     const saved = (await chrome.storage.local.get(key))[key];
-    if (!saved || draftScope() !== key || els.transcript.value) return;
+    if (!saved || draftScope() !== key || els.transcript.value || recording || els.micBtn.disabled) return;
     if (Date.now() - saved.at >= DRAFT_MAX_AGE) {
       await chrome.storage.local.remove(key);
       return;
@@ -1442,7 +1448,67 @@ function createAsrQueue() {
   );
 }
 
-els.micBtn.addEventListener('click', async () => {
+let micPermissionTab = null;
+
+// Chrome can suppress the microphone prompt in the panel. Request it from
+// a visible extension tab, which shares the panel's microphone permission.
+async function openMicrophonePermissionTab(draftId) {
+  try {
+    if (micPermissionTab) {
+      micPermissionTab.draftId = draftId;
+      await chrome.tabs.update(micPermissionTab.id, { active: true });
+    } else {
+      const [opener] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (draftId !== session.id) return;
+      const tab = await chrome.tabs.create({
+        url: chrome.runtime.getURL('microphone-permission.html') + '?lang=' + panelLang,
+        openerTabId: opener?.id,
+        windowId: opener?.windowId,
+      });
+      micPermissionTab = { id: tab.id, draftId };
+    }
+    if (draftId === session.id) showMicStatus(tt('mic.request'), 'warn');
+  } catch {
+    if (draftId === session.id) showMicStatus(tt('mic.unavailable'), 'off');
+  }
+}
+
+chrome.tabs.onRemoved.addListener(async tabId => {
+  if (tabId !== micPermissionTab?.id) return;
+  const { draftId } = micPermissionTab;
+  micPermissionTab = null;
+  const granted = (await microphonePermissionState()) === 'granted';
+  if (draftId !== session.id || recording || els.micBtn.disabled) return;
+  showMicStatus(tt(granted ? 'mic.ready' : 'mic.retry'), granted ? 'live' : 'warn');
+});
+
+async function startWithMicrophone(start, onFailure) {
+  els.micBtn.disabled = true;
+  const draftId = session.id;
+  try {
+    const state = await microphonePermissionState();
+    if (draftId !== session.id) return;
+    if (state === 'prompt' || state === 'denied') {
+      await openMicrophonePermissionTab(draftId);
+      return;
+    }
+    await start(draftId);
+  } catch (err) {
+    if (draftId !== session.id) return;
+    if (err?.name === 'NotAllowedError') {
+      const state = await microphonePermissionState();
+      if (draftId !== session.id) return;
+      if (state === 'granted') showMicStatus(tt('mic.unavailable'), 'off');
+      else await openMicrophonePermissionTab(draftId);
+    } else {
+      onFailure();
+    }
+  } finally {
+    if (draftId === session.id) els.micBtn.disabled = false;
+  }
+}
+
+els.micBtn.addEventListener('click', () => {
   if (!panelUser?.workspace?.canManage) return;
   if (recording) {
     stopMicCapture();
@@ -1453,89 +1519,52 @@ els.micBtn.addEventListener('click', async () => {
     startWebSpeechCapture();
     return;
   }
-  els.micBtn.disabled = true;
-  const draftId = session.id;
-  try {
-    await startIlmuWavCapture(draftId);
-  } catch (err) {
-    stopRecorderOnly();
-    asrQueue = null;
-    if (draftId !== session.id) return;
-    const reason = `${err?.name || ''} ${err?.message || ''}`;
-    if (/NotAllowed|Permission|denied|dismissed/i.test(reason)) {
-      showMicStatus(tt('mic.blockedRetry'), 'off');
-      return;
+  startWithMicrophone(async draftId => {
+    try {
+      await startIlmuWavCapture(draftId);
+    } catch (error) {
+      if (draftId === session.id) {
+        stopRecorderOnly();
+        asrQueue = null;
+      }
+      throw error;
     }
-    startWebSpeechCapture();
-  } finally {
-    els.micBtn.disabled = false;
-  }
+  }, startWebSpeechCapture);
 });
 
 let silenceWatchdog = null;
 
 async function startIlmuWavCapture(draftId) {
   meetingAudioEnded = false;
-  const mic = await navigator.mediaDevices.getUserMedia({
-    // echoCancellation / noiseSuppression stay OFF on purpose: they strip
-    // the meeting audio coming out of the speakers, which is exactly the
-    // remote participants' speech we want transcribed alongside the local
-    // voice. (With headphones, remote audio never reaches the mic — that
-    // is what the all-participants tab-share capture below is for.)
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-  });
+  let shareStatus = '';
+  if (els.allVoicesToggle?.checked) {
+    try {
+      const shared = await captureMeetingTabAudio();
+      if (draftId !== session.id) {
+        shared?.getTracks().forEach(track => track.stop());
+        return;
+      }
+      displayStream = shared;
+      if (!shared) shareStatus = 'st.notShared';
+    } catch {
+      if (draftId !== session.id) return;
+      shareStatus = 'st.shareCancelled';
+    }
+  }
+
+  const mic = await openRecordingMicrophone();
   if (draftId !== session.id) {
     mic.getTracks().forEach(track => track.stop());
     return;
   }
   mediaStream = mic;
-
-  // "All participants": capture the meeting tab’s audio (remote speakers)
-  // with getDisplayMedia and mix it with the mic so everyone is
-  // transcribed — including when the user wears headphones.
-  if (els.allVoicesToggle && els.allVoicesToggle.checked) {
-    try {
-      const shared = await navigator.mediaDevices.getDisplayMedia({
-        video: true, // Chrome requires a video track for tab sharing
-        audio: true,
-      });
-      if (draftId !== session.id) {
-        shared.getTracks().forEach(track => track.stop());
-        return;
-      }
-      displayStream = shared;
-      displayStream.getVideoTracks().forEach((t) => {
-        t.stop(); // video is unused — drop it immediately
-        displayStream.removeTrack(t);
-      });
-      shared.getAudioTracks().forEach(track => {
-        track.addEventListener('ended', () => {
-          if (displayStream !== shared) return;
-          displayStream = null;
-          meetingAudioEnded = true;
-          if (recording) showMicStatus(tt('st.rec', { src: sourceLabel(), n: transcribedWords }), 'warn');
-        });
-      });
-      if (!displayStream.getAudioTracks().length) {
-        displayStream.getTracks().forEach((t) => t.stop());
-        displayStream = null;
-        showMicStatus(tt('st.notShared'), 'warn');
-      }
-    } catch {
-      if (draftId !== session.id) return;
-      displayStream = null;
-      showMicStatus(tt('st.shareCancelled'), 'warn');
-    }
-  }
-
-  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  // Keep the capture graph off the system's playback device.
+  audioContext = new (window.AudioContext || window.webkitAudioContext)({ sinkId: { type: 'none' } });
   if (audioContext.state === 'suspended') {
     await audioContext.resume(); // autoplay policy can start contexts suspended
   }
   if (draftId !== session.id) return;
   if (audioContext.state !== 'running') {
-    mediaStream.getTracks().forEach((t) => t.stop());
-    mediaStream = null;
     throw new Error('AudioContext would not start');
   }
   mic.getAudioTracks().forEach(track => {
@@ -1543,7 +1572,7 @@ async function startIlmuWavCapture(draftId) {
       if (mediaStream === mic && recording) stopMicCapture(tt('st.captureEnded'));
     });
   });
-  if (!mic.getAudioTracks().some(track => track.readyState === 'live')) {
+  if (!hasLiveAudio(mic)) {
     throw new Error(tt('st.captureEnded'));
   }
   const source = audioContext.createMediaStreamSource(mic);
@@ -1552,6 +1581,7 @@ async function startIlmuWavCapture(draftId) {
   // resource, so the page's CSP is respected.
   await audioContext.audioWorklet.addModule('pcm-worklet.js');
   if (draftId !== session.id) return;
+  if (!hasLiveAudio(mic)) throw new Error(tt('st.captureEnded'));
   workletNode = new AudioWorkletNode(audioContext, 'pcm-capture-processor', {
     numberOfInputs: 1,
     numberOfOutputs: 0, // capture-only: nothing is played back
@@ -1562,12 +1592,23 @@ async function startIlmuWavCapture(draftId) {
   // Meeting audio is summed into the same mono input as the mic: Web Audio
   // mixes every source connected to a node's input, and the explicit mono
   // channel count down-mixes stereo tab audio automatically.
-  if (displayStream) {
+  const shared = displayStream;
+  if (shared) {
     try {
-      audioContext.createMediaStreamSource(displayStream).connect(workletNode);
+      if (!hasLiveAudio(shared)) throw new Error(tt('st.captureEnded'));
+      const meetingSource = audioContext.createMediaStreamSource(shared);
+      meetingSource.connect(workletNode);
+      shared.getAudioTracks().forEach(track => track.addEventListener('ended', () => {
+        if (displayStream !== shared || hasLiveAudio(shared)) return;
+        meetingSource.disconnect();
+        displayStream = null;
+        meetingAudioEnded = true;
+        if (recording) showMicStatus(tt('st.recWait', { src: sourceLabel(), n: transcribedWords }), 'warn');
+      }));
     } catch {
-      displayStream.getTracks().forEach(track => track.stop());
+      shared.getTracks().forEach(track => track.stop());
       displayStream = null;
+      shareStatus = 'st.notShared';
     }
   }
   pcmBuffer = [];
@@ -1638,7 +1679,8 @@ async function startIlmuWavCapture(draftId) {
   // Auto-populate the attendee list the moment recording starts — the
   // signed-in user + the remembered list, still editable while recording.
   if (!participants.length) autoFillParticipants();
-  showMicStatus(tt('st.rec', { src: sourceLabel(), n: 0 }), 'live');
+  showMicStatus(shareStatus ? tt(shareStatus) : tt('st.recWait', { src: sourceLabel(), n: 0 }),
+    shareStatus ? 'warn' : 'live');
 
   silenceWatchdog = setTimeout(() => {
     if (recording && !heardSound) {
@@ -1663,11 +1705,13 @@ function encodeWavWithOverlap(samples, sampleRate, tail) {
 function stopRecorderOnly() {
   if (silenceWatchdog) { clearTimeout(silenceWatchdog); silenceWatchdog = null; }
   if (workletNode) {
-    try { workletNode.port.onmessage = null; workletNode.disconnect(); } catch { /* already gone */ }
+    workletNode.port.onmessage = null;
+    workletNode.onprocessorerror = null;
+    workletNode.disconnect();
     workletNode = null;
   }
   if (audioContext) {
-    try { audioContext.close(); } catch { /* already closed */ }
+    audioContext.close().catch(() => {});
     audioContext = null;
   }
   if (displayStream) {
@@ -1738,7 +1782,7 @@ els.browserSpeechBtn.addEventListener('click', () => {
     window.__minitaiRecognition = null;
     els.browserSpeechBtn.textContent = tt('act.browserSpeech');
   } else {
-    startBrowserSpeech();
+    startWithMicrophone(startBrowserSpeech, () => showMicStatus(tt('st.noVoice'), 'off'));
   }
 });
 
@@ -1786,7 +1830,14 @@ function startBrowserSpeech() {
       els.browserSpeechBtn.textContent = tt('act.browserSpeech');
     }
   };
-  recognition.onerror = () => recognition.onend();
+  recognition.onerror = event => {
+    if (window.__minitaiRecognition !== recognition || draftId !== session.id) return;
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      recording = false;
+      recognition.onend();
+      showMicStatus(tt('mic.unavailable'), 'off');
+    }
+  };
   recognition.start();
   window.__minitaiRecognition = recognition;
   recording = true;
