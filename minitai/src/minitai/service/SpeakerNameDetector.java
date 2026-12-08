@@ -24,6 +24,44 @@ public final class SpeakerNameDetector {
     private static final Pattern NOT_NAME = Pattern.compile(
             "^(?:not|actually|probably|the|a|an|bukan|ialah|adalah)\\b|^(?:不是|什么|什麼)", CASE);
 
+    /** "Amir: ..." or "Nurul Aina: ..." at the start of a transcript line (1 to 4 words, no digits). */
+    private static final Pattern LABEL = Pattern.compile(
+            "^\\s*\\[?((?:[\\p{L}\\p{M}][\\p{L}\\p{M}.'’-]*)(?: [\\p{L}\\p{M}][\\p{L}\\p{M}.'’-]*){0,3})\\]?\\s*[:：]");
+    /** Section words that end in ':' but are not people. */
+    private static final String[] NOT_SPEAKERS = {
+        "agenda", "discussion", "action items", "actions", "minutes", "notes", "date", "time", "venue",
+        "attendees", "participants", "summary", "decision", "decisions", "perbincangan", "tindakan",
+        "tarikh", "masa", "nota", "议程", "讨论", "决定", "日期"
+    };
+
+    /**
+     * The people who speak in a labelled transcript ("Amir: Saya boleh ..."),
+     * in order of first appearance, at most max names. Used when nobody typed
+     * the participant list, so the minutes still record who attended.
+     */
+    public static String[] labelledSpeakers(String transcript, int max) {
+        String[] found = new String[max];
+        int count = 0;
+        if (transcript == null) return new String[0];
+        String[] lines = transcript.split("\\R");
+        for (int i = 0; i < lines.length && count < max; i++) {
+            Matcher m = LABEL.matcher(lines[i]);
+            if (!m.find()) continue;
+            String name = m.group(1).trim();
+            boolean skip = name.length() < 2;
+            for (int k = 0; k < NOT_SPEAKERS.length && !skip; k++) {
+                if (NOT_SPEAKERS[k].equalsIgnoreCase(name)) skip = true;
+            }
+            for (int k = 0; k < count && !skip; k++) {
+                if (found[k].equalsIgnoreCase(name)) skip = true;
+            }
+            if (!skip) found[count++] = name;
+        }
+        String[] out = new String[count];
+        for (int i = 0; i < count; i++) out[i] = found[i];
+        return out;
+    }
+
     private SpeakerNameDetector() {}
 
     /**

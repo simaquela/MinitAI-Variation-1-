@@ -1930,6 +1930,7 @@ p { text-wrap: pretty; }
 .task-panel__label { font-size: 12.5px; font-weight: 600; color: var(--ink-muted); min-width: 52px; }
 .task-panel__owner .select { max-width: 260px; }
 .task-panel__owner-name { font-weight: 600; font-size: 14px; }
+.task-panel__hint { flex-basis: 100%; font-size: 12.5px; color: var(--ink-muted); }
 .task-panel__history { padding: 8px 22px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
 .task-panel__history summary { cursor: pointer; font-weight: 600; color: var(--ink-secondary); padding: 2px 0; }
 .activity { list-style: none; margin: 8px 0 4px; display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow-y: auto; }
@@ -2156,6 +2157,12 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
 .helper-link { text-decoration: none; }
 .helper-cites { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; font-size: 12px; color: var(--ink-muted); }
 .helper-cites > span { margin-right: 2px; }
+.helper-quotes { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.helper-quotes > span { font-size: 12px; color: var(--ink-muted); }
+.helper-quote { display: flex; flex-direction: column; gap: 2px; padding: 6px 9px; border-left: 3px solid var(--brand-500); background: var(--surface-sunken); border-radius: var(--radius-s); color: var(--ink); text-decoration: none; }
+.helper-quote:hover { background: var(--canvas); }
+.helper-quote__text { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.helper-quote__meta { font-size: 12px; color: var(--ink-muted); }
 .helper-cite {
   padding: 1px 7px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface);
   font: inherit; font-family: var(--font-mono); font-size: 12px; color: var(--ink-secondary); cursor: pointer;
@@ -2776,3 +2783,65 @@ html.booting body > #page { visibility: hidden; }
 :lang(zh-Hans) { line-break: strict; }
 :lang(zh-Hans) .login-brand__tagline { max-inline-size: 11em; letter-spacing: 0; line-height: 1.3; }
 :root[lang="zh-Hans"] { --font: "Microsoft YaHei UI", "Noto Sans SC", "PingFang SC", system-ui, sans-serif; }
+
+/* ---- Next steps (dashboard; kinds come from Java) ---- */
+.next-steps__list { list-style: none; }
+.next-step {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+.next-step:last-child { border-bottom: 0; }
+.next-step__text { flex: 1; min-width: 0; font-size: 14px; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; }
+.next-step .btn { flex-shrink: 0; }
+@media (max-width: 640px) { .next-step { flex-direction: column; align-items: flex-start; } }
+
+/* ---- Place new members (dashboard pop-up) ---- */
+.place-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; }
+.place-row__name { font-size: 13.5px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.place-row__name .muted { font-weight: 400; }
+@media (max-width: 520px) { .place-row { grid-template-columns: 1fr 1fr; } .place-row__name { grid-column: 1 / -1; } }
+
+/* ---- Manage departments (rename, add, remove) ---- */
+.modal__row--dept { grid-template-columns: 110px 1fr auto; }
+.modal__add { border-top: 1px solid var(--border); padding-top: 12px; margin-bottom: 14px; }
+.modal__add-row { display: flex; gap: 8px; margin-top: 4px; }
+.modal__add-row .input { flex: 1; min-width: 0; }
+.modal__hint { font-size: 12px; color: var(--ink-muted); line-height: 1.5; margin-top: 6px; }
+
+/* ---- Job title (free text next to a member's name; not a permission) ---- */
+.member__job { display: block; margin-top: 6px; }
+.input--sm { padding: 4px 8px; font-size: 13px; max-width: 220px; }
+.member__title { color: var(--ink-secondary); }
+.member-note--muted { color: var(--ink-muted); background: transparent; border: 1px dashed var(--border); }
+
+/* ---- Create account in steps (index.html) ---- */
+.reg-steps { list-style: none; display: flex; gap: 6px; margin: 0 0 18px; padding: 0; counter-reset: reg; }
+.reg-steps li {
+  flex: 1; counter-increment: reg; display: flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: var(--ink-muted); padding-top: 8px; border-top: 3px solid var(--border);
+}
+.reg-steps li::before {
+  content: counter(reg); width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 700; background: var(--surface-sunken); color: var(--ink-muted); flex-shrink: 0;
+}
+.reg-steps li.is-current { color: var(--ink); font-weight: 600; border-top-color: var(--brand-500); }
+.reg-steps li.is-current::before { background: var(--brand-500); color: var(--on-brand); }
+.reg-steps li.is-done { border-top-color: var(--brand-500); }
+.reg-steps li.is-done::before { content: '✓'; background: var(--surface-sunken); color: var(--brand-600); }
+.reg-purpose { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.reg-choice {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--surface);
+}
+.reg-choice:has(input:checked) { border-color: var(--brand-500); background: var(--surface-sunken); }
+.reg-choice input { margin-top: 3px; accent-color: var(--brand-500); }
+.reg-choice strong { display: block; font-size: 14px; }
+.reg-choice__desc { display: block; font-size: 12.5px; color: var(--ink-muted); line-height: 1.45; }
+.reg-nav { display: flex; gap: 8px; }
+.reg-nav .login-submit { flex: 1; }
+.field__hint { font-size: 12px; color: var(--ink-muted); margin-top: 4px; line-height: 1.45; }
+/* A section a "Next steps" link points at: a short outline so the eye finds it */
+.is-spotlit { outline: 2px solid var(--brand-500); outline-offset: 4px; border-radius: var(--radius-m); }
+@media (prefers-reduced-motion: no-preference) { .is-spotlit { transition: outline-color .3s var(--ease-out); } }
+.capture-action--end { display: flex; justify-content: flex-end; margin-top: var(--space-4); }

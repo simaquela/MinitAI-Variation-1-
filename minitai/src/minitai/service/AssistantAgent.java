@@ -41,7 +41,6 @@ public class AssistantAgent {
         { "dashboard", "Dashboard: Today's focus (overdue, due today, next 7 days), the board of open tasks per department, the Everyone / Mine switch, and the task panel (owner, activity, comments, edit for managers)." },
         { "transcribe", "New meeting (managers only): record with the microphone, paste or upload a transcript; ILMU AI drafts minutes and tasks that the manager reviews, gives owners and approves." },
         { "history", "Meeting history: every saved meeting with minutes, participants and task outcomes; export a meeting report; Share a follow-up message (copy, WhatsApp, e-mail, team channel)." },
-        { "ask", "Ask MinitAI: search what was said in past meetings, answered with the meeting and task ids as sources." },
         { "insights", "Insights: completion rate, on-time rate, overdue tasks and average days to finish per department and per person, and how much of each recent meeting's actions are done; export the summary report." },
         { "team", "Team: the #general channel with @mentions, members and roles, the invite code (managers); create a team or join one with an invite code." },
     };
@@ -81,6 +80,9 @@ public class AssistantAgent {
     public AssistantAgent(AIHelper aiHelper) {
         this.aiHelper = aiHelper;
     }
+
+    /** Name of the AI model behind the answers (shown under each reply). */
+    public String modelName() { return aiHelper.getModel(); }
 
     /** Checks the question: 1-500 characters (a highlighted text may come with a short question). */
     public static String validate(String question) throws InvalidQuestionException {
@@ -620,8 +622,9 @@ public class AssistantAgent {
                 sb.append(shown++ > 0 ? "; " : "").append(ids[k]).append(" \"").append(title).append('"');
                 r.addCite(ids[k], title);
             }
-            r.setText(sb.append(ms ? ". Tanya MinitAI boleh mencari dalam minit penuh." : ". Ask MinitAI can search the full minutes.").toString());
-            r.addLink("ask");
+            r.setText(sb.append(ms ? ". Tanya saya apa yang dikatakan dalam mesyuarat (contohnya \"apa keputusan mesyuarat terakhir?\") untuk petikan tepat."
+                                   : ". Ask me what was said in a meeting (for example \"what did we decide in the last meeting?\") to get the exact words.").toString());
+            r.addLink("history");
         } else {
             r.setText(ms ? "Saya boleh beritahu apa perlu dibuat seterusnya, apa yang lewat, siapa memegang tugasan, sejauh mana jabatan penuh dan kemajuan pasukan. Saya juga boleh menandakan tugasan selesai, memilih pemilik, mengingatkan seseorang di saluran dan berkongsi susulan mesyuarat; anda sahkan setiap satu."
                          : "I can tell you what to do next, what is overdue, who owns what, how full each department is and how the team is doing. I can also mark tasks done, pick owners, remind people in the channel and share a meeting's follow-up; you confirm each one.");

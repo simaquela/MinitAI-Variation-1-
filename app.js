@@ -88,10 +88,37 @@ const MinitAIDepts = {
       .catch(() => { /* server unreachable — cached/DEFAULTS stay in use */ });
   },
 
+  /** Fetches the list now and waits for it (used after adding or removing a department). */
+  async load() {
+    try {
+      const res = await fetch(`${this.API}/api/departments?username=${encodeURIComponent(MinitAI.username() || '')}`);
+      const data = res.ok ? await res.json() : null;
+      if (data && Array.isArray(data.departments) && data.departments.length) {
+        this.cache = data.departments.map(d => ({ routingKey: d.routingKey || d.name, name: d.name || d.routingKey }));
+        this.fetchedAt = Date.now();
+        window.dispatchEvent(new CustomEvent('minitai:deptschange', { detail: { departments: this.cache } }));
+      }
+    } catch { /* keep the cached list */ }
+    return this.list();
+  },
+
   /** Force-drop the cache so the next list() refetches. */
   invalidate() {
     this.cache = null;
     this.fetchedAt = 0;
+  },
+
+  /** Adds (POST /api/departments/add) or removes (…/remove) a department; resolves {ok, message?}. */
+  change(path, body) {
+    return fetch(`${this.API}/api/departments/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ username: MinitAI.username() }, body)),
+    }).then(async res => {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) { this.invalidate(); return { ok: true, name: data.name }; }
+      return { ok: false, message: data.message || `HTTP ${res.status}` };
+    }).catch(() => ({ ok: false, message: 'Could not reach the Java server.' }));
   },
 
   /** Renames a department via the Java backend; resolves {ok, message?}. */
@@ -587,6 +614,7 @@ function renderShell(activeId) {
         <a class="topbar__brand" href="dashboard.html"><img class="topbar__mark" src="art/icon.svg" alt="" width="30" height="30" /><span>MinitAI</span></a>
         <div class="topbar__right">
           <span class="status-pill" id="aiStatusPill" title="ILMU AI status"><span class="status-pill__dot"></span> <span id="aiStatusText">ILMU AI…</span></span>
+          <button type="button" class="theme-toggle" id="helpTourBtn" data-i18n-title="shell.nav.tour" title="${escapeAttr(t('shell.nav.tour'))}" aria-label="${escapeAttr(t('shell.nav.tour'))}" onclick="MinitAITour.start(true)">${ICONS.help}</button>
           <button type="button" class="theme-toggle" id="themeToggleBtn" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle(event)">${ICONS.moon}</button>
           <div class="lang-switch" role="group" data-i18n-title="shell.lang.aria" title="Interface language">
             <button type="button" class="lang-switch__btn" data-lang-btn="en" onclick="MinitAILang.setLang('en')">EN</button>
@@ -641,7 +669,6 @@ function renderShell(activeId) {
             <div class="sidebar__group">
               ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
               ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}
-              ${navLink('ask', 'ask', 'shell.nav.ask', 'Ask MinitAI', 'ask.html')}
             </div>
             <div class="sidebar__group">
               ${navLink('team', 'chat', 'shell.nav.team', 'Team', 'team.html').replace('</a>', '<span class="nav-badge" id="teamBadge" hidden></span></a>')}
@@ -864,7 +891,7 @@ const MinitAIWorkspaces = {
         if (!w || w.id === cur.id) { this.toggleMenu(false); return; }
         // stay on the same kind of page; the team page needs a team
         const page = location.pathname.split('/').pop() || 'dashboard.html';
-        const keep = ['dashboard.html', 'history.html', 'ask.html', 'team.html', 'transcribe.html', 'insights.html', 'work.html'];
+        const keep = ['dashboard.html', 'history.html', 'team.html', 'transcribe.html', 'insights.html', 'work.html'];
         let target = keep.includes(page) ? page : 'dashboard.html';
         if (target === 'transcribe.html' && !w.canManage) target = 'dashboard.html';
         MinitAI.switchWorkspace(w, target);
@@ -929,6 +956,23 @@ const MinitAIPeople = {
       this.data = { people: [], assignable: false };
     }
     return this.data;
+  },
+  /**
+   * <option>s for an owner select: grouped by department (as Java reports it),
+   * management first, people without a department disabled with a reason.
+   */
+  options(people, selected) {
+    const esc = escapeHtmlApp;
+    const groups = new Map();
+    for (const p of people) {
+      const key = p.unplaced ? '~' : (p.departmentName || '');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    }
+    const order = [...groups.keys()].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a === '~' ? 1 : b === '~' ? -1 : a.localeCompare(b)));
+    const opt = (p) => `<option value="${escapeAttr(p.username)}" ${p.username === selected ? 'selected' : ''} ${p.eligible === false ? 'disabled' : ''}>${esc(p.fullName)}${p.jobTitle ? ' · ' + esc(p.jobTitle) : ''}${p.isYou ? ' ' + esc(t('team.you')) : ''}${p.unplaced ? ' · ' + esc(t('owner.noDept')) : ''}</option>`;
+    if (order.length === 1 && order[0] === '') return people.map(opt).join(''); // no departments (personal, sample)
+    return order.map(key => `<optgroup label="${escapeAttr(key === '' ? t('ws.role.admin') : key === '~' ? t('owner.noDeptGroup') : key)}">${groups.get(key).map(opt).join('')}</optgroup>`).join('');
   },
   name(username) {
     const p = (this.data?.people || []).find(x => x.username.toLowerCase() === String(username || '').toLowerCase());
@@ -1045,6 +1089,8 @@ const MinitAIComments = {
         if (data.task) {
           this.task = data.task;
           this.overlay.querySelector('#commentsTitle').textContent = data.task.title;
+          // the department can change (a task follows its new owner)
+          this.overlay.querySelector('.modal__sub').innerHTML = `${escapeHtmlApp(data.task.taskId)} · ${escapeHtmlApp(data.task.department || '')} · ${MinitAI.dueChip(data.task)}`;
           this.overlay.querySelector('#editBtn').hidden = !(data.canManage && MinitAI.canEdit());
           await MinitAIWork.render(overlay.querySelector('#workBox'), data.task, async () => {
             if (this.overlay !== overlay) { onChange?.(); return; }
@@ -1162,11 +1208,13 @@ const MinitAIComments = {
     const ownerName = task.assignee ? (task.assigneeName || task.assignee) : t('owner.none');
     let control = `<span class="task-panel__owner-name">${escapeHtmlApp(ownerName)}</span>`;
     if (MinitAI.canEdit() && canManage) {
-      control = `<select class="select" id="ownerSelect" aria-label="${escapeAttr(t('owner.label'))}">
+      // everyone, grouped by department; picking someone from another department
+      // moves the task there with them (Java re-checks and moves it on save)
+      control = `<select class="select" id="ownerSelect" aria-label="${escapeAttr(t('owner.label'))}" aria-describedby="ownerHint">
           <option value="">${escapeHtmlApp(t('owner.none'))}</option>
-          ${people.people.map(p => `<option value="${escapeAttr(p.username)}" ${p.username === task.assignee ? 'selected' : ''}>${escapeHtmlApp(p.fullName)}${p.isYou ? ' ' + escapeHtmlApp(t('team.you')) : ''}</option>`).join('')}
-        </select>`;
-    } else if (MinitAI.canEdit() && !task.assignee && people.people.some(p => p.isYou)) {
+          ${MinitAIPeople.options(people.people, task.assignee)}
+        </select><span class="task-panel__hint" id="ownerHint" hidden></span>`;
+    } else if (MinitAI.canEdit() && !task.assignee && people.people.some(p => p.isYou && !p.movesTask && !p.unplaced)) {
       control += ` <button type="button" class="link-btn" data-owner="${escapeAttr(me)}">${escapeHtmlApp(t('owner.take'))}</button>`;
     } else if (MinitAI.canEdit() && MinitAI.isMine(task)) {
       control += ` <button type="button" class="link-btn link-btn--muted" data-owner="">${escapeHtmlApp(t('owner.giveBack'))}</button>`;
@@ -1179,12 +1227,28 @@ const MinitAIComments = {
         body: JSON.stringify({ username: me, taskId: task.taskId, assignee: username }),
       });
       if (!res.ok) { await MinitAI.showApiError(res, t('owner.err')); return; }
+      const saved = await res.json().catch(() => ({}));
       this.changed = true;
-      showToast({ title: t('owner.saved'), message: '', type: 'success', timeout: 3000 });
+      const person = people.people.find(p => p.username === username);
+      const moved = saved.department && saved.department !== task.department;
+      // say what happens next: where the task is now and where its owner finds it
+      showToast({
+        title: username ? t('owner.assignedTo', { name: person ? person.fullName : username }) : t('owner.saved'),
+        message: moved ? escapeHtmlApp(t('owner.movedTo', { dept: saved.department })) : '',
+        type: 'success', timeout: 7000,
+      });
       await this.reload();
     };
     const select = row.querySelector('#ownerSelect');
-    if (select) select.addEventListener('change', () => assign(select.value));
+    if (select) {
+      const hint = row.querySelector('#ownerHint');
+      select.addEventListener('change', () => {
+        const p = people.people.find(x => x.username === select.value);
+        hint.hidden = !(p && p.movesTask);
+        if (p && p.movesTask) hint.textContent = t('owner.willMove', { dept: p.departmentName });
+        assign(select.value);
+      });
+    }
     row.querySelectorAll('[data-owner]').forEach(b => b.addEventListener('click', () => assign(b.getAttribute('data-owner'))));
   },
 
@@ -1549,7 +1613,6 @@ const MinitAITour = {
         body: manager && !personal ? 'tour.submissions.manager' : employee ? 'tour.submissions.employee' : 'tour.submissions.overview' },
       { target: '[data-nav="history"]', title: 'shell.nav.history',
         body: guest ? 'tour.history.guest' : 'tour.history.body' },
-      { target: '[data-nav="ask"]', title: 'shell.nav.ask', body: 'tour.ask.body' },
       { target: '[data-nav="team"]', title: 'shell.nav.team',
         body: guest ? 'tour.team.bodyGuest' : !personal && MinitAI.canAdminister() ? 'tour.team.admin' : 'tour.team.body' },
       { target: '[data-nav="insights"]', title: 'shell.nav.insights',
@@ -1803,6 +1866,11 @@ const MinitAIHelper = {
     window.addEventListener('minitai:langchange', () => { this.renderText(); this.renderLog(); });
     this.renderText();
     this.initSelection();
+    // old "Ask MinitAI" links land here (ask.html redirects to #ask): open the chat
+    if (location.hash === '#ask') {
+      history.replaceState(null, '', location.pathname + location.search);
+      this.toggle(true);
+    }
   },
 
   /* Static words in the current language. */
@@ -1873,10 +1941,10 @@ const MinitAIHelper = {
 
   /* Starter questions that fit the person's role here (sent in the current language). */
   suggestions() {
-    if (MinitAI.isGuest()) return ['helper.q.overdue', 'helper.q.team', 'helper.q.app', 'helper.q.share'];
-    if (MinitAI.isEmployee()) return ['helper.q.today', 'helper.q.mine', 'helper.q.week', 'helper.q.channel'];
-    if (MinitAI.canManage()) return ['helper.q.overdue', 'helper.q.owners', 'helper.q.full', 'helper.q.team'];
-    return ['helper.q.today', 'helper.q.week', 'helper.q.take', 'helper.q.channel'];
+    if (MinitAI.isGuest()) return ['helper.q.overdue', 'helper.q.meeting', 'helper.q.team', 'helper.q.app'];
+    if (MinitAI.isEmployee()) return ['helper.q.today', 'helper.q.mine', 'helper.q.meeting', 'helper.q.channel'];
+    if (MinitAI.canManage()) return ['helper.q.overdue', 'helper.q.owners', 'helper.q.meeting', 'helper.q.full'];
+    return ['helper.q.today', 'helper.q.week', 'helper.q.meeting', 'helper.q.channel'];
   },
 
   renderLog() {
@@ -1902,7 +1970,7 @@ const MinitAIHelper = {
     if (m.role === 'user') {
       return `<div class="hmsg hmsg--me">${m.quote ? `<blockquote class="hmsg__quote">${esc(m.quote)}</blockquote>` : ''}<p>${esc(m.text)}</p></div>`;
     }
-    const pages = { dashboard: 'shell.nav.dashboard', transcribe: 'shell.nav.newMeeting', history: 'shell.nav.history', ask: 'shell.nav.ask', insights: 'shell.nav.insights', team: 'shell.nav.team' };
+    const pages = { dashboard: 'shell.nav.dashboard', transcribe: 'shell.nav.newMeeting', history: 'shell.nav.history', insights: 'shell.nav.insights', team: 'shell.nav.team' };
     const links = (m.links || []).filter(p => pages[p]).map(p =>
       `<a class="btn btn--subtle btn--sm helper-link" href="${p}.html">${esc(t(pages[p]))} →</a>`).join('');
     const actions = (m.actions || []).map((a, k) => {
@@ -1912,12 +1980,17 @@ const MinitAIHelper = {
     }).join('');
     const cites = (m.cites || []).map(c =>
       `<button type="button" class="helper-cite" data-cite="${escapeAttr(c.id)}" data-title="${escapeAttr(c.title)}" title="${escapeAttr(c.title)}">${esc(c.id)}</button>`).join('');
+    // exact transcript lines (copied by Java from the saved meeting, not written by the AI)
+    const quotes = (m.quotes || []).map(q => `<a class="helper-quote" href="history.html?meeting=${encodeURIComponent(q.meetingId)}">
+        <span class="helper-quote__text">“${esc(q.text)}”</span>
+        <span class="helper-quote__meta">${q.speaker ? esc(q.speaker) + ' · ' : ''}${esc(q.meetingTitle)} · ${esc(t('ask.quoteLine', { id: q.meetingId, n: q.line }))}</span></a>`).join('');
     const how = m.method === 'ai' ? t('helper.how.ai', { model: m.model || 'ILMU AI' }) : t('helper.how.rules');
     return `<div class="hmsg hmsg--bot">
       ${m.fallbackMessage ? `<p class="hmsg__fallback">${ICONS.info}<span>${esc(t('helper.fallback'))}</span></p>` : ''}
       <p>${esc(m.text)}</p>
       ${actions ? `<div class="helper-actions">${actions}</div>` : ''}
       ${links ? `<div class="helper-links">${links}</div>` : ''}
+      ${quotes ? `<div class="helper-quotes"><span>${esc(t('helper.said'))}</span>${quotes}</div>` : ''}
       ${cites ? `<div class="helper-cites"><span>${esc(t('helper.sources'))}</span>${cites}</div>` : ''}
       <span class="hmsg__how">${esc(how)}</span></div>`;
   },
@@ -2099,7 +2172,7 @@ const MinitAIHelper = {
 };
 
 function syncThemeToggle() {
-  document.querySelectorAll('.theme-toggle').forEach((btn) => {
+  document.querySelectorAll('.theme-toggle:not(#helpTourBtn)').forEach((btn) => {
     const dark = MinitAITheme.theme === 'dark';
     btn.innerHTML = dark ? ICONS.sun : ICONS.moon;
     btn.title = dark ? t('shell.theme.light') : t('shell.theme.dark');
@@ -2190,16 +2263,24 @@ function openDepartmentRenameModal() {
   overlay.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="deptRenameTitle">
       <h2 class="modal__title" id="deptRenameTitle">${t('dept.rename.title')}</h2>
-      <p class="modal__sub">${t('dept.rename.sub')}</p>
       <div class="modal__rows">
         ${depts.map(d => `
-          <div class="modal__row" data-key="${escapeAttr(d.routingKey)}">
+          <div class="modal__row modal__row--dept" data-key="${escapeAttr(d.routingKey)}">
             <span class="modal__row-key" title="${escapeAttr(t('dept.rename.keyHint'))}">${escapeHtmlApp(d.routingKey)}</span>
             <input class="input modal__row-input" data-key="${escapeAttr(d.routingKey)}"
-              value="${escapeAttr(d.name)}" maxlength="30"
+              value="${escapeAttr(d.name)}" maxlength="30" aria-label="${escapeAttr(t('dept.nameOf', { name: d.name }))}"
               placeholder="${escapeAttr(d.routingKey)}" />
+            <button type="button" class="icon-btn icon-btn--delete" data-remove="${escapeAttr(d.routingKey)}"
+              title="${escapeAttr(t('dept.remove', { name: d.name }))}" aria-label="${escapeAttr(t('dept.remove', { name: d.name }))}" ${depts.length <= 1 ? 'disabled' : ''}>${ICONS.trash}</button>
           </div>`).join('')}
       </div>
+      <form class="modal__add" id="deptAddForm">
+        <label class="task-row__label" for="deptAddInput">${t('dept.add.label')}</label>
+        <div class="modal__add-row">
+          <input class="input" id="deptAddInput" maxlength="30" placeholder="${escapeAttr(t('dept.add.ph'))}" />
+          <button type="submit" class="btn btn--subtle">${ICONS.plus}<span>${t('dept.add.btn')}</span></button>
+        </div>
+      </form>
       <div class="modal__error" id="deptRenameError" hidden></div>
       <div class="modal__actions">
         <button type="button" class="btn btn--subtle" id="deptRenameCancel">${t('dept.rename.cancel')}</button>
@@ -2212,6 +2293,26 @@ function openDepartmentRenameModal() {
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   overlay.querySelector('#deptRenameCancel').addEventListener('click', close);
   overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+
+  // add / remove happen at once (Java checks the rules); then the list reopens fresh
+  const changed = async (result, toastKey) => {
+    const errBox = overlay.querySelector('#deptRenameError');
+    if (!result.ok) { errBox.textContent = result.message; errBox.hidden = false; return; }
+    showToast({ title: t(toastKey, { name: result.name || '' }), message: '', type: 'success', timeout: 4000 });
+    await MinitAIDepts.load();
+    openDepartmentRenameModal();
+  };
+  overlay.querySelector('#deptAddForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = overlay.querySelector('#deptAddInput').value.trim();
+    if (!name) { overlay.querySelector('#deptAddInput').focus(); return; }
+    await changed(await MinitAIDepts.change('add', { name }), 'dept.add.done');
+  });
+  overlay.querySelectorAll('[data-remove]').forEach(btn => btn.addEventListener('click', async () => {
+    const d = depts.find(x => x.routingKey === btn.dataset.remove);
+    if (!window.confirm(t('dept.remove.confirm', { name: d ? d.name : btn.dataset.remove }))) return;
+    await changed(await MinitAIDepts.change('remove', { routingKey: btn.dataset.remove }), 'dept.remove.done');
+  }));
 
   overlay.querySelector('#deptRenameSave').addEventListener('click', async () => {
     const saveBtn = overlay.querySelector('#deptRenameSave');

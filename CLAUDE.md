@@ -6,8 +6,11 @@ code MUST satisfy and the project conventions. Deadline: **11:00 pm, 10 Dec 2026
 
 ## What the app is
 MinitAI turns Bahasa Melayu / English / Manglish / Chinese meetings (live mic via ILMU ASR,
-pasted or uploaded `.txt`) into formal minutes and department tasks
-(Marketing, Finance, Engineering, Operations), reviewed by a human before saving.
+pasted or uploaded `.txt`) into formal minutes and department tasks, reviewed by a human before saving. A company
+starts with Marketing, Finance, Engineering, Operations; management adds / removes departments
+(`FileManager.addDepartment` / `removeDepartment`: 1-30 chars, unique, at most 20, never one
+that still has tasks or people, at least one kept). AI routing matches the company's own list
+(`IlmuAiService.matchDepartment`), never a hard-coded four.
 - Java backend: `minitai/src/minitai/` (HTTP server on port from `config.txt`, default 8090)
 - Web GUI served by the backend: `minitai/frontend/`
 - Chrome side-panel extension: `minitai/chrome-extension/`
@@ -93,8 +96,21 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
 - Tasks have real dates: `tasks.txt` columns 10-11 are `dueDate|completedDate` (yyyy-MM-dd).
   Overdue / due-soon logic lives in `Task` (`getDaysLeft`, `getDueBucket`); the GUI only
   formats the Java fields. Follow-ups (`FollowUpDetector`) close earlier tasks only after
-  the host confirms them on review. "Ask MinitAI" (`MeetingAssistant`) answers only from
-  the user's own data via `AIHelper.ask()`.
+  the host confirms them on review. There is no separate "Ask MinitAI" page any more
+  (`ask.html` redirects to `dashboard.html#ask`): Lambtae's `WorkspaceService.askAssistant` sends
+  meeting questions (`MeetingAssistant.isMeetingQuestion`) to `MeetingAssistant`, which answers only
+  from the user's own data via `AIHelper.ask()` and returns transcript quotes; everything else goes
+  to `AssistantAgent`.
+- **Task follows its owner**: pick the person first. `assignTask`, `commit` and `suggestOwners`
+  move a task into its owner's home department (people without a department cannot own tasks).
+  `/api/people` returns everyone with `department`, `departmentName`, `jobTitle`, `unplaced`,
+  `eligible`, `movesTask`; the web review and the extension group owners by department from it.
+- **Positions vs job titles**: the three permission levels stay (`CompanyRole`); each member also
+  has a free-text job title (`team_members.txt` column 7, set by management or the member).
+- **Guidance**: the dashboard's "Next steps" come from Java (`NextStep`, `WorkspaceService.nextSteps`,
+  at most 3 per user). Sign-up is three steps (account, password, how you will use MinitAI: run a
+  team / join with a code / just me). The tour starts on the first visit and the "?" button in the
+  top bar replays it. Keep the UI self-explanatory: no paragraphs explaining what a section does.
 - A department holds at most **5 PENDING** tasks (`DepartmentCapacityExceededException`);
   completed tasks do not count. Meeting titles are unique (`DuplicateMeetingException`).
 - Tasks have an owner (`tasks.txt` column 12 `assignee`, a username). Team managers assign
@@ -118,7 +134,8 @@ pasted or uploaded `.txt`) into formal minutes and department tasks
   (tasks grouped by the meeting they came from).
 - **Work review** (`Submission`, `Review` → `AIReview`/`HumanReview`, `ReviewCriteria`, `SubmissionReviewer`;
   `submissions.txt`, `reviews.txt`, `review_criteria.txt` per workspace; web page `frontend/work.html`,
-  NOT in the extension, which is for meeting capture only): the owner of a task (an unassigned task is taken on submit) hands in
+  NOT in the extension, which is for meeting capture plus its own draft review: copy transcript,
+  editable title and minutes, owner-first tasks, save to dashboard): the owner of a task (an unassigned task is taken on submit) hands in
   work; ILMU AI scores it against the department's criteria, the task and its meeting minutes (offline: Java
   keyword check); score >= `AIReview.PASS_SCORE` goes to a manager, else back with suggestions (the submitter
   may send it on anyway, flagged `forced`). Managers approve (task COMPLETED) or return it (feedback required).

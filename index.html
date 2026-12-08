@@ -54,38 +54,65 @@
           <span data-i18n="login.error.default">Please enter a valid email address and password.</span>
         </div>
 
-        <form id="loginForm">
-          <div class="field" id="fullNameField" style="display: none;">
+        <!-- Create account: three short steps (who you are, a password, how you will use MinitAI) -->
+        <ol class="reg-steps" id="regSteps" hidden>
+          <li data-step-dot="1"><span data-i18n="reg.step1">About you</span></li>
+          <li data-step-dot="2"><span data-i18n="reg.step2">Password</span></li>
+          <li data-step-dot="3"><span data-i18n="reg.step3">Your team</span></li>
+        </ol>
+
+        <form id="loginForm" novalidate>
+          <div class="field" id="fullNameField" data-step="1" style="display: none;">
             <label class="field__label" for="regFullName" data-i18n="login.label.fullname">Full Name</label>
             <input class="input" type="text" id="regFullName" data-i18n-placeholder="login.ph.fullname" placeholder="e.g. Nurul Aina binti Hassan" autocomplete="name" />
           </div>
 
-          <div class="field">
-            <label class="field__label" for="loginEmail" data-i18n="login.label.email">Email or Username</label>
-            <input class="input" type="text" id="loginEmail" data-i18n-placeholder="login.ph.email" placeholder="you@company.com.my" autocomplete="username" required />
+          <div class="field" data-step="1">
+            <label class="field__label" for="loginEmail" id="loginEmailLabel" data-i18n="login.label.email">Email or Username</label>
+            <input class="input" type="text" id="loginEmail" data-i18n-placeholder="login.ph.email" placeholder="you@company.com.my" autocomplete="username" required aria-describedby="usernameHint" />
+            <p class="field__hint" id="usernameHint" hidden data-i18n="reg.usernameHint">3 to 30 letters, digits, dots, dashes or underscores, no spaces. Teammates @mention you with it.</p>
           </div>
 
-          <div class="field">
+          <div class="field" data-step="2">
             <label class="field__label" for="loginPassword" data-i18n="login.label.password">Password</label>
             <input class="input" type="password" id="loginPassword" data-i18n-placeholder="login.ph.password" placeholder="••••••••" autocomplete="current-password" required />
           </div>
 
-          <div class="field" id="confirmPasswordField" style="display: none;">
+          <div class="field" id="confirmPasswordField" data-step="2" style="display: none;">
             <label class="field__label" for="regConfirmPassword" data-i18n="login.label.confirm">Confirm Password</label>
             <input class="input" type="password" id="regConfirmPassword" data-i18n-placeholder="login.ph.password" placeholder="••••••••" autocomplete="new-password" />
           </div>
 
-          <div class="field" id="roleField" style="display: none;">
-            <label class="field__label" for="loginRole" data-i18n="login.label.role">Role</label>
-            <select class="select" id="loginRole">
-              <option selected value="Meeting Host / Manager" data-i18n="login.role.host">Meeting Host / Manager</option>
-              <option value="Department Lead" data-i18n="login.role.lead">Department Lead</option>
-            </select>
-          </div>
+          <fieldset class="field reg-purpose" id="roleField" data-step="3" style="display: none;">
+            <legend class="field__label" data-i18n="reg.purpose">How will you use MinitAI?</legend>
+            <label class="reg-choice">
+              <input type="radio" name="purpose" value="run" checked />
+              <span><strong data-i18n="reg.run">I run a team</strong></span>
+            </label>
+            <label class="reg-choice">
+              <input type="radio" name="purpose" value="join" />
+              <span><strong data-i18n="reg.join">I am joining my team</strong></span>
+            </label>
+            <label class="reg-choice">
+              <input type="radio" name="purpose" value="solo" />
+              <span><strong data-i18n="reg.solo">Just me for now</strong></span>
+            </label>
+            <div class="field" id="companyRow">
+              <label class="field__label" for="regCompany" data-i18n="reg.company">Company name</label>
+              <input class="input" type="text" id="regCompany" maxlength="40" data-i18n-placeholder="reg.companyPh" placeholder="e.g. Kedai Kopi Aina Sdn Bhd" />
+            </div>
+            <div class="field" id="inviteRow" hidden>
+              <label class="field__label" for="regInvite" data-i18n="reg.invite">Invite code</label>
+              <input class="input" type="text" id="regInvite" maxlength="6" autocomplete="off" data-i18n-placeholder="reg.invitePh" placeholder="e.g. EGSUN6" />
+            </div>
+          </fieldset>
 
-          <button type="submit" class="btn btn--primary btn--lg login-submit" id="submitBtn">
-            <span data-i18n="login.submit">Sign in</span>
-          </button>
+          <div class="reg-nav">
+            <button type="button" class="btn btn--ghost btn--lg" id="backBtn" hidden data-i18n="reg.back">Back</button>
+            <button type="submit" class="btn btn--primary btn--lg login-submit" id="submitBtn">
+              <span data-i18n="login.submit">Sign in</span>
+            </button>
+          </div>
         </form>
 
         <div class="login-alternatives" id="switchModeLink"></div>
@@ -113,8 +140,12 @@
       password: document.getElementById('loginPassword'),
       confirmPasswordField: document.getElementById('confirmPasswordField'),
       confirmPassword: document.getElementById('regConfirmPassword'),
-      role: document.getElementById('loginRole'),
       roleField: document.getElementById('roleField'),
+      steps: document.getElementById('regSteps'),
+      back: document.getElementById('backBtn'),
+      company: document.getElementById('regCompany'),
+      invite: document.getElementById('regInvite'),
+      usernameHint: document.getElementById('usernameHint'),
       submitBtn: document.getElementById('submitBtn'),
       switchLink: document.getElementById('switchModeLink'),
     };
@@ -128,31 +159,62 @@
       els.error.classList.remove('is-visible');
     }
 
+    /* Create account in three steps; signing in shows the username + password fields only. */
+    let regStep = 1;
+    let registered = null; // the account, once Java created it (step 3 may then only retry the company part)
+    const purpose = () => document.querySelector('input[name="purpose"]:checked').value;
+
     function setRegisterMode(on) {
       registerMode = on;
+      regStep = 1;
       clearError();
-      els.fullNameField.style.display = on ? '' : 'none';
-      els.confirmPasswordField.style.display = on ? '' : 'none';
-      els.roleField.style.display = on ? '' : 'none';
       els.password.autocomplete = on ? 'new-password' : 'current-password';
       els.password.value = '';
       els.confirmPassword.value = '';
+      showStep();
       renderFormCopy();
       (on ? els.fullName : els.email).focus();
     }
 
+    function showStep() {
+      document.querySelectorAll('#loginForm [data-step]').forEach(el => {
+        const step = Number(el.dataset.step);
+        // sign in: username (step 1 field) and password (step 2 field), not the extras
+        const show = registerMode ? step === regStep
+          : (el.id !== 'fullNameField' && el.id !== 'confirmPasswordField' && el.id !== 'roleField');
+        el.style.display = show ? '' : 'none';
+      });
+      els.steps.hidden = !registerMode;
+      els.steps.querySelectorAll('[data-step-dot]').forEach(li => {
+        const n = Number(li.dataset.stepDot);
+        li.classList.toggle('is-current', n === regStep);
+        li.classList.toggle('is-done', n < regStep);
+        if (n === regStep) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+      });
+      els.back.hidden = !registerMode || regStep === 1 || !!registered;
+      els.usernameHint.hidden = !registerMode;
+      const p = purpose();
+      document.getElementById('companyRow').hidden = p !== 'run';
+      document.getElementById('inviteRow').hidden = p !== 'join';
+    }
+    document.querySelectorAll('input[name="purpose"]').forEach(r => r.addEventListener('change', () => { clearError(); showStep(); }));
+    els.back.addEventListener('click', () => { clearError(); regStep = Math.max(1, regStep - 1); showStep(); renderFormCopy(); });
+
     function renderFormCopy() {
       els.formTitle.textContent = registerMode ? t('login.title.create') : t('login.title');
-      els.formSub.textContent = registerMode ? t('login.sub.create') : t('login.sub');
-      els.submitBtn.textContent = registerMode ? t('login.submit.create') : t('login.submit');
-      els.email.placeholder = t(registerMode ? 'login.ph.email.create' : 'login.ph.email');
+      els.formSub.textContent = registerMode ? '' : t('login.sub');
+      els.formSub.hidden = registerMode;
+      els.submitBtn.textContent = !registerMode ? t('login.submit') : regStep < 3 ? t('reg.next') : t('login.submit.create');
+      document.getElementById('loginEmailLabel').textContent = t(registerMode ? 'reg.username' : 'login.label.email');
+      els.email.placeholder = t(registerMode ? 'reg.usernamePh' : 'login.ph.email');
       els.password.placeholder = t(registerMode ? 'login.ph.password.create' : 'login.ph.password');
       els.switchLink.innerHTML = `
         <p>${t(registerMode ? 'login.has.account' : 'login.new.here')}
           <button type="button" class="login-text-link" id="toggleRegister">${t(registerMode ? 'login.signin' : 'login.create.account')}</button>
         </p>
         <div class="login-alternatives__actions">
-          <button type="button" class="btn btn--subtle" id="demoLogin">${t('login.demo')}</button>
+          ${['localhost', '127.0.0.1'].includes(location.hostname)
+            ? `<button type="button" class="btn btn--subtle" id="demoLogin">${t('login.demo')}</button>` : ''}
           <button type="button" class="btn btn--subtle" id="guestLogin" aria-describedby="guestLoginHint">${t('login.guest')}</button>
         </div>
         <p id="guestLoginHint" class="muted">${t('login.guest.hint')}</p>`;
@@ -194,6 +256,11 @@
 
     /* Stores the account returned by the Java backend (/api/login or /api/register). */
     function doLogin(user) {
+      storeLogin(user);
+      window.location.href = 'dashboard.html';
+    }
+
+    function storeLogin(user) {
       MinitAI.login({
         username: user.username,
         sessionToken: user.sessionToken,
@@ -203,7 +270,6 @@
         canCreateTeams: !!user.canCreateTeams,
         workspace: user.workspace,
       });
-      window.location.href = 'dashboard.html';
     }
 
     /** POSTs JSON to the Java backend; returns {ok, data}. */
@@ -217,28 +283,70 @@
       return { ok: res.ok, data };
     }
 
+    /* Steps 1 and 2 only check that the fields are filled (and the two passwords
+     * match); every account rule is enforced by the Java backend on step 3. */
+    function nextStep() {
+      if (regStep === 1 && (!els.fullName.value.trim() || !els.email.value.trim())) {
+        return showError(t('reg.err.fill'));
+      }
+      if (regStep === 2) {
+        if (!els.password.value) return showError(t('reg.err.fill'));
+        if (els.password.value !== els.confirmPassword.value) return showError(t('login.err.pwmismatch'));
+      }
+      regStep++;
+      showStep();
+      renderFormCopy();
+      (regStep === 2 ? els.password : document.querySelector('input[name="purpose"]:checked')).focus();
+    }
+
+    /** Which step a Java registration error belongs to, so the person lands on the field to fix. */
+    function stepOf(message) {
+      const m = String(message || '').toLowerCase();
+      if (m.includes('password')) return 2;
+      if (m.includes('username') || m.includes('name')) return 1;
+      return 3;
+    }
+
     async function doRegister() {
-      const username = els.email.value.trim();
-      const password = els.password.value;
-      const confirm = els.confirmPassword.value;
-      const fullName = els.fullName.value.trim();
-      const role = els.role.value;
-
-      // Only the "passwords match" check stays in the browser; every other
-      // rule is enforced by the Java backend (InvalidRegistrationException).
-      if (password !== confirm) return showError(t('login.err.pwmismatch'));
-
+      const p = purpose();
+      if (p === 'run' && !els.company.value.trim()) { els.company.focus(); return showError(t('reg.err.company')); }
+      if (p === 'join' && !els.invite.value.trim()) { els.invite.focus(); return showError(t('reg.err.invite')); }
       els.submitBtn.disabled = true;
       els.submitBtn.textContent = t('login.submit.creating');
       try {
-        const { ok, data } = await postJson('/api/register', { username, password, fullName, role });
-        if (ok) { doLogin(data); return; }
-        showError(`${data.exception || 'Error'}: ${data.message || t('login.err.regfail')}`);
+        if (!registered) {
+          // "run" and "solo" may create companies; someone joining a team starts as a member
+          const role = p === 'join' ? 'Department Lead' : 'Meeting Host / Manager';
+          const { ok, data } = await postJson('/api/register', {
+            username: els.email.value.trim(), password: els.password.value, fullName: els.fullName.value.trim(), role,
+          });
+          if (!ok) {
+            regStep = stepOf(data.message);
+            showStep();
+            renderFormCopy();
+            return showError(`${data.message || t('login.err.regfail')}`);
+          }
+          registered = data;
+          storeLogin(data);
+          showStep(); // no going back once the account exists
+        }
+        // the company part, checked by Java (createTeam / joinTeam)
+        if (p !== 'solo') {
+          const res = await fetch(p === 'run' ? '/api/teams' : '/api/teams/join', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(p === 'run' ? { username: registered.username, name: els.company.value.trim() }
+              : { username: registered.username, code: els.invite.value.trim().toUpperCase() }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) return showError(`${data.message || t('login.err.regfail')} ${t('reg.err.retry')}`);
+          MinitAI.setWorkspace(data);
+        }
+        window.location.href = 'dashboard.html';
       } catch {
         showError(t('login.err.server'));
       } finally {
         els.submitBtn.disabled = false;
-        els.submitBtn.textContent = registerMode ? t('login.submit.create') : t('login.submit');
+        renderFormCopy();
       }
     }
 
@@ -256,11 +364,12 @@
     document.getElementById('loginForm').addEventListener('submit', (e) => {
       e.preventDefault();
       clearError();
-      if (registerMode) { doRegister(); return; }
+      if (registerMode) { if (regStep < 3) nextStep(); else doRegister(); return; }
       signIn(els.email.value.trim(), els.password.value);
     });
 
     // Initial switch-link copy + active-language highlight.
+    showStep();
     renderFormCopy();
     document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.getAttribute('data-lang-btn') === MinitAILang.lang);

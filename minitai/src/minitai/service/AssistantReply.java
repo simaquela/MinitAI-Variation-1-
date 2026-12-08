@@ -43,6 +43,11 @@ public class AssistantReply {
     private final String[] actionMeetingTitle = new String[MAX_ACTIONS];
     private int actionCount = 0;
 
+    // exact transcript lines behind a meeting answer (copied from meetings.txt, never written by the AI)
+    public static final int MAX_QUOTES = 4;
+    private final minitai.model.TranscriptQuote[] quotes = new minitai.model.TranscriptQuote[MAX_QUOTES];
+    private int quoteCount = 0;
+
     private final String[] cites = new String[MAX_CITES];
     private final String[] citeTitles = new String[MAX_CITES];
     private int citeCount = 0;
@@ -119,6 +124,14 @@ public class AssistantReply {
         citeTitles[citeCount] = nz(title);
         citeCount++;
     }
+
+    /** Adds one transcript line the answer is based on (at most MAX_QUOTES). */
+    public void addQuote(minitai.model.TranscriptQuote q) {
+        if (q != null && quoteCount < MAX_QUOTES) quotes[quoteCount++] = q;
+    }
+
+    public int getQuoteCount() { return quoteCount; }
+    public minitai.model.TranscriptQuote getQuote(int i) { return quotes[i]; }
 
     public int getCiteCount() { return citeCount; }
     public String getCite(int i) { return cites[i]; }

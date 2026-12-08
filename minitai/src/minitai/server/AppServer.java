@@ -204,6 +204,10 @@ public class AppServer {
             handleListDepartments(exchange);
         } else if ("/api/departments/rename".equals(path) && "POST".equals(method)) {
             handleRenameDepartment(exchange);
+        } else if ("/api/departments/add".equals(path) && "POST".equals(method)) {
+            handleAddDepartment(exchange);
+        } else if ("/api/departments/remove".equals(path) && "POST".equals(method)) {
+            handleRemoveDepartment(exchange);
         } else if ("/api/ai/analyze".equals(path) && "POST".equals(method)) {
             handleAnalyze(exchange);
         } else if ("/api/meetings/commit".equals(path) && "POST".equals(method)) {
@@ -238,6 +242,8 @@ public class AppServer {
             handleMembers(exchange);
         } else if ("/api/teams/members/role".equals(path) && "POST".equals(method)) {
             handleMemberRole(exchange);
+        } else if ("/api/teams/members/title".equals(path) && "POST".equals(method)) {
+            handleMemberTitle(exchange);
         } else if ("/api/teams/members/remove".equals(path) && "POST".equals(method)) {
             handleRemoveMember(exchange);
         } else if ("/api/teams/invite/reset".equals(path) && "POST".equals(method)) {
@@ -854,6 +860,19 @@ public class AppServer {
             cites.add(c);
         }
         res.put("cites", cites);
+        // exact transcript lines behind a meeting answer (copied from meetings.txt, not written by the AI)
+        Json quotes = Json.newArray();
+        for (int i = 0; i < r.getQuoteCount(); i++) {
+            minitai.model.TranscriptQuote q = r.getQuote(i);
+            Json o = Json.newObject();
+            o.put("meetingId", q.getMeetingId());
+            o.put("meetingTitle", q.getMeetingTitle());
+            o.put("line", q.getLineNo());
+            o.put("speaker", q.getSpeaker());
+            o.put("text", q.getText());
+            quotes.add(o);
+        }
+        res.put("quotes", quotes);
         return res;
     }
 
@@ -1057,6 +1076,19 @@ public class AppServer {
                 return;
             }
         }
+        // "What to do next": worked out in Java from the live data, shown as links
+        Json next = Json.newArray();
+        minitai.model.NextStep[] steps = workspace.nextSteps(user, ws);
+        for (int i = 0; i < steps.length; i++) {
+            Json s = Json.newObject();
+            s.put("kind", steps[i].getKind());
+            s.put("count", steps[i].getCount());
+            s.put("taskId", steps[i].getTaskId());
+            s.put("title", steps[i].getTitle());
+            s.put("names", steps[i].getNames());
+            next.add(s);
+        }
+        res.put("nextSteps", next);
         res.put("today", Task.today().toString());
         res.put("sampleData", Json.ofBool(data.isReadOnly()));
         res.put("workspace", workspaceToJson(user, ws));
@@ -1249,7 +1281,7 @@ public class AppServer {
 
         if (routingKey == null || routingKey.trim().isEmpty()) {
             trySendError(exchange, 400, "InvalidDepartmentNameException",
-                    "routingKey is required (Marketing, Finance, Engineering or Operations).");
+                    "routingKey is required (the department's key from GET /api/departments).");
             return;
         }
 
@@ -1262,6 +1294,44 @@ public class AppServer {
             res.put("ok", Json.ofBool(true));
             res.put("routingKey", renamed.getRoutingKey());
             res.put("name", renamed.getName());
+            sendJson(exchange, 200, res);
+        } catch (minitai.exception.DepartmentNotFoundException e) {
+            trySendError(exchange, 404, e);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    // ---------------- POST /api/departments/add and /remove ----------------
+
+    /** Body: {username, name}. Adds a department (management). */
+    private void handleAddDepartment(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = viewUser(exchange);
+            Department added = workspace.addDepartment(user, requestWorkspace(exchange, user, body),
+                    body == null ? null : body.getString("name"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("routingKey", added.getRoutingKey());
+            res.put("name", added.getName());
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** Body: {username, routingKey}. Removes an empty department (management). */
+    private void handleRemoveDepartment(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = viewUser(exchange);
+            Department removed = workspace.removeDepartment(user, requestWorkspace(exchange, user, body),
+                    body == null ? null : body.getString("routingKey"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("routingKey", removed.getRoutingKey());
+            res.put("name", removed.getName());
             sendJson(exchange, 200, res);
         } catch (minitai.exception.DepartmentNotFoundException e) {
             trySendError(exchange, 404, e);
@@ -1288,6 +1358,8 @@ public class AppServer {
 
         // Optional participant list: lets the AI attribute "Name: ..." lines to speakers.
         String[] participants = parseParticipants(body == null ? null : body.get("participants"));
+        // nobody typed the attendees: take them from the speaker labels ("Amir: ...")
+        if (participants.length == 0) participants = minitai.service.SpeakerNameDetector.labelledSpeakers(transcript, 12);
 
         AnalyzeResult result;
         Workspace ws;
@@ -1326,6 +1398,9 @@ public class AppServer {
             draft.put("dateNeedsReview", Json.ofBool(task.getDueDate().isEmpty()));
             tasks.add(draft);
         }
+        Json attendees = Json.newArray();
+        for (int p = 0; p < participants.length; p++) attendees.add(Json.ofString(participants[p]));
+        res.put("participants", attendees);
         res.put("tasks", tasks);
         // Earlier open tasks this meeting reports as finished (reviewer confirms on commit).
         Json followUps = Json.newArray();
@@ -1925,6 +2000,7 @@ public class AppServer {
             o.put("role", m.getRole());
             o.put("department", m.getDepartment());
             o.put("departmentName", workspace.departmentName(ws, m.getDepartment()));
+            o.put("jobTitle", m.getJobTitle());
             o.put("joinedDate", m.getJoinedDate());
             o.put("isOwner", Json.ofBool(team.isOwner(m.getUsername())));
             o.put("isYou", Json.ofBool(m.getUsername().equalsIgnoreCase(user.getUsername())));
@@ -1949,6 +2025,23 @@ public class AppServer {
             res.put("username", m.getUsername());
             res.put("role", m.getRole());
             res.put("department", m.getDepartment());
+            sendJson(exchange, 200, res);
+        } catch (Exception e) {
+            sendException(exchange, e);
+        }
+    }
+
+    /** Body: {username, member, title}. Sets a job title (management, or the member themself). */
+    private void handleMemberTitle(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        try {
+            User user = viewUser(exchange);
+            Workspace ws = requestWorkspace(exchange, user, body);
+            TeamMember m = workspace.setJobTitle(user, ws, body.getString("member"), body.getString("title"));
+            Json res = Json.newObject();
+            res.put("ok", Json.ofBool(true));
+            res.put("username", m.getUsername());
+            res.put("jobTitle", m.getJobTitle());
             sendJson(exchange, 200, res);
         } catch (Exception e) {
             sendException(exchange, e);
@@ -2052,15 +2145,29 @@ public class AppServer {
             trySendError(exchange, 404, new TaskNotFoundException(queryParam(exchange, "taskId")));
             return;
         }
-        String[][] people = forTask != null ? workspace.peopleOfDepartment(ws, forTask.getDepartmentName())
-                : deptParam != null && !deptParam.trim().isEmpty() ? workspace.peopleOfDepartment(ws, deptParam)
-                : workspace.peopleOf(ws);
+        // Everyone in the company, each with their department: a task follows the
+        // person it is given to, so a leader may pick anyone whose department they lead.
+        String[][] people = forTask == null && deptParam != null && !deptParam.trim().isEmpty()
+                ? workspace.peopleOfDepartment(ws, deptParam) : workspace.peopleOf(ws);
+        String taskDept = forTask == null ? "" : WorkspaceService.departmentKeyOf(ws, forTask);
         Json arr = Json.newArray();
         for (int i = 0; i < people.length; i++) {
+            String who = people[i][0];
+            String home = workspace.homeDepartmentOf(ws, who);
+            boolean unplaced = workspace.isUnplaced(ws, who);
+            boolean sameDept = forTask != null && workspace.canOwn(ws, who, taskDept);
+            // may this user give a task to them (moving it to their department when needed)?
+            boolean eligible = !unplaced && (home.isEmpty() || sameDept || ws.canLeadDepartment(user, home));
             Json o = Json.newObject();
-            o.put("username", people[i][0]);
+            o.put("username", who);
             o.put("fullName", people[i][1]);
-            o.put("isYou", Json.ofBool(people[i][0].equalsIgnoreCase(user.getUsername())));
+            o.put("isYou", Json.ofBool(who.equalsIgnoreCase(user.getUsername())));
+            o.put("department", home);
+            o.put("departmentName", home.isEmpty() ? "" : workspace.departmentName(ws, home));
+            o.put("jobTitle", workspace.jobTitleOf(ws, who));
+            o.put("unplaced", Json.ofBool(unplaced));
+            o.put("eligible", Json.ofBool(eligible));
+            o.put("movesTask", Json.ofBool(forTask != null && !unplaced && !sameDept));
             arr.add(o);
         }
         Json res = Json.newObject();

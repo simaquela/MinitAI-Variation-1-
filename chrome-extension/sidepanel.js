@@ -48,7 +48,7 @@ const SP_I18N = {
     'ui.backToTranscript': "Back to transcript",
     'ui.destination': "Save to {workspace}",
     'ui.web': "MinitAI web app",
-    'ui.webReview': "Review transcript in web app",
+    'ui.webReview': "Review in web app",
     'ui.tasksLink': "Open My Tasks",
     'ui.limitedTitle': "Meeting capture",
     'ui.limited': "Meeting capture is available in your Personal workspace.",
@@ -132,6 +132,18 @@ const SP_I18N = {
     'act.open': 'Open dashboard',
     'act.noTasks': 'No tasks detected. Edit the transcript and re-analyze.',
     'clear.btn': 'Clear transcript',
+    'act.copy': 'Copy',
+    'act.copied': 'Copied',
+    'err.copy': 'Could not copy. Select the text and press Ctrl+C.',
+    'rev.meetingTitle': 'Meeting title',
+    'rev.minutes': 'Minutes',
+    'rev.addTask': 'Add task',
+    'rev.removeTask': 'Remove task',
+    'rev.newTask': 'New task',
+    'owner.followed': 'Moved to {dept}',
+    'owner.noDept': 'no department',
+    'toast.saved': 'Saved {n} tasks to {workspace}.',
+    'act.openDashboard': 'Open dashboard',
     'clear.confirm': 'Clear the captured transcript and start a new session?',
     'err.emptyTranscript': 'Capture or paste a transcript before running ILMU AI analysis.',
     'err.nothing': 'Nothing to commit, run ILMU AI analysis first.',
@@ -191,7 +203,7 @@ const SP_I18N = {
     'ui.backToTranscript': "Kembali ke transkrip",
     'ui.destination': "Simpan ke {workspace}",
     'ui.web': "Aplikasi web MinitAI",
-    'ui.webReview': "Semak transkrip dalam aplikasi web",
+    'ui.webReview': "Semak dalam aplikasi web",
     'ui.tasksLink': "Buka Tugasan Saya",
     'ui.limitedTitle': "Rakaman mesyuarat",
     'ui.limited': "Rakaman mesyuarat tersedia dalam ruang kerja Peribadi anda.",
@@ -275,6 +287,18 @@ const SP_I18N = {
     'act.open': 'Buka papan pemuka',
     'act.noTasks': 'Tiada tugas dikesan. Sunting transkrip dan analisis semula.',
     'clear.btn': 'Kosongkan transkrip',
+    'act.copy': 'Salin',
+    'act.copied': 'Disalin',
+    'err.copy': 'Tidak dapat menyalin. Pilih teks dan tekan Ctrl+C.',
+    'rev.meetingTitle': 'Tajuk mesyuarat',
+    'rev.minutes': 'Minit',
+    'rev.addTask': 'Tambah tugas',
+    'rev.removeTask': 'Buang tugas',
+    'rev.newTask': 'Tugas baharu',
+    'owner.followed': 'Dipindah ke {dept}',
+    'owner.noDept': 'tiada jabatan',
+    'toast.saved': '{n} tugas disimpan ke {workspace}.',
+    'act.openDashboard': 'Buka papan pemuka',
     'clear.confirm': 'Kosongkan transkrip yang dirakam dan mulakan sesi baharu?',
     'err.emptyTranscript': 'Rakam atau tampal transkrip sebelum menjalankan analisis ILMU AI.',
     'err.nothing': 'Tiada apa-apa untuk dikomit, jalankan analisis ILMU AI dahulu.',
@@ -334,7 +358,7 @@ const SP_I18N = {
     'ui.backToTranscript': "返回转录文本",
     'ui.destination': "保存到{workspace}",
     'ui.web': "MinitAI 网页应用",
-    'ui.webReview': "在网页应用中审阅转录文本",
+    'ui.webReview': "在网页中审阅",
     'ui.tasksLink': "打开我的任务",
     'ui.limitedTitle': "会议记录",
     'ui.limited': "你可以在个人工作区记录会议。",
@@ -418,6 +442,18 @@ const SP_I18N = {
     "act.open": "打开仪表板",
     "act.noTasks": "没有找到任务。修改会议记录后重新分析。",
     "clear.btn": "清除转录文本",
+    'act.copy': '复制',
+    'act.copied': '已复制',
+    'err.copy': '无法复制，请选中文本后按 Ctrl+C。',
+    'rev.meetingTitle': '会议标题',
+    'rev.minutes': '会议纪要',
+    'rev.addTask': '添加任务',
+    'rev.removeTask': '删除任务',
+    'rev.newTask': '新任务',
+    'owner.followed': '已移到{dept}',
+    'owner.noDept': '未分配部门',
+    'toast.saved': '已保存 {n} 个任务到{workspace}。',
+    'act.openDashboard': '打开仪表板',
     "clear.confirm": "要清除已记录的内容并开始新的一场吗？",
     "err.emptyTranscript": "在进行 ILMU AI 分析前，请先记录或粘贴会议记录。",
     "err.nothing": "没有可保存的内容，请先进行 ILMU AI 分析。",
@@ -597,7 +633,12 @@ const els = {
   dashboardLabel: document.getElementById('dashboardLabel'),
   clearBtn: document.getElementById('clearBtn'),
   handoffActions: document.getElementById('handoffActions'),
-  sendLink: document.getElementById('sendLink'),
+  copyTranscriptBtn: document.getElementById('copyTranscriptBtn'),
+  meetingTitleInput: document.getElementById('meetingTitleInput'),
+  minutesBox: document.getElementById('minutesBox'),
+  minutesText: document.getElementById('minutesText'),
+  copyMinutesBtn: document.getElementById('copyMinutesBtn'),
+  addTaskBtn: document.getElementById('addTaskBtn'),
   webReviewLink: document.getElementById('webReviewLink'),
 };
 
@@ -767,9 +808,9 @@ async function refreshPeople() {
   const workspace = panelUser?.workspace;
   if (!key || !workspace?.canManage) return;
   try {
-    const department = workspace.role === 'SUPERVISOR' ? workspace.departmentName || workspace.department : '';
-    const query = department ? '?department=' + encodeURIComponent(department) : '';
-    const response = await fetch(API_BASE + '/api/people' + query);
+    // Everyone, each with their department and whether this user may give
+    // them a task (Java decides "eligible"); the task follows its owner.
+    const response = await fetch(API_BASE + '/api/people');
     if (!response.ok) return;
     const data = await response.json();
     if (draftScope() !== key || panelUser.workspace !== workspace) return;
@@ -1894,6 +1935,7 @@ els.analyzeBtn.addEventListener('click', async () => {
     const rawTasks = data.tasks || [];
     tasks = rawTasks.map(normalizeTask);
     session.formalMinutes = data.formalMinutes || '';
+    if (!session.meetingTitle) session.meetingTitle = sessionTitle();
     session.taskRows = tasks;
     session.analysisNotice = data.fallbackMessage || '';
     saveSession();
@@ -1928,13 +1970,42 @@ function normalizeTask(t) {
     department: department || '',
     type: TYPES.includes(mappedType) ? mappedType : 'RoutineTask',
     deadlineDays,
-    dueDate: t.dueDate || '',
+    dueDate: t.dueDate || addDaysIso(deadlineDays),
+    dateGuessed: !t.dueDate || Boolean(t.dateNeedsReview),
     assignee: t.assignee || '',
     evidence: t.evidence || '',
     evidenceLine: t.evidenceLine,
     // User-editable working notes ("how the task should be done").
     notes: t.notes || '',
   };
+}
+
+function addDaysIso(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + (Number(days) || 7));
+  return d.toLocaleDateString('en-CA');
+}
+
+function daysUntil(iso) {
+  const due = new Date(iso + 'T00:00:00');
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.max(1, Math.round((due - today) / 86400000));
+}
+
+/* Owner <option>s grouped by department as Java reports them: management
+ * first, people without a department last and disabled. */
+function ownerOptions(selected) {
+  const groups = new Map();
+  for (const p of panelPeople) {
+    const key = p.unplaced ? '~' : (p.departmentName || '');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  const opt = p => `<option value="${escapeHtml(p.username)}" ${p.username === selected ? 'selected' : ''} ${p.eligible === false ? 'disabled' : ''}>${escapeHtml(p.fullName)}${p.jobTitle ? ' · ' + escapeHtml(p.jobTitle) : ''}${p.unplaced ? ' · ' + escapeHtml(tt('owner.noDept')) : ''}</option>`;
+  const keys = [...groups.keys()].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a === '~' ? 1 : b === '~' ? -1 : a.localeCompare(b)));
+  if (keys.length === 1 && keys[0] === '') return panelPeople.map(opt).join('');
+  return keys.map(k => `<optgroup label="${escapeHtml(k === '' ? tt('ui.roleAdmin').split(' · ')[0] : k === '~' ? tt('owner.noDept') : k)}">${groups.get(k).map(opt).join('')}</optgroup>`).join('');
 }
 
 function renderTasks() {
@@ -1944,19 +2015,29 @@ function renderTasks() {
   els.taskCount.textContent = tasks.length;
   els.analysisNotice.hidden = !session.analysisNotice;
   els.analysisNotice.textContent = session.analysisNotice || '';
+  els.meetingTitleInput.value = session.meetingTitle || sessionTitle();
+  els.minutesBox.hidden = !session.formalMinutes;
+  if (els.minutesText.value !== (session.formalMinutes || '')) els.minutesText.value = session.formalMinutes || '';
 
   // NOTE: no inline onchange/onclick handlers here — extension pages enforce
-  // a Content Security Policy that BLOCKS inline event handlers (they were
-  // silently never fired, so panel edits to task rows were lost). Edits are
+  // a Content Security Policy that BLOCKS inline event handlers. Edits are
   // wired with delegated listeners on the list container instead.
   els.taskList.innerHTML = tasks.length
     ? tasks.map((t, i) => `
       <div class="sp-task-row" data-index="${i}">
+        <div class="sp-task-row__head">
+          <input class="sp-input sp-task-row__title" data-field="title" required maxlength="120" aria-label="${escapeHtml(tt('ui.taskTitle'))}" value="${escapeHtml(t.title)}" placeholder="${escapeHtml(tt('rev.newTask'))}" />
+          <button class="sp-icon-btn" type="button" data-remove title="${escapeHtml(tt('rev.removeTask'))}" aria-label="${escapeHtml(tt('rev.removeTask'))}">×</button>
+        </div>
+        ${t.evidence ? `<blockquote class="sp-evidence">“${escapeHtml(t.evidence)}”<cite>${escapeHtml(tt('cap.evidence', { n: t.evidenceLine }))}</cite></blockquote>` : ''}
         <label class="sp-field-row">
-          <span class="sp-field-label">${tt('ui.taskTitle')}</span>
-          <input class="sp-input sp-task-row__title" data-field="title" value="${escapeHtml(t.title)}" />
+          <span class="sp-field-label">${tt('cap.owner')}</span>
+          <select class="sp-select" data-field="assignee">
+            <option value="">${tt('cap.unassigned')}</option>
+            ${ownerOptions(t.assignee)}
+          </select>
+          <span class="sp-help" data-draft-owner ${t.assignee ? 'hidden' : ''}>${tt('cap.reviewOwner')}</span>
         </label>
-        ${t.evidence ? `<p class="sp-help"><strong>${escapeHtml(tt('cap.evidence', { n: t.evidenceLine }))}</strong> ${escapeHtml(t.evidence)}</p>` : ''}
         <div class="sp-task-row__fields">
           <label class="sp-field-row">
             <span class="sp-field-label">${tt('ui.taskDepartment')}</span>
@@ -1964,6 +2045,7 @@ function renderTasks() {
               <option value="" ${DEPTS.includes(t.department) ? '' : 'selected'}>${tt('ui.pickDepartment')}</option>
               ${DEPTS.list.map(d => `<option ${d === t.department ? 'selected' : ''}>${escapeHtml(d)}</option>`).join('')}
             </select>
+            <span class="sp-help sp-moved" data-moved hidden></span>
           </label>
           <label class="sp-field-row">
             <span class="sp-field-label">${tt('ui.taskType')}</span>
@@ -1972,23 +2054,11 @@ function renderTasks() {
             </select>
           </label>
           <label class="sp-field-row">
-            <span class="sp-field-label">${tt('ui.taskDays')}</span>
-            <input class="sp-input" type="number" min="1" max="60" data-field="deadlineDays" value="${escapeHtml(t.deadlineDays)}" />
-          </label>
-          <label class="sp-field-row">
             <span class="sp-field-label">${tt('cap.dueDate')}</span>
-            <input class="sp-input" type="date" data-field="dueDate" value="${escapeHtml(t.dueDate || '')}" />
-            <span class="sp-help" data-draft-date ${t.dueDate ? 'hidden' : ''}>${tt('cap.reviewDate')}</span>
+            <input class="sp-input" type="date" data-field="dueDate" required value="${escapeHtml(t.dueDate || '')}" />
+            <span class="sp-help" data-draft-date ${t.dateGuessed ? '' : 'hidden'}>${tt('cap.reviewDate')}</span>
           </label>
         </div>
-        <label class="sp-field-row">
-          <span class="sp-field-label">${tt('cap.owner')}</span>
-          <select class="sp-input" data-field="assignee">
-            <option value="">${tt('cap.unassigned')}</option>
-            ${panelPeople.map(p => `<option value="${escapeHtml(p.username)}" ${p.username === t.assignee ? 'selected' : ''}>${escapeHtml(p.fullName)}</option>`).join('')}
-          </select>
-          <span class="sp-help" data-draft-owner ${t.assignee ? 'hidden' : ''}>${tt('cap.reviewOwner')}</span>
-        </label>
         <label class="sp-field-row">
           <span class="sp-field-label">${tt('ui.taskNotes')}</span>
           <textarea class="sp-input sp-task-row__notes" rows="2" data-field="notes" placeholder="${escapeHtml(tt('act.notesPh'))}">${escapeHtml(t.notes || '')}</textarea>
@@ -2011,14 +2081,25 @@ els.taskList.addEventListener('input', (e) => {
     task.department = e.target.value;
   } else if (field === 'type') {
     task.type = e.target.value;
-  } else if (field === 'deadlineDays') {
-    task.deadlineDays = parseInt(e.target.value, 10) || 1;
   } else if (field === 'dueDate') {
     task.dueDate = e.target.value;
-    row.querySelector('[data-draft-date]').hidden = Boolean(task.dueDate);
+    task.dateGuessed = false;
+    row.querySelector('[data-draft-date]').hidden = true;
   } else if (field === 'assignee') {
     task.assignee = e.target.value;
     row.querySelector('[data-draft-owner]').hidden = Boolean(task.assignee);
+    // Pick the person first: the task follows them into their department.
+    const person = panelPeople.find(p => p.username === task.assignee);
+    const dept = person?.departmentName;
+    const moved = row.querySelector('[data-moved]');
+    if (dept && dept !== task.department && DEPTS.includes(dept)) {
+      task.department = dept;
+      row.querySelector('select[data-field="department"]').value = dept;
+      moved.textContent = tt('owner.followed', { dept });
+      moved.hidden = false;
+    } else {
+      moved.hidden = true;
+    }
   } else if (field === 'notes') {
     task.notes = e.target.value;
   }
@@ -2026,13 +2107,85 @@ els.taskList.addEventListener('input', (e) => {
   saveSession();
 });
 
+els.taskList.addEventListener('click', (e) => {
+  const remove = e.target.closest('[data-remove]');
+  if (!remove) return;
+  const index = parseInt(remove.closest('.sp-task-row').getAttribute('data-index'), 10);
+  tasks.splice(index, 1);
+  session.taskRows = tasks;
+  saveSession();
+  renderTasks();
+  const rows = els.taskList.querySelectorAll('.sp-task-row__title');
+  (rows[Math.min(index, rows.length - 1)] || els.addTaskBtn).focus();
+});
+
+els.addTaskBtn.addEventListener('click', () => {
+  tasks.push({
+    title: '', department: DEPTS.list.length === 1 ? DEPTS.list[0] : '', type: 'RoutineTask',
+    deadlineDays: 7, dueDate: addDaysIso(7), dateGuessed: false, assignee: '', evidence: '', notes: '',
+  });
+  session.taskRows = tasks;
+  saveSession();
+  renderTasks();
+  const rows = els.taskList.querySelectorAll('.sp-task-row__title');
+  rows[rows.length - 1].focus();
+});
+
+els.meetingTitleInput.addEventListener('input', () => {
+  session.meetingTitle = els.meetingTitleInput.value;
+  saveSession();
+});
+
+els.minutesText.addEventListener('input', () => {
+  session.formalMinutes = els.minutesText.value;
+  saveSession();
+});
+
+/* One click copies the whole text; the button says so for a moment.
+ * The async Clipboard API is refused when the side panel is not the focused
+ * document, so fall back to a hidden textarea + copy command (allowed in
+ * extension pages by the clipboardWrite permission). */
+function copyWithSelection(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  area.remove();
+  return ok;
+}
+
+async function copyText(text, button) {
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    try { ok = copyWithSelection(text); } catch { ok = false; }
+  }
+  if (!ok) {
+    showToastPanel(tt('err.copy'));
+    return;
+  }
+  button.textContent = tt('act.copied');
+  setTimeout(() => { button.textContent = tt('act.copy'); }, 1500);
+}
+
+els.copyTranscriptBtn.addEventListener('click', () => copyText(els.transcript.value, els.copyTranscriptBtn));
+els.copyMinutesBtn.addEventListener('click', () => copyText(els.minutesText.value, els.copyMinutesBtn));
+
 /* ---------- Commit to Dashboard ---------- */
 els.commitBtn.addEventListener('click', async () => {
   // Commit rules (tasks present, capacity, role, unique title) are checked by the Java backend.
   if (!panelUser?.workspace?.canManage || analyzingDraft === session.id) return;
-  const missingDepartment = els.taskList.querySelector('select[data-field="department"]:invalid');
-  if (missingDepartment) {
-    missingDepartment.reportValidity();
+  const invalid = els.meetingTitleInput.matches(':invalid') ? els.meetingTitleInput
+    : els.taskList.querySelector('[data-field]:invalid');
+  if (invalid) {
+    invalid.reportValidity();
+    invalid.focus();
     return;
   }
   committingDraft = session.id;
@@ -2050,8 +2203,8 @@ els.commitBtn.addEventListener('click', async () => {
         source: 'chrome-side-panel',
         commitKey: session.id,
         username: panelUser ? panelUser.username : null,
-        title: sessionTitle(),
-        date: new Date(session.startedAt).toISOString().slice(0, 10),
+        title: (session.meetingTitle || '').trim() || sessionTitle(),
+        date: new Date(session.startedAt).toLocaleDateString('en-CA'), // local day, not UTC
         transcript: els.transcript.value,
         // the minutes written by the Java backend's AI analysis
         formalMinutes: session.formalMinutes || '',
@@ -2065,7 +2218,7 @@ els.commitBtn.addEventListener('click', async () => {
           title: t.title,
           department: t.department,
           taskType: TYPE_TO_API[t.type] || 'ROUTINE',
-          deadlineDays: t.deadlineDays,
+          deadlineDays: t.dueDate ? daysUntil(t.dueDate) : t.deadlineDays,
           dueDate: t.dueDate || '',
           assignee: t.assignee || '',
           notes: t.notes || '',
@@ -2077,11 +2230,15 @@ els.commitBtn.addEventListener('click', async () => {
       // show the Java exception name + message (e.g. UnauthorizedActionException)
       throw new Error(`${data.exception || 'Error'}: ${data.message || res.status}`);
     }
+    data.committedTasks = data.committedTasks ?? tasks.length;
     if (session.id === currentDraft) {
       await discardCapture().catch(() => {});
       if (panelUser?.username === owner && panelUser?.workspace?.id === workspace) {
         document.getElementById('transcriptTitle').focus();
-        showToastPanel(tt('toast.committed'));
+        showToastPanel(tt('toast.saved', { n: data.committedTasks ?? tasks.length, workspace: workspaceName(panelUser.workspace) }), {
+          label: tt('act.openDashboard'),
+          run: () => chrome.tabs.create({ url: API_BASE + '/dashboard.html?ws=' + encodeURIComponent(workspace) }),
+        });
       }
     }
     // Tell any already-open localhost tab that tasks landed on the board —
@@ -2114,15 +2271,23 @@ els.commitBtn.addEventListener('click', async () => {
 });
 
 /* ---------- Small inline toast for the panel ---------- */
-function showToastPanel(message) {
+function showToastPanel(message, action) {
   const existing = document.querySelector('.sp-toast');
   if (existing) existing.remove();
   const toast = document.createElement('div');
   toast.className = 'sp-toast';
   toast.setAttribute('role', 'status');
   toast.textContent = message;
+  if (action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'sp-toast__action';
+    button.textContent = action.label;
+    button.addEventListener('click', () => { toast.remove(); action.run(); });
+    toast.appendChild(button);
+  }
   document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 5000);
+  setTimeout(() => toast.remove(), action ? 9000 : 5000);
 }
 
 /* ---------- Clear transcript (starts a fresh capture session) ---------- */
@@ -2158,7 +2323,7 @@ function sessionTitle() {
   return 'Side Panel Capture ' + new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-for (const link of [els.sendLink, els.webReviewLink]) {
+for (const link of [els.webReviewLink]) {
   link.addEventListener('click', async event => {
     event.preventDefault();
     const id = await stageHandoff(link === els.webReviewLink).catch(() => null);

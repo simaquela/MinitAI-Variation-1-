@@ -39,6 +39,7 @@ import minitai.model.GuestUser;
 import minitai.model.Meeting;
 import minitai.model.MeetingHost;
 import minitai.model.Message;
+import minitai.model.NextStep;
 import minitai.model.Report;
 import minitai.model.SampleWorkspace;
 import minitai.model.Task;
@@ -369,6 +370,33 @@ public class WorkspaceService {
                     + (d == null ? "" : " in " + d.getName()) + ".");
         }
         return target;
+    }
+
+    /**
+     * Sets a member's job title ("Designer", "Accountant"): free text shown
+     * next to their name. It grants nothing; permissions come from the
+     * position. Management sets anyone's, a member sets their own.
+     */
+    public synchronized TeamMember setJobTitle(User user, Workspace ws, String username, String title)
+            throws UnauthorizedActionException, InvalidTeamException {
+        Team team = teamOf(ws);
+        TeamMember target = team.findMember(username == null ? "" : username.trim());
+        if (target == null) throw new InvalidTeamException("'" + username + "' is not in this company.");
+        boolean self = target.getUsername().equalsIgnoreCase(user.getUsername());
+        if (!self) requireAdministrator(user, ws, "change other people's job titles");
+        String clean = title == null ? "" : title.trim();
+        if (clean.length() > 40) throw new InvalidTeamException("A job title can be at most 40 characters.");
+        if (clean.contains("|")) throw new InvalidTeamException("A job title cannot contain '|'.");
+        target.setJobTitle(clean);
+        teams.save();
+        return target;
+    }
+
+    /** A member's job title in this workspace ("" outside companies or when not set). */
+    public synchronized String jobTitleOf(Workspace ws, String username) {
+        if (!(ws instanceof TeamWorkspace) || username == null) return "";
+        TeamMember m = ((TeamWorkspace) ws).getTeam().findMember(username.trim());
+        return m == null ? "" : m.getJobTitle();
     }
 
     /**
@@ -706,11 +734,29 @@ public class WorkspaceService {
             draft.setAssignee("");
             minitai.model.TranscriptQuote source = result.getTaskSource(i);
             if (source == null) continue;
-            String who = matchPerson(people, hint.isEmpty() ? source.getText() : hint);
-            int person = personIndex(people, who);
-            if (person < 0 || !canOwn(ws, who, resolveLiveDepartment(ws, draft.getDepartmentName()))) continue;
-            if (!hint.isEmpty() || DraftEvidence.supportsOwner(source, people[person][1])
-                    || DraftEvidence.supportsOwner(source, people[person][0])) draft.setAssignee(who);
+            String who = null;
+            if (!hint.isEmpty()) {
+                who = matchPerson(people, hint);     // the AI named the owner and the line backs it up
+            } else {
+                // the line itself: exactly one person takes it on or is asked by name
+                // ("Farah: Amir, tolong ..." mentions two people but only Amir is asked)
+                for (int p = 0; p < people.length; p++) {
+                    String first = people[p][1].trim().split(" ")[0];
+                    boolean named = DraftEvidence.supportsOwner(source, people[p][1])
+                            || DraftEvidence.supportsOwner(source, people[p][0])
+                            || (first.length() >= 3 && DraftEvidence.supportsOwner(source, first));
+                    if (!named) continue;
+                    if (who != null) { who = null; break; }   // two people: let the human choose
+                    who = people[p][0];
+                }
+            }
+            if (personIndex(people, who) < 0 || isUnplaced(ws, who)) continue;
+            draft.setAssignee(who);
+            // the task follows its owner into the department they work in (checked again on commit)
+            String home = homeDepartmentOf(ws, who);
+            if (!canOwn(ws, who, resolveLiveDepartment(ws, draft.getDepartmentName())) && !home.isEmpty()) {
+                draft.setDepartmentName(departmentName(ws, home));
+            }
         }
     }
 
@@ -729,10 +775,11 @@ public class WorkspaceService {
     /** Maps a department reference (routing key or display name) to its live display name. */
     public synchronized String resolveLiveDepartment(Workspace ws, String reference) {
         FileManager fileManager = ws.getData();
-        if (reference == null || reference.trim().isEmpty()) return "Operations";
-        Department dept = fileManager.resolveDepartment(reference);
+        Department dept = reference == null ? null : fileManager.resolveDepartment(reference);
         if (dept != null) return dept.getName();
-        Department byKey = fileManager.findDepartmentByKey(IlmuAiService.normalizeDepartment(reference));
+        // not one of this company's names: match it like an AI answer (custom departments included)
+        Department byKey = fileManager.findDepartmentByKey(
+                IlmuAiService.matchDepartment(reference, departmentMapping(ws)));
         return byKey != null ? byKey.getName() : IlmuAiService.normalizeDepartment(reference);
     }
 
@@ -855,6 +902,11 @@ public class WorkspaceService {
         for (int i = 0; i < draftCount; i++) {
             if (drafts[i] == null || drafts[i].getTitle() == null || drafts[i].getTitle().trim().isEmpty()) continue;
             String live = resolveLiveDepartment(ws, drafts[i].getDepartmentName());
+            // the task follows its owner into the department they work in
+            String owner = drafts[i].getAssignee();
+            if (!owner.isEmpty() && !canOwn(ws, owner, live) && !homeDepartmentOf(ws, owner).isEmpty()) {
+                live = resolveLiveDepartment(ws, homeDepartmentOf(ws, owner));
+            }
             drafts[i].setDepartmentName(live);
             if (!canLeadTask(user, ws, drafts[i])) {
                 throw new UnauthorizedActionException("You lead " + departmentName(ws, ws.departmentOf(user))
@@ -862,8 +914,9 @@ public class WorkspaceService {
                         + "Move it to your department or remove it; management can create it.");
             }
             if (!drafts[i].getAssignee().isEmpty() && !canOwn(ws, drafts[i].getAssignee(), live)) {
-                throw new InvalidMeetingException(displayNameIn(ws, drafts[i].getAssignee()) + " does not work in "
-                        + live + ", so they cannot own \"" + drafts[i].getTitle() + "\".");
+                throw new InvalidMeetingException(displayNameIn(ws, drafts[i].getAssignee())
+                        + (isUnplaced(ws, drafts[i].getAssignee()) ? " has no department yet. Place them on the Company page first, "
+                        : " does not work in " + live + ", ") + "so they cannot own \"" + drafts[i].getTitle() + "\".");
             }
             for (int d = 0; d < fileManager.getDepartmentCount(); d++) {
                 if (departments[d].getName().equals(live)) {
@@ -1210,6 +1263,42 @@ public class WorkspaceService {
                    minitai.exception.InvalidDepartmentNameException {
         requireAdministrator(user, ws, "rename departments");
         return ws.getData().renameDepartment(routingKey, newName);
+    }
+
+    /** Adds a department to the workspace (management; the owner in Personal). */
+    public synchronized Department addDepartment(User user, Workspace ws, String name)
+            throws UnauthorizedActionException, minitai.exception.InvalidDepartmentNameException {
+        requireAdministrator(user, ws, "add departments");
+        Department d = ws.getData().addDepartment(name);
+        if (ws instanceof TeamWorkspace) postSystemNote(ws, "New department: " + d.getName() + ".");
+        return d;
+    }
+
+    /**
+     * Removes an empty department (management). Refused while people work in
+     * it or it still holds tasks, so nobody and nothing loses its department.
+     */
+    public synchronized Department removeDepartment(User user, Workspace ws, String routingKey)
+            throws UnauthorizedActionException, minitai.exception.DepartmentNotFoundException,
+                   minitai.exception.InvalidDepartmentNameException {
+        requireAdministrator(user, ws, "remove departments");
+        Department d = ws.getData().findDepartmentByKey(routingKey);
+        if (d == null) throw new minitai.exception.DepartmentNotFoundException(routingKey == null ? "" : routingKey);
+        if (ws instanceof TeamWorkspace) {
+            Team team = ((TeamWorkspace) ws).getTeam();
+            int people = 0;
+            for (int i = 0; i < team.getMemberCount(); i++) {
+                TeamMember m = team.getMembers()[i];
+                if (m.getCompanyRole().needsDepartment() && m.getDepartment().equalsIgnoreCase(d.getRoutingKey())) people++;
+            }
+            if (people > 0) {
+                throw new minitai.exception.InvalidDepartmentNameException(people + " person(s) still work in "
+                        + d.getName() + ". Place them in another department first.");
+            }
+        }
+        Department removed = ws.getData().removeDepartment(d.getRoutingKey());
+        if (ws instanceof TeamWorkspace) postSystemNote(ws, "Department removed: " + removed.getName() + ".");
+        return removed;
     }
 
     // ---------------- work submissions and reviews ----------------
@@ -1634,6 +1723,84 @@ public class WorkspaceService {
     }
 
     /**
+     * The department a person works in (its routing key): "" for management,
+     * outside companies and for a member nobody has placed yet.
+     */
+    public synchronized String homeDepartmentOf(Workspace ws, String username) {
+        if (!(ws instanceof TeamWorkspace) || username == null) return "";
+        TeamMember m = ((TeamWorkspace) ws).getTeam().findMember(username.trim());
+        if (m == null || !m.getCompanyRole().needsDepartment()) return "";
+        return m.getDepartment();
+    }
+
+    /** True for a supervisor or employee who has no department yet (they cannot own tasks). */
+    public synchronized boolean isUnplaced(Workspace ws, String username) {
+        if (!(ws instanceof TeamWorkspace) || username == null) return false;
+        TeamMember m = ((TeamWorkspace) ws).getTeam().findMember(username.trim());
+        return m != null && m.getCompanyRole().needsDepartment() && m.getDepartment().isEmpty();
+    }
+
+    /**
+     * What this person should do next in this workspace, most important first
+     * (at most 3). Counted from the live data with loops; the dashboard only
+     * shows them. Guests get none.
+     */
+    public synchronized NextStep[] nextSteps(User user, Workspace ws) {
+        NextStep[] steps = new NextStep[8];
+        int n = 0;
+        if (user == null || ws == null || ws.getData().isReadOnly()) return new NextStep[0];
+        FileManager data = ws.getData();
+        boolean team = ws instanceof TeamWorkspace;
+
+        // management: people waiting for a department, or nobody invited yet
+        if (team && ws.canAdminister(user)) {
+            Team t = ((TeamWorkspace) ws).getTeam();
+            int waiting = 0;
+            StringBuilder names = new StringBuilder();
+            for (int i = 0; i < t.getMemberCount(); i++) {
+                TeamMember m = t.getMembers()[i];
+                if (m.getCompanyRole().needsDepartment() && m.getDepartment().isEmpty()) {
+                    if (waiting > 0) names.append(", ");
+                    names.append(fullNameOf(m.getUsername()));
+                    waiting++;
+                }
+            }
+            if (waiting > 0) steps[n++] = new NextStep(NextStep.PLACE_MEMBERS, waiting, "", "", names.toString());
+            if (t.getMemberCount() <= 1) steps[n++] = new NextStep(NextStep.INVITE_PEOPLE, 1, "", "", "");
+        }
+
+        // leaders: hand-ins to decide, then open tasks nobody owns (most urgent first)
+        if (ws.canManage(user)) {
+            if (team) {
+                try {
+                    int queue = reviewQueue(user, ws).length;
+                    if (queue > 0) steps[n++] = new NextStep(NextStep.REVIEW_WORK, queue, "", "", "");
+                } catch (UnauthorizedActionException e) {
+                    // not a reviewer here: no review step
+                }
+            }
+            Task[] open = data.getOpenTasksByDueDate();
+            int free = 0;
+            Task first = null;
+            for (int i = 0; i < open.length; i++) {
+                if (open[i].getAssignee().isEmpty() && canLeadTask(user, ws, open[i])) {
+                    if (first == null) first = open[i];
+                    free++;
+                }
+            }
+            if (team && free > 0) steps[n++] = new NextStep(NextStep.PICK_OWNERS, free, first.getTaskId(), first.getTitle(), "");
+            if (data.getMeetingCount() == 0) steps[n++] = new NextStep(NextStep.FIRST_MEETING, 0, "", "", "");
+        } else if (team && isUnplaced(ws, user.getUsername())) {
+            // employees: their own tasks are already listed under "Needs your action"
+            steps[n++] = new NextStep(NextStep.WAIT_FOR_PLACE, 0, "", "", "");
+        }
+        int keep = n < 3 ? n : 3;
+        NextStep[] out = new NextStep[keep];
+        for (int i = 0; i < keep; i++) out[i] = steps[i];
+        return out;
+    }
+
+    /**
      * Sets or clears a task's owner. Managers may assign anyone in the
      * workspace; a member may take an unassigned task for themselves or hand
      * back their own task.
@@ -1649,8 +1816,21 @@ public class WorkspaceService {
             throw new InvalidMeetingException("'" + target + "' is not a member of " + ws.getName() + ".");
         }
         if (!target.isEmpty() && !canOwn(ws, target, departmentKeyOf(ws, task))) {
-            throw new InvalidMeetingException(displayNameIn(ws, target) + " does not work in "
-                    + task.getDepartmentName() + ". Place them in that department first.");
+            // The task follows its owner: an employee only sees their own department,
+            // so the task moves to the department of the person it is given to.
+            if (isUnplaced(ws, target)) {
+                throw new InvalidMeetingException(displayNameIn(ws, target) + " has no department yet. "
+                        + "Place them in a department on the Company page first.");
+            }
+            String home = homeDepartmentOf(ws, target);
+            try {
+                task = moveTask(user, ws, taskId, home);
+            } catch (DepartmentCapacityExceededException e) {
+                throw new InvalidMeetingException(e.getMessage() + " " + displayNameIn(ws, target)
+                        + " works there, so the task cannot move to them now.");
+            } catch (minitai.exception.DepartmentNotFoundException e) {
+                throw new InvalidMeetingException(displayNameIn(ws, target) + " works in a department that no longer exists.");
+            }
         }
         if (!canLeadTask(user, ws, task)) {
             boolean takeFree = task.getAssignee().isEmpty() && target.equalsIgnoreCase(user.getUsername());
@@ -1894,15 +2074,13 @@ public class WorkspaceService {
                                        String section, String lang) throws InvalidQuestionException {
         String q = AssistantAgent.validate(question);
         String hl = quote == null ? "" : quote.trim();
-        AssistantContext ctx;
-        synchronized (this) {
-            FileManager data = ws.getData();
-            ChatTurn[] past = user.isGuest() ? new ChatTurn[0]
-                    : data.getChatFor(user.getUsername(), AssistantAgent.MAX_CONTEXT);
-            ctx = new AssistantContext(user, ws, data, peopleOf(ws), insights(user, ws),
-                    MeetingAssistant.relatedRecords(user, ws, data, hl + " " + q, 2, 6), past, page, lang);
+        AssistantReply reply;
+        if (hl.isEmpty() && MeetingAssistant.isMeetingQuestion(q)) {
+            // "what was said / decided in a meeting": answered from the transcripts with exact quotes
+            reply = meetingReply(ask(user, ws, q, lang));
+        } else {
+            reply = workspaceReply(user, ws, q, hl, page, section, lang);
         }
-        AssistantReply reply = assistantAgent.answer(ctx, q, hl, section);
         if (!user.isGuest() && !ws.getData().isReadOnly()) {
             synchronized (this) {
                 String stamp = now();
@@ -1913,6 +2091,44 @@ public class WorkspaceService {
             }
         }
         return reply;
+    }
+
+    /**
+     * Turns a meeting answer (MeetingAssistant) into a Lambtae reply: the
+     * text, the meetings and tasks it cites, and the transcript lines it
+     * quotes (the cited ones first).
+     */
+    private AssistantReply meetingReply(AskResult r) {
+        boolean live = r.getFallbackMessage() == null;
+        AssistantReply reply = new AssistantReply(r.getAnswer(), live ? AssistantReply.METHOD_AI : AssistantReply.METHOD_RULES);
+        if (live) reply.setModel(assistantAgent.modelName());
+        if (!live) reply.setFallbackMessage(r.getFallbackMessage());
+        for (int i = 0; i < r.getSourceCount(); i++) {
+            if (r.isSourceCited(i)) reply.addCite(r.getSourceId(i), r.getSourceTitle(i));
+        }
+        for (int pass = 0; pass < 2; pass++) {             // cited lines, then the other matches
+            for (int i = 0; i < r.getQuoteCount(); i++) {
+                if (r.getQuote(i).isCited() == (pass == 0)) reply.addQuote(r.getQuote(i));
+            }
+        }
+        if (reply.getCiteCount() == 0) {
+            for (int i = 0; i < r.getSourceCount() && i < 3; i++) reply.addCite(r.getSourceId(i), r.getSourceTitle(i));
+        }
+        return reply;
+    }
+
+    /** Lambtae's normal answer from a snapshot of the workspace (tasks, people, insights). */
+    private AssistantReply workspaceReply(User user, Workspace ws, String q, String hl, String page, String section,
+                                          String lang) {
+        AssistantContext ctx;
+        synchronized (this) {
+            FileManager data = ws.getData();
+            ChatTurn[] past = user.isGuest() ? new ChatTurn[0]
+                    : data.getChatFor(user.getUsername(), AssistantAgent.MAX_CONTEXT);
+            ctx = new AssistantContext(user, ws, data, peopleOf(ws), insights(user, ws),
+                    MeetingAssistant.relatedRecords(user, ws, data, hl + " " + q, 2, 6), past, page, lang);
+        }
+        return assistantAgent.answer(ctx, q, hl, section);
     }
 
     /** The person's own chat with Lambtae in this workspace, oldest first (empty for guests). */

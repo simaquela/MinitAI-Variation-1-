@@ -1070,7 +1070,16 @@ public class ConsoleMenu {
     private Task editTask(Task t) {
         String title = readLine("Title [" + t.getTitle() + "]: ");
         if (title == null) return t;
-        System.out.println("Department: 1. Marketing  2. Finance  3. Engineering  4. Operations  (Enter = keep)");
+        // this company's departments (it may have added or removed some)
+        Department[] depts = current.getData().getDepartments();
+        int deptCount = current.getData().getDepartmentCount();
+        String[] deptNames = new String[deptCount];
+        StringBuilder menu = new StringBuilder("Department:");
+        for (int d = 0; d < deptCount; d++) {
+            deptNames[d] = depts[d].getName();
+            menu.append("  ").append(d + 1).append(". ").append(deptNames[d]);
+        }
+        System.out.println(menu.append("  (Enter = keep)"));
         String dept = readLine("Department [" + t.getDepartmentName() + "]: ");
         System.out.println("Type: 1. URGENT  2. CLIENT  3. ROUTINE  (Enter = keep)");
         String type = readLine("Type [" + t.getTaskType() + "]: ");
@@ -1081,7 +1090,6 @@ public class ConsoleMenu {
                     + "] (Enter = keep, - = nobody): ");
         }
 
-        String[] deptNames = Department.ROUTING_KEYS;
         String[] typeNames = {"URGENT", "CLIENT", "ROUTINE"};
         String newDept = t.getDepartmentName();
         String newType = t.getTaskType();

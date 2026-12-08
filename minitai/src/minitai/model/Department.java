@@ -17,7 +17,11 @@ import minitai.exception.TaskNotFoundException;
 public class Department {
 
     public static final int CAPACITY = 5;
-    /** Canonical routing keys in fixed column order. */
+    /**
+     * The departments a new workspace starts with. A company may add its own
+     * (FileManager.addDepartment, routing key = its first name) and remove
+     * empty ones, so code must read the workspace's list, not this array.
+     */
     public static final String[] ROUTING_KEYS = {"Marketing", "Finance", "Engineering", "Operations"};
 
     private final String routingKey;

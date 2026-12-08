@@ -249,7 +249,13 @@
           <span class="member__avatar" aria-hidden="true">${esc(MinitAIText.initials(m.fullName))}</span>
           <span class="member__main">
             <span class="member__name">${esc(m.fullName)}${m.isYou ? ` <span class="member__you">${esc(t('team.you'))}</span>` : ''}</span>
-            <span class="member__meta">@${esc(m.username)} · <span class="role-tag role-tag--${roleClass(m)}">${esc(m.isOwner ? t('team.owner') : roleLabel(m))}</span></span>
+            <span class="member__meta">@${esc(m.username)} · <span class="role-tag role-tag--${roleClass(m)}">${esc(m.isOwner ? t('team.owner') : roleLabel(m))}</span>${m.jobTitle ? ` · <span class="member__title">${esc(m.jobTitle)}</span>` : ''}</span>
+            ${manager || m.isYou ? `
+            <span class="member__job">
+              <label class="sr-only" for="title-${esc(m.username)}">${esc(t('team.jobTitle'))}</label>
+              <input class="input input--sm" id="title-${esc(m.username)}" data-title="${esc(m.username)}" maxlength="40"
+                value="${esc(m.jobTitle || '')}" placeholder="${esc(t('team.jobTitle.ph'))}" />
+            </span>` : ''}
             ${manager && !m.isOwner ? `
             <span class="member__place" data-member="${esc(m.username)}">
               <label class="sr-only" for="role-${esc(m.username)}">${esc(t('team.position'))}</label>
@@ -274,6 +280,19 @@
         };
         role.addEventListener('change', save);
         dept.addEventListener('change', save);
+      });
+      // job title: free text, saved when the field loses focus or on Enter (Java checks who may change it)
+      document.querySelectorAll('[data-title]').forEach(input => {
+        const before = input.value;
+        const save = async () => {
+          if (input.value.trim() === before.trim()) return;
+          const res = await postJson('/api/teams/members/title', { member: input.dataset.title, title: input.value.trim() });
+          if (!res.ok) { await MinitAI.showApiError(res, t('team.err.role')); input.value = before; return; }
+          showToast({ title: t('team.jobTitle.saved'), message: '', type: 'success', timeout: 3000 });
+          loadMembers();
+        };
+        input.addEventListener('change', save);
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
       });
       const me = members.find(m => m.isYou);
       document.getElementById('leaveBtn').hidden = !me || me.isOwner;
@@ -393,7 +412,15 @@
       document.getElementById('teamLayout').hidden = false;
       wireComposer();
       loadChannel(true).then(startPolling);
-      if (MinitAI.ws.kind === 'TEAM') loadMembers();
+      if (MinitAI.ws.kind === 'TEAM') loadMembers().then(() => {
+        // links from "Next steps": show the invite code or the members to place, not the channel
+        const target = location.hash === '#invite' ? 'inviteBox' : location.hash === '#members' ? 'memberList' : '';
+        const el = target && document.getElementById(target);
+        if (!el || el.hidden) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('is-spotlit');
+        setTimeout(() => el.classList.remove('is-spotlit'), 2400);
+      });
       else document.querySelector('.team-side').hidden = true;
     }
     if (!MinitAI.ws && !MinitAI.isGuest()) { // no company yet: explain, then the join / create forms

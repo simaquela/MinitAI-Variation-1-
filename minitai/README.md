@@ -1,6 +1,6 @@
 # MinitAI — quick start & submission notes
 
-Turns Bahasa Melayu / English / Manglish / Chinese meetings (live mic via ILMU ASR, pasted or uploaded `.txt`) into formal minutes and department tasks (Marketing, Finance, Engineering, Operations), reviewed by a human before saving. WIX1002 FOP Hackathon, Track 5: Business & Productivity.
+Turns Bahasa Melayu / English / Manglish / Chinese meetings (live mic via ILMU ASR, pasted or uploaded `.txt`) into formal minutes and department tasks (a company starts with Marketing, Finance, Engineering, Operations; management adds or removes departments), reviewed by a human before saving. WIX1002 FOP Hackathon, Track 5: Business & Productivity.
 
 See the [evaluator walkthrough](../README.md#evaluator-walkthrough) for current setup, the offline demo, draft storage and recovery.
 
@@ -12,7 +12,7 @@ java  -cp out minitai.server.AppServer                            # console menu
 ```
 
 - The server reads `config.txt` from the working directory (run from inside `minitai/`). `SERVER_PORT` defaults to 8090. The web GUI is at http://localhost:8090 (guest mode: "Login as guest").
-- No `ILMU_API_KEY` in config.txt? The app still runs — AI features (minutes analysis, ASR, Ask MinitAI, Lambtae) show a clear fallback message; everything else works.
+- No `ILMU_API_KEY` in config.txt? The app still runs — AI features (minutes analysis, ASR, the Lambtae assistant) show a clear fallback message; everything else works.
 - Console menu: text menu with `Scanner` input (login / register / guest, meetings, tasks, ask, teams) alongside the GUI, per the assignment brief.
 - See [demo sign-ins](../README.md#demo-sign-ins) for the default usernames, passwords, and company roles.
 
@@ -20,10 +20,10 @@ java  -cp out minitai.server.AppServer                            # console menu
 
 | Topic | Where |
 |---|---|
-| Classes & objects | 68 classes in `src/minitai/` (model / service / storage / server / console / exception) |
-| Inheritance & polymorphism | `Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`; `Workspace` → `PersonalWorkspace`/`TeamWorkspace`/`SampleWorkspace`; `Message` → `ChannelMessage`/`TaskComment` |
-| Custom exceptions | 20+ in `exception/`, thrown and caught — see the demo recipes below |
-| Text files | `users.txt`, `teams.txt`, `team_members.txt`; per workspace: `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt`, `task_history.txt`, `submissions.txt`, `reviews.txt`, `review_criteria.txt`; reports in `reports/` |
+| Classes & objects | 92 classes in `src/minitai/`: 34 model, 28 service, 5 storage, 2 server, 1 console, 22 custom exceptions |
+| Inheritance & polymorphism | `Task` → `UrgentTask`/`ClientDeliverable`/`RoutineTask`; `User` → `MeetingHost`/`DepartmentLead`/`GuestUser`; `Workspace` → `PersonalWorkspace`/`TeamWorkspace`/`SampleWorkspace`; `Message` → `ChannelMessage`/`TaskComment`; `CompanyRole` → `ManagementRole`/`SupervisorRole`/`EmployeeRole`; `Review` → `AIReview`/`HumanReview` (6 abstract parents) |
+| Custom exceptions | 22 in `exception/`, thrown and caught — see the demo recipes below |
+| Text files | `users.txt`, `teams.txt`, `team_members.txt` (`teamId|username|role|joinedDate|lastReadSeq|department|jobTitle`); per workspace: `departments.txt`, `meetings.txt`, `tasks.txt`, `messages.txt`, `task_history.txt`, `submissions.txt`, `reviews.txt`, `review_criteria.txt`; reports in `reports/` |
 | Text menu (Scanner) | `console/ConsoleMenu.java` |
 | HTTP server | `server/AppServer.java` (`com.sun.net.httpserver`) |
 | AI through one class | `service/AIHelper.java` — `String ask(String prompt)` + `transcribe(...)`, `HttpURLConnection`, JSON with `indexOf`/`substring` |
@@ -46,7 +46,7 @@ java  -cp out minitai.server.AppServer                            # console menu
 | `MeetingNotFoundException` | Console option 6 with `M-99` |
 | `AIServiceException` | Blank `ILMU_API_KEY` in `config.txt` (or disconnect the internet) and analyze a transcript |
 | `InvalidDepartmentNameException` | Rename a department to a blank name |
-| `InvalidQuestionException` | Ask MinitAI with a blank question (console option 11, press Enter) |
+| `InvalidQuestionException` | Ask the assistant a blank question (console option 11, press Enter) |
 | `TeamNotFoundException` | Join a team with a wrong invite code (Team page, or console option 12 → `J`) |
 | `InvalidTeamException` | Join a team you are already in, or try to leave a team you own |
 | `InvalidMessageException` | Send a blank channel message or comment through the API, or post to the channel of your Personal workspace |
@@ -54,6 +54,13 @@ java  -cp out minitai.server.AppServer                            # console menu
 | `UnauthorizedActionException` (owners) | As a team member, try to assign a task that someone else owns (task panel or console option 16) |
 | `DepartmentCapacityExceededException` (advice) | On the review screen add tasks to a full department: the capacity panel offers moves and **Ask ILMU AI**; in the console option 8 prints the advice |
 | `InvalidRegistrationException` (username) | Register the username `a b` or `<x>` |
+| `InvalidSubmissionException` | As `staff`, open one of your tasks in **My tasks** and submit it with no work description |
+| `SubmissionNotFoundException` | Call `/api/work/review` with a submission id that does not exist (e.g. `S-999`) |
+| `InvalidMeetingException` | Plan an upcoming meeting with a past date or a link that is not `https://` |
+| `InvalidAudioException` | Record a silent microphone chunk: it is rejected before ILMU ASR is called |
+| `DepartmentNotFoundException` | Rename or move a task to a department key that does not exist (`/api/departments/rename`) |
+| `NoCompanyException` | In the console, leave your only company (option 15 → `L`); you are logged out and asked to join or create one |
+| `WorkspaceSaveException` | Make a workspace's `tasks.txt` read-only and save a meeting: the draft is kept and the error explains how to retry |
 | `UnauthorizedActionException` (teams) | Sign in as `lead` and try to create a team (console option 12 → `C`), or open another team's data with `?ws=T-2` |
 
 ## Priority Score Reference (polymorphism)

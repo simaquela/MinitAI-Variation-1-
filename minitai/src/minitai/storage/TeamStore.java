@@ -15,7 +15,7 @@ import minitai.model.User;
 /**
  * Text-file persistence for teams, kept in the main folder:
  *   teams.txt         teamId|name|inviteCode|ownerUsername|createdDate|dataDir
- *   team_members.txt  teamId|username|role|joinedDate|lastReadSeq|department
+ *   team_members.txt  teamId|username|role|joinedDate|lastReadSeq|department|jobTitle
  *                     (role ADMIN, SUPERVISOR or EMPLOYEE; department = routing key or empty)
  * Teams live in a plain array with a counter; each Team keeps its members
  * in its own array. Each team's meetings, tasks and messages are stored in
@@ -65,7 +65,9 @@ public class TeamStore {
                 }
             }
             String dept = p.length >= 6 ? p[5].trim() : "";
-            team.addMember(new TeamMember(p[1].trim(), p[2].trim(), dept, p[3].trim(), lastRead));
+            TeamMember member = new TeamMember(p[1].trim(), p[2].trim(), dept, p[3].trim(), lastRead);
+            if (p.length >= 7) member.setJobTitle(p[6]); // optional 7th column: free-text job title
+            team.addMember(member);
         }
     }
 
@@ -85,7 +87,7 @@ public class TeamStore {
             for (int j = 0; j < teams[i].getMemberCount(); j++) {
                 TeamMember m = teams[i].getMembers()[j];
                 memberLines[k++] = teams[i].getTeamId() + "|" + m.getUsername() + "|" + m.getRole() + "|"
-                        + m.getJoinedDate() + "|" + m.getLastReadSeq() + "|" + m.getDepartment();
+                        + m.getJoinedDate() + "|" + m.getLastReadSeq() + "|" + m.getDepartment() + "|" + clean(m.getJobTitle());
             }
         }
         writeLines(TEAMS_FILE, teamLines, teamCount);

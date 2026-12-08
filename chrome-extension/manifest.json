@@ -2,9 +2,9 @@
   "manifest_version": 3,
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1BB90VNCgrrhyyEMAVqRNMxdu+NEmf69eAs3+KbB/+KlJX0mFJ96TxdEcRyzt5FMTbF1dvSibDNeF4v+i28KvXLitnYkHE87WaHwRNbijYxg//BV8pNxHrEyKfR4Tdi79UrFrNf976M5CUOlrgq3RBg9NnAxlZNE/eDO3mH2aaFXFfcCZMMpDI7cSTQ60YCrqdIWTld6fjLgWnmAWyWM2gOilY8BuvmWdmNNPaZO0b14vaN5BC9spoLnWDmJIRn2a+02WzCuQtO/BOxn9U1sPqGzlJ7kyBC3S3i59kluvfNjIPt8KInN+WWv9OosBa+61RrexosCsz9yHP7wz859hwIDAQAB",
   "name": "MinitAI Meeting Companion",
-  "version": "1.15.1",
+  "version": "1.16.0",
   "description": "Live meeting transcription via ILMU ASR v4.2 — captures ALL participants (mic + meeting tab audio), auto-populates the participant list when recording starts with per-speaker labelled transcript lines, sign in with your MinitAI account, EN/BM interface switch, live renameable department names, optional caption sync from Teams, Google Meet and Zoom (each line with its speaker's name, added to the participants), task analysis with ILMU AI plus editable how-to-do-it task notes, one-click transcript handoff to the web app (nothing is lost), and commit to the MinitAI dashboard.",
-  "permissions": ["sidePanel", "activeTab", "scripting", "storage"],
+  "permissions": ["sidePanel", "activeTab", "scripting", "storage", "clipboardWrite"],
   "host_permissions": [
     "http://localhost:8090/*",
     "https://meet.google.com/*",
