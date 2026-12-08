@@ -10,25 +10,27 @@
   <link rel="apple-touch-icon" href="art/icon180.png" />
   <script src="boot.js"></script>
 </head>
-<body>
+<body class="ask-view">
   <div class="page ask" id="page">
-    <header class="page-head">
-      <div>
-        <h1 class="page__title" data-i18n="ask.title">Ask MinitAI</h1>
-        <p class="page__subtitle" data-i18n="ask.sub">Ask about past meetings and tasks. Answers come only from your recorded meetings, with the exact words that were said.</p>
-      </div>
-    </header>
+    <div class="ask-sky">
+      <header class="page-head">
+        <div>
+          <h1 class="page__title" data-i18n="ask.title">Ask MinitAI</h1>
+          <p class="page__subtitle" data-i18n="ask.sub">Ask about past meetings and tasks. Answers come only from your recorded meetings, with the exact words that were said.</p>
+        </div>
+      </header>
 
-    <form class="ask__form" id="askForm" autocomplete="off">
-      <label for="askInput" class="sr-only" data-i18n="ask.label">Your question</label>
-      <textarea class="ask__input" id="askInput" rows="1" maxlength="500"
-        data-i18n-placeholder="ask.placeholder" placeholder="e.g. Bila deadline invois Client ABC?"></textarea>
-      <button type="submit" class="btn btn--primary" id="askBtn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
-        <span data-i18n="ask.send">Ask</span>
-      </button>
-    </form>
-    <div class="ask__suggest" id="askSuggest" aria-label="Example questions"></div>
+      <form class="ask__form" id="askForm" autocomplete="off">
+        <label for="askInput" class="sr-only" data-i18n="ask.label">Your question</label>
+        <textarea class="ask__input" id="askInput" rows="1" maxlength="500"
+          data-i18n-placeholder="ask.placeholder" placeholder="e.g. Bila deadline invois Client ABC?"></textarea>
+        <button type="submit" class="btn btn--primary" id="askBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+          <span data-i18n="ask.send">Ask</span>
+        </button>
+      </form>
+      <div class="ask__suggest" id="askSuggest" aria-label="Example questions"></div>
+    </div>
 
     <section class="ask__thread" id="askThread" aria-live="polite"></section>
   </div>

@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="art/icon180.png" />
   <script src="boot.js"></script>
 </head>
-<body>
+<body class="department-board-view">
   <div class="page" id="page">
     <header class="page-head">
       <div>
@@ -275,7 +275,7 @@
 
         const key = dep.routingKey || dep.name;
         return `
-          <section class="lane ${isFull ? 'is-full' : ''}" id="dept-${esc(key)}" aria-label="${esc(dep.name)}">
+          <section class="lane department-column ${isFull ? 'is-full' : ''}" id="dept-${esc(key)}" aria-label="${esc(dep.name)}">
             <header class="lane__head">
               <a class="lane__name" href="department.html?dept=${encodeURIComponent(key)}" title="${esc(t('dash.col.viewDept', { name: dep.name }))}">${esc(dep.name)}</a>
               <span class="lane__count ${isFull ? 'is-full' : ''}">${esc(t('board.count', { n: active, cap: dep.capacity }))}</span>
@@ -373,7 +373,7 @@
     renderShell('board');
     /* Employees: "My tasks"; a supervisor: their department's progress; management: every department. */
     function renderHeader() {
-      const key = employee ? 'my' : MinitAI.canAdminister() ? 'board' : 'progress';
+      const key = employee ? 'my' : (MinitAI.canAdminister() || MinitAI.isGuest() || !MinitAI.departmentName()) ? 'board' : 'progress';
       document.getElementById('boardPageTitle').textContent = t(key + '.title', { dept: MinitAI.departmentName() });
       document.getElementById('boardPageSub').textContent = t(key + '.sub');
       document.title = t(employee ? 'doc.myTasks' : 'doc.board');

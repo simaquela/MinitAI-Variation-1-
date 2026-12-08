@@ -30,6 +30,7 @@
       <div class="dash-main">
         <section class="focus" id="pendingReviews" hidden></section>
         <!-- Today's focus: overdue, due today and next 7 days, sorted by the Java backend -->
+        <dl class="task-totals" id="taskTotals" hidden></dl>
         <section class="focus" id="focusPanel" aria-labelledby="focusTitle">
           <div class="focus__head">
             <div class="focus__title-row">
@@ -155,7 +156,20 @@
       renderPendingReviews(lastDashboardData);
     }
 
-    /* One plain sentence instead of a row of big-number cards. */
+    function renderTaskTotals(data, mineOnly) {
+      const tasks = mineOnly ? data.mine || [] : data.focus || [];
+      const metrics = [
+        ['overdue', 'OVERDUE', 'focus.group.overdue', ICONS.alert],
+        ['today', 'TODAY', 'focus.group.today', ICONS.clock],
+        ['week', 'THIS_WEEK', 'focus.thisWeek', ICONS.departments]
+      ];
+      const totals = document.getElementById('taskTotals');
+      totals.innerHTML = metrics.map(([key, bucket, label, icon]) => `
+        <div class="task-total task-total--${key}"><dt>${esc(t(label))}</dt>
+          <dd>${tasks.filter(task => task.dueBucket === bucket).length}</dd><span aria-hidden="true">${icon}</span></div>`).join('');
+      totals.hidden = false;
+    }
+
     function renderSummary(data) {
       const s = data.stats || {};
       const today = MinitAI.fmtDate(data.today || new Date().toISOString().slice(0, 10));
@@ -245,7 +259,7 @@
     /* Today's focus: overdue / due today / next 7 days (sorted in Java). */
     function renderFocus(data) {
       if (!data) return;
-      if (MinitAI.isEmployee()) { renderEmployeeWork(data); return; }
+      if (MinitAI.isEmployee()) { renderTaskTotals(data, true); renderEmployeeWork(data); return; }
       const s = data.stats || {};
       const mine = data.mine || [];
       const teamLike = MinitAI.ws?.kind === 'TEAM';
@@ -255,22 +269,25 @@
       document.getElementById('focusMineBtn').textContent = t('focus.mode.mine', { n: mine.length });
       modeBox.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === focusMode)));
       const focus = focusMode === 'mine' ? mine : (data.focus || []);
-      const buckets = [
-        { key: 'OVERDUE', name: 'overdue', total: s.overdue },
-        { key: 'TODAY', name: 'today', total: s.dueToday },
-        { key: 'THIS_WEEK', name: 'week', total: s.dueThisWeek }
-      ].map(bucket => ({
-        ...bucket,
-        count: focusMode === 'mine' ? mine.filter(task => task.dueBucket === bucket.key).length : (bucket.total || 0)
-      }));
+      const mineOnly = focusMode === 'mine';
+      renderTaskTotals(data, mineOnly);
+      const done = mineOnly ? departments.flatMap(dep => dep.tasks)
+        .filter(task => task.isMine && task.status === 'COMPLETED').length : (s.completedTasks || 0);
+      const total = done + (mineOnly ? mine.length : (s.activeTasks || 0));
+      const percent = total ? Math.round(done / total * 100) : 0;
+      const completion = t('ins.meet.count', { done, all: total });
       document.getElementById('focusCounts').innerHTML = `
-        <dl class="focus-metrics">${buckets.map(b => `
-          <div class="bucket-${b.name}"><dt>${esc(t('focus.group.' + b.name))}</dt>
-          <dd>${b.count}</dd></div>`).join('')}</dl>
-        <div class="focus-track" aria-hidden="true">${buckets.filter(b => b.count > 0).map(b =>
-          `<span class="bucket-${b.name}" style="flex-grow:${b.count}"></span>`).join('')}</div>
-        <ul class="focus-key">${buckets.map(b =>
-          `<li class="bucket-${b.name}">${esc(t('focus.count.' + b.name, { n: b.count }))}</li>`).join('')}</ul>`;
+        <div class="focus-progress">
+          <div class="folder-scene" aria-hidden="true"><div class="focus-folder"><i></i><b></b></div></div>
+          <div class="focus-progress__body">
+            <div class="focus-progress__label"><strong>${percent}%</strong> ${esc(completion)}</div>
+            <div class="focus-progress__track" role="progressbar" aria-label="${esc(t('summary.completed'))}"
+              aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-valuetext="${esc(completion)}">
+              <span style="width:${percent}%"></span>
+            </div>
+
+          </div>
+        </div>`;
 
       const list = document.getElementById('focusList');
       if (!focus.length && !(s.activeTasks > 0) && !(s.meetings > 0)) {
