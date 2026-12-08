@@ -21,7 +21,7 @@
     tabs: {
       query: () => ok([{ id: 1, url: tabUrl }]),
       sendMessage: () => Promise.reject(new Error('preview')),
-      onActivated: { addListener() {} }, onUpdated: { addListener() {} }, create() {},
+      onActivated: { addListener() {} }, onUpdated: { addListener() {} }, onRemoved: { addListener() {} }, create() {},
     },
     scripting: { executeScript: () => Promise.reject(new Error('preview')) },
     sidePanel: { setPanelBehavior: () => ok(), setOptions: () => ok() },

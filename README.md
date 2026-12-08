@@ -58,6 +58,8 @@ You can paste a transcript and draft minutes and tasks offline. For live ILMU tr
 
 For live audio, configure ILMU and enable **Share tab audio** when selecting the meeting tab to include remote speakers.
 
+MinitAI adds names from speaker-labelled captions to the transcript and participant list. For microphone and pasted transcripts, introduce yourself with a cue such as “My name is Nurul Aina”, “Nama saya Nurul Aina”, or “我叫陈明”. Shorter introductions such as “I'm Nurul Aina” work when the name is already in the participant list. Use **Auto-label Transcript** on pasted text. Unidentified speech stays unlabeled unless you select a participant manually.
+
 #### Demo sign-ins
 
 Use **Demo quick login** to try the full workflow as the demo manager. Use **Log in as guest** to browse sample meetings and tasks in read-only mode without a password.

@@ -1515,10 +1515,8 @@ document.addEventListener('click', (e) => {
 });
 
 /* ---------- First-run tutorial ----------
- * An optional guided introduction to the controls available in this workspace.
- * localStorage) and can be replayed from "Take the tour" in the sidebar.
- * Steps whose target is missing (e.g. "New meeting" for a Department Lead)
- * are skipped. Esc closes, arrow keys move between steps. */
+ * Replay it from the sidebar or profile menu. Steps without a visible control
+ * appear in the centre. Escape closes and arrow keys move between steps. */
 const MinitAITour = {
   index: 0,
   steps: [],
@@ -1531,14 +1529,42 @@ const MinitAITour = {
 
   /** Steps for the current user; each {target?, title, body}. */
   buildSteps() {
-    const s = [
-      MinitAI.isEmployee()
-        ? { target: '#focusPanel', title: 'ux.action', body: 'ux.introEmployee' }
-        : { title: 'tour.1.title', body: MinitAI.isGuest() ? 'tour.1.bodyGuest' : 'ux.introManager' },
-      { target: '#wsSwitchBtn', title: 'tour.ws.title', body: 'tour.ws.body' },
-      { target: '#helperCase', title: 'tour.helper.title', body: 'ux.introHelper' },
+    const guest = MinitAI.isGuest();
+    const employee = MinitAI.isEmployee();
+    const personal = MinitAI.isPersonal();
+    const manager = MinitAI.canManage();
+    return [
+      { title: 'tour.welcome.title', body: guest ? 'tour.welcome.guest' : 'tour.welcome.body' },
+      { target: '#wsSwitchBtn', title: 'tour.ws.title', body: guest ? 'tour.workspace.guest' : 'tour.ws.body' },
+      { target: '[data-nav="transcribe"]', title: 'shell.nav.newMeeting',
+        body: guest ? 'tour.capture.guest' : manager ? 'tour.capture.body' : 'tour.capture.personal' },
+      { target: '#nextMeeting', title: 'tour.planning.title',
+        body: manager ? 'tour.planning.body' : 'tour.planning.viewer' },
+      { title: 'tour.draft.title', body: guest ? 'tour.draft.guest' : 'tour.draft.body' },
+      { target: '#focusPanel', title: employee ? 'ux.action' : 'focus.title',
+        body: employee ? 'ux.introEmployee' : 'tour.focus.body' },
+      { target: '[data-nav="board"]', title: employee ? 'shell.nav.myTasks' : 'tour.tasks.title',
+        body: employee ? 'tour.tasks.employee' : personal ? 'tour.tasks.personal' : 'tour.tasks.department' },
+      { target: employee ? '[data-nav="board"]' : '[data-nav="work"]', title: 'shell.nav.review',
+        body: manager && !personal ? 'tour.submissions.manager' : employee ? 'tour.submissions.employee' : 'tour.submissions.overview' },
+      { target: '[data-nav="history"]', title: 'shell.nav.history',
+        body: guest ? 'tour.history.guest' : 'tour.history.body' },
+      { target: '[data-nav="ask"]', title: 'shell.nav.ask', body: 'tour.ask.body' },
+      { target: '[data-nav="team"]', title: 'shell.nav.team',
+        body: guest ? 'tour.team.bodyGuest' : !personal && MinitAI.canAdminister() ? 'tour.team.admin' : 'tour.team.body' },
+      { target: '[data-nav="insights"]', title: 'shell.nav.insights',
+        body: employee ? 'tour.insights.employee' : 'tour.insights.body' },
+      { target: '#helperCase', title: 'tour.helper.title', body: guest ? 'tour.lambtae.guest' : 'tour.helper.body' },
+      { target: '#profileMenuButton', title: 'tour.settings.title',
+        body: guest ? 'tour.settings.guest' : 'tour.settings.body' },
     ];
-    return s.filter(step => !step.target || document.querySelector(step.target));
+  },
+
+  /** A role-specific control may be absent or hidden in the current layout. */
+  currentTarget() {
+    const selector = this.steps[this.index].target;
+    const target = selector ? document.querySelector(selector) : null;
+    return target?.getClientRects().length ? target : null;
   },
 
   start() {
@@ -1607,17 +1633,20 @@ const MinitAITour = {
     this.els.back.textContent = t('tour.back');
     this.els.back.hidden = i === 0;
     this.els.next.textContent = i === this.steps.length - 1 ? t('tour.done') : t('tour.next');
-    const target = step.target ? document.querySelector(step.target) : null;
+    const target = this.currentTarget();
     if (target) target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     this.position();
-    this.els.next.focus();
+    const { card, next } = this.els;
+    // Focusing Next can scroll the heading out of view on short screens.
+    card.scrollTop = 0;
+    const initialFocus = card.scrollHeight > card.clientHeight ? card : next;
+    initialFocus.focus({ preventScroll: true });
   },
 
   /** Puts the highlight ring on the target and the card beside it (or centred). */
   position() {
     if (!this.els) return;
-    const step = this.steps[this.index];
-    const target = step.target ? document.querySelector(step.target) : null;
+    const target = this.currentTarget();
     const card = this.els.card;
     const ring = this.els.ring;
     if (!target) {
@@ -1665,7 +1694,10 @@ const MinitAITour = {
     if (!focusable.length) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === this.els.card)) {
+      e.preventDefault();
+      last.focus();
+    }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   },
 

@@ -118,7 +118,7 @@ const SP_I18N = {
     'cap.speaking': 'Now speaking (click to switch):',
     'cap.autoSpeaker.on': 'Auto-identify speakers: ON',
     'cap.autoSpeaker.off': 'Auto-identify speakers: OFF',
-    'cap.autoSpeaker.hint': 'Uses voice and name cues. Selecting a speaker overrides the suggestion.',
+    "cap.autoSpeaker.hint": "Labels spoken introductions. Select a participant to set the label manually.",
     'act.analyze': 'Analyze with ILMU AI',
     'act.analyzing': 'Analyzing with ILMU AI…',
     'act.analyzeLive': '✦ Analyze with ILMU AI (LIVE)',
@@ -140,11 +140,13 @@ const SP_I18N = {
     'err.capacity': 'DepartmentCapacityExceededException: that department is full (max 5 tasks). Pick another department for one of the tasks.',
     'toast.committed': 'Committed to the dashboard, open localhost:8090 to see the tasks on the board.',
     'toast.autoPax': 'Participants added automatically: {names}. Click a speaker chip while recording to label who is talking.',
-    'toast.autoSpeaker.on': 'Auto speaker identification ON, labels switch by voice and name cues (per-session, never stored).',
+    "toast.autoSpeaker.on": "Spoken introductions can now add speaker labels.",
     'toast.autoSpeaker.off': 'Auto speaker identification OFF, click the chips to label speakers manually.',
     'mic.ready': 'Mic ready, press Record Mic to transcribe the meeting with ILMU ASR.',
-    'mic.blocked': "Microphone is blocked. Click the tune (site settings) icon in Chrome's address bar → Microphone → Allow, then reopen this panel.",
-    'mic.blockedRetry': "Microphone is blocked for this extension. Click the site-settings (tune) icon in Chrome's address bar → Microphone → Allow, then press Record again.",
+    'mic.request': 'Allow microphone access in the MinitAI tab.',
+    'mic.ready': 'Microphone access granted. Start recording when ready.',
+    'mic.retry': 'Microphone access is needed. Try starting recording again.',
+    'mic.unavailable': 'Microphone access failed. Check your Chrome and device microphone settings.',
     'src.micMeeting': 'mic + meeting audio (all participants)',
     'src.micOnly': 'mic only',
     'st.transcribing': '◌ Transcribing chunk {n}, listening continues…',
@@ -259,7 +261,7 @@ const SP_I18N = {
     'cap.speaking': 'Sedang bercakap (klik untuk bertukar):',
     'cap.autoSpeaker.on': 'Pengecaman pembicara automatik: AKTIF',
     'cap.autoSpeaker.off': 'Pengecaman pembicara automatik: MATI',
-    'cap.autoSpeaker.hint': 'Menggunakan suara dan nama. Pemilihan penutur mengatasi cadangan automatik.',
+    "cap.autoSpeaker.hint": "Melabelkan pengenalan diri. Pilih peserta untuk menetapkan label secara manual.",
     'act.analyze': 'Analisis dengan ILMU AI',
     'act.analyzing': 'Menganalisis dengan ILMU AI…',
     'act.analyzeLive': '✦ Analisis dengan ILMU AI (LANGSUNG)',
@@ -281,11 +283,13 @@ const SP_I18N = {
     'err.capacity': 'DepartmentCapacityExceededException: jabatan tersebut penuh (maks 5 tugas). Pilih jabatan lain untuk salah satu tugas.',
     'toast.committed': 'Dikomit ke papan pemuka, buka localhost:8090 untuk melihat tugas di papan.',
     'toast.autoPax': 'Peserta ditambah secara automatik: {names}. Klik cip pembicara semasa merakam untuk melabelkan siapa sedang bercakap.',
-    'toast.autoSpeaker.on': 'Pengecaman pembicara automatik AKTIF, label bertukar mengikut suara dan isyarat nama (sesi-sahaja, tidak disimpan).',
+    "toast.autoSpeaker.on": "Pengenalan diri kini boleh menambah label pembicara.",
     'toast.autoSpeaker.off': 'Pengecaman pembicara automatik MATI, klik cip untuk melabelkan pembicara secara manual.',
     'mic.ready': 'Mic sedia, tekan Rakam Mic untuk mentranskripsi mesyuarat dengan ILMU ASR.',
-    'mic.blocked': 'Mikrofon disekat. Klik ikon tala (tetapan tapak) dalam bar alamat Chrome → Mikrofon → Benarkan, kemudian buka semula panel ini.',
-    'mic.blockedRetry': 'Mikrofon disekat untuk ekstensi ini. Klik ikon tetapan tapak (tala) dalam bar alamat Chrome → Mikrofon → Benarkan, kemudian tekan Rakam semula.',
+    'mic.request': 'Benarkan akses mikrofon dalam tab MinitAI.',
+    'mic.ready': 'Akses mikrofon dibenarkan. Mulakan rakaman apabila bersedia.',
+    'mic.retry': 'Akses mikrofon diperlukan. Cuba mulakan rakaman sekali lagi.',
+    'mic.unavailable': 'Akses mikrofon gagal. Semak tetapan mikrofon Chrome dan peranti anda.',
     'src.micMeeting': 'mic + audio mesyuarat (semua peserta)',
     'src.micOnly': 'mic sahaja',
     'st.transcribing': '◌ Mentranskrip cebisan {n}, pendengaran diteruskan…',
@@ -400,7 +404,7 @@ const SP_I18N = {
     "cap.speaking": "正在说话（点击切换）：",
     "cap.autoSpeaker.on": "自动识别说话人：开",
     "cap.autoSpeaker.off": "自动识别说话人：关",
-    "cap.autoSpeaker.hint": "通过声音和姓名判断，手动选择优先。",
+    "cap.autoSpeaker.hint": "识别自我介绍中的姓名。点击参与者可手动标注。",
     "act.analyze": "用 ILMU AI 分析",
     "act.analyzing": "ILMU AI 正在分析…",
     "act.analyzeLive": "✦ 用 ILMU AI 分析（实时）",
@@ -422,11 +426,13 @@ const SP_I18N = {
     "err.capacity": "DepartmentCapacityExceededException：这个部门已满（最多 5 项任务）。请为其中一项任务选择其他部门。",
     "toast.committed": "已保存到仪表板，打开 localhost:8090 在看板上查看任务。",
     "toast.autoPax": "已自动加入参与者：{names}。录音时点击名字标签，标注谁在说话。",
-    "toast.autoSpeaker.on": "已开启自动识别说话人，标签会根据声音和名字切换（只在这次使用，不会保存）。",
+    "toast.autoSpeaker.on": "现在可根据自我介绍自动添加说话人标签。",
     "toast.autoSpeaker.off": "已关闭自动识别说话人，点击名字标签手动标注。",
     "mic.ready": "麦克风已就绪，按“录制麦克风”用 ILMU ASR 转录会议。",
-    "mic.blocked": "麦克风被阻止。点击 Chrome 地址栏的网站设置图标 → 麦克风 → 允许，然后重新打开这个侧边栏。",
-    "mic.blockedRetry": "这个扩展的麦克风被阻止。点击 Chrome 地址栏的网站设置图标 → 麦克风 → 允许，然后再按“录制”。",
+    "mic.request": "请在 MinitAI 标签页中允许使用麦克风。",
+    "mic.ready": "已允许使用麦克风。准备好后即可开始录制。",
+    "mic.retry": "需要麦克风权限。请再次尝试开始录制。",
+    "mic.unavailable": "无法使用麦克风。请检查 Chrome 和设备的麦克风设置。",
     "src.micMeeting": "麦克风 + 会议声音（所有参与者）",
     "src.micOnly": "只有麦克风",
     "st.transcribing": "◌ 正在转录第 {n} 段，持续聆听中…",
@@ -947,36 +953,12 @@ function renderSpeakerChips() {
 }
 
 function setSpeaking(i) {
-  const changed = speakingIdx !== i;
   speakingIdx = speakingIdx === i ? -1 : i;
   renderSpeakerChips();
   persistPanelState();
-  // A different speaker was picked — end the current transcript line so
-  // the next chunk starts a fresh, correctly-labelled one.
-  if (changed && recording) {
-    const trimmed = els.transcript.value.replace(/[ \t]+$/, '');
-    if (trimmed && !trimmed.endsWith('\n')) {
-      els.transcript.value = trimmed + '\n';
-      updateCount();
-    }
-  }
 }
 
-function currentSpeakerPrefix() {
-  if (speakingIdx >= 0 && participants[speakingIdx]) return participants[speakingIdx] + ': ';
-  return '';
-}
-
-/* ---------- Speaker auto-identification (permission-based) ----------
- * Automatic switching runs only after the user opts in via the
- * "Auto-identify speakers" button. Manual chip clicks always win.
- * Decides per chunk: (1) VOICE PRINT — the chunk's mean pitch
- * (autocorrelation-based) is matched against each participant's rolling
- * pitch profile (EMA-updated, per-session, never stored); (2) NAME
- * DETECTION — chunk text starting with a participant name ("Saya Ahmad
- * Fariz…", already server-snapped to the exact spelling) switches to
- * that person. Profiles reset when the participant list changes. */
-let autoSpeaker = false;
+let autoSpeaker = true;
 const AUTO_SPEAKER_KEY = 'minitai.autoSpeaker';
 
 function renderAutoSpeakerUi() {
@@ -986,7 +968,7 @@ function renderAutoSpeakerUi() {
   if (!bar || !btn || !label) return;
   btn.classList.toggle('is-on', autoSpeaker);
   label.textContent = tt(autoSpeaker ? 'cap.autoSpeaker.on' : 'cap.autoSpeaker.off');
-  bar.style.display = participants.length ? 'flex' : 'none';
+  btn.setAttribute('aria-pressed', autoSpeaker);
 }
 
 (function wireAutoSpeaker() {
@@ -999,156 +981,10 @@ function renderAutoSpeakerUi() {
     showToastPanel(tt(autoSpeaker ? 'toast.autoSpeaker.on' : 'toast.autoSpeaker.off'));
   });
   chrome.storage.local.get(AUTO_SPEAKER_KEY).then((store) => {
-    autoSpeaker = store[AUTO_SPEAKER_KEY] === '1';
+    autoSpeaker = store[AUTO_SPEAKER_KEY] !== '0';
     renderAutoSpeakerUi();
   }).catch(() => {});
 })();
-
-// Pitch profiles: speakingIdx → {mean}. Per-session only.
-let voiceProfiles = {};
-let candidateSamples = 0;
-const CANDIDATE_CONFIRM = 30;  // ~0.35s of voiced frames confirms a switch
-const PROFILE_TOLERANCE = 45;  // Hz band around a profile's mean
-
-function resetVoiceProfiles() {
-  voiceProfiles = {};
-  candidateSamples = 0;
-}
-
-/* Mean pitch (Hz) of a PCM chunk: short-lag autocorrelation over 40ms
- * voiced frames, compared on a MEAN-REMOVED copy of each frame (a raw
- * strongly-DC signal never passes the periodicity gate); 0 when no
- * periodic energy was found. */
-function estimatePitch(samples, sampleRate) {
-  const frame = Math.floor(sampleRate * 0.04);
-  if (frame < 160 || samples.length < frame) return 0;
-  const step = Math.floor(frame / 2);
-  const work = new Float32Array(frame);
-  let sum = 0;
-  let voiced = 0;
-  for (let off = 0; off + frame <= samples.length; off += step) {
-    let energy = 0;
-    let mean = 0;
-    for (let i = 0; i < frame; i++) {
-      const v = samples[off + i];
-      mean += v;
-      energy += v * v;
-    }
-    if (energy / frame < 1e-5) continue;
-    mean /= frame;
-    let norm = 0;
-    for (let i = 0; i < frame; i++) {
-      work[i] = samples[off + i] - mean;
-      norm += work[i] * work[i];
-    }
-    if (norm < 1e-6) continue;
-    const minLag = Math.floor(sampleRate / 500);
-    const maxLag = Math.floor(sampleRate / 80);
-    let bestLag = -1;
-    let bestVal = 0;
-    for (let lag = minLag; lag <= maxLag && off + frame + lag <= samples.length; lag++) {
-      let corr = 0;
-      for (let i = 0; i < frame; i++) corr += work[i] * samples[off + lag + i];
-      const score = corr / norm;
-      if (score > bestVal) { bestVal = score; bestLag = lag; }
-    }
-    // Octave correction: autocorrelation also peaks at 2× the true period;
-    // when the half-lag scores almost as high, the shorter lag is the period.
-    if (bestLag > 0) {
-      const halfLag = Math.round(bestLag / 2);
-      if (halfLag >= minLag) {
-        let corr = 0;
-        for (let i = 0; i < frame; i++) corr += work[i] * samples[off + halfLag + i];
-        const halfScore = corr / norm;
-        if (halfScore > bestVal * 0.9) bestLag = halfLag;
-      }
-    }
-    if (bestLag > 0 && bestVal > 0.30) {
-      sum += sampleRate / bestLag;
-      voiced++;
-    }
-  }
-  return voiced >= 6 ? sum / voiced : 0;
-}
-
-/* Applies a chunk's pitch to the profiles; switches the label when the
- * voice matches a different participant or a genuinely new voice appears. */
-function updateSpeakerFromVoice(pitchHz) {
-  if (!autoSpeaker || !pitchHz || participants.length < 2) return -1;
-  const current = speakingIdx >= 0 && participants[speakingIdx] ? voiceProfiles[speakingIdx] : null;
-  if (current) {
-    if (Math.abs(pitchHz - current.mean) <= PROFILE_TOLERANCE) {
-      current.mean = current.mean * 0.85 + pitchHz * 0.15;
-      candidateSamples = 0;
-      return -1;
-    }
-    const matched = matchProfile(pitchHz);
-    if (matched >= 0) {
-      if (matched !== speakingIdx) switchSpeakerTo(matched);
-      candidateSamples = 0;
-      return matched;
-    }
-    // Out of every band: gather evidence before switching (intonation
-    // spikes happen mid-sentence).
-    candidateSamples++;
-    if (candidateSamples >= CANDIDATE_CONFIRM) {
-      const nextFree = firstUnprofiled();
-      if (nextFree >= 0) switchSpeakerTo(nextFree);
-      candidateSamples = 0;
-      return nextFree;
-    }
-    return -1;
-  }
-  if (speakingIdx >= 0 && participants[speakingIdx]) {
-    voiceProfiles[speakingIdx] = { mean: pitchHz };
-    return -1;
-  }
-  const nextFree = firstUnprofiled();
-  if (nextFree >= 0) switchSpeakerTo(nextFree);
-  return nextFree;
-}
-
-function matchProfile(pitchHz) {
-  let best = -1;
-  let bestDist = Infinity;
-  for (const key in voiceProfiles) {
-    const idx = parseInt(key, 10);
-    if (!participants[idx]) continue;
-    const dist = Math.abs(pitchHz - voiceProfiles[key].mean);
-    if (dist <= PROFILE_TOLERANCE && dist < bestDist) { best = idx; bestDist = dist; }
-  }
-  return best;
-}
-
-function firstUnprofiled() {
-  for (let i = 0; i < participants.length; i++) {
-    if (!voiceProfiles[i]) return i;
-  }
-  return -1;
-}
-
-/* Name self-identification in the chunk text ("Saya Ahmad Fariz…"). */
-function updateSpeakerFromText(text) {
-  if (!autoSpeaker || !text || participants.length < 2) return -1;
-  const clean = String(text).trim().replace(/^[^A-Za-z]+/, '');
-  const lower = clean.toLowerCase();
-  for (let i = 0; i < participants.length; i++) {
-    const first = participants[i].toLowerCase().split(' ')[0];
-    if (!first || first.length < 3) continue;
-    const re = new RegExp(`^(saya\\s+|ini\\s+|i'?m\\s+|nama saya\\s+)?${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|,|$)`, 'i');
-    if (re.test(lower) && i !== speakingIdx) {
-      switchSpeakerTo(i);
-      return i;
-    }
-  }
-  return -1;
-}
-
-/* Switch with the same line-break semantics as a manual chip click. */
-function switchSpeakerTo(i) {
-  if (i < 0 || i >= participants.length || i === speakingIdx) return;
-  setSpeaking(i);
-}
 
 function persistPanelState() {
   session.participants = participants;
@@ -1157,11 +993,9 @@ function persistPanelState() {
 }
 
 els.participantsInput.addEventListener('input', () => {
-  const before = participants.join('|');
+  const selected = participants[speakingIdx];
   participants = parseParticipants(els.participantsInput.value);
-  if (speakingIdx >= participants.length) speakingIdx = participants.length ? 0 : -1;
-  // A changed attendee list invalidates the per-session voice prints.
-  if (participants.join('|') !== before) resetVoiceProfiles();
+  speakingIdx = participants.indexOf(selected);
   renderSpeakerChips();
   persistPanelState();
 });
@@ -1205,7 +1039,7 @@ async function restoreSession() {
   if (!key) return;
   try {
     const saved = (await chrome.storage.local.get(key))[key];
-    if (!saved || draftScope() !== key || els.transcript.value) return;
+    if (!saved || draftScope() !== key || els.transcript.value || recording || els.micBtn.disabled) return;
     if (Date.now() - saved.at >= DRAFT_MAX_AGE) {
       await chrome.storage.local.remove(key);
       return;
@@ -1231,6 +1065,8 @@ function resetCapture() {
   recognition?.abort();
   stopRecorderOnly();
   asrQueue = null;
+  browserQueue = null;
+  els.micBtn.disabled = false;
   els.micBtn.classList.remove('is-recording');
   els.micLabel.textContent = tt('cap.record');
   els.micStatus.classList.add('sp-status--hidden');
@@ -1305,9 +1141,9 @@ function updateTranscriptActions() {
 /* Each transcribed chunk lands on its OWN line, prefixed with the current
  * speaker ("Name:") — the running transcript reads as a clean
  * speaker-by-speaker log instead of one giant paragraph. */
-/* Adds a speaker named by the meeting's captions to the participant list (max 12). */
-function addCaptionSpeaker(name) {
-  if (participants.some(p => p.toLowerCase() === name.toLowerCase()) || participants.length >= 12) return;
+/* Adds a name detected in speech or supplied by meeting captions. */
+function addDetectedSpeaker(name) {
+  if (!name || participants.length >= 12 || participants.some(p => p.toLowerCase() === name.toLowerCase())) return;
   participants.push(name);
   els.participantsInput.value = participants.join(', ');
   renderSpeakerChips();
@@ -1321,12 +1157,10 @@ function appendRawLine(line) {
   updateCount();
 }
 
-function appendTranscript(text) {
+function appendTranscript(text, speaker, selection = '') {
   if (!text) return;
-  const line = currentSpeakerPrefix() + text.trim();
-  const current = els.transcript.value.replace(/\s+$/, '');
-  els.transcript.value = current ? current + '\n' + line : line;
-  updateCount();
+  if (!selection) addDetectedSpeaker(speaker);
+  appendRawLine(renderSpeakerLine(text, speaker, selection));
 }
 els.transcript.addEventListener('input', updateCount);
 els.asrLang.addEventListener('change', () => {
@@ -1423,13 +1257,11 @@ function createAsrQueue() {
     n => {
       if (draftId === session.id && recording) showMicStatus(tt('st.transcribing', { n }), 'transcribing');
     },
-    (text, pitch) => {
+    (text, speaker, selection) => {
       if (draftId !== session.id) return;
       if (text) {
-        updateSpeakerFromVoice(pitch);
-        updateSpeakerFromText(text);
         transcribedWords += text.split(/\s+/).length;
-        appendTranscript(text);
+        appendTranscript(text, speaker, selection);
       }
       if (recording) {
         showMicStatus(tt(text ? 'st.rec' : 'st.recWait', { src: sourceLabel(), n: transcribedWords }), 'live');
@@ -1442,7 +1274,67 @@ function createAsrQueue() {
   );
 }
 
-els.micBtn.addEventListener('click', async () => {
+let micPermissionTab = null;
+
+// Chrome can suppress the microphone prompt in the panel. Request it from
+// a visible extension tab, which shares the panel's microphone permission.
+async function openMicrophonePermissionTab(draftId) {
+  try {
+    if (micPermissionTab) {
+      micPermissionTab.draftId = draftId;
+      await chrome.tabs.update(micPermissionTab.id, { active: true });
+    } else {
+      const [opener] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (draftId !== session.id) return;
+      const tab = await chrome.tabs.create({
+        url: chrome.runtime.getURL('microphone-permission.html') + '?lang=' + panelLang,
+        openerTabId: opener?.id,
+        windowId: opener?.windowId,
+      });
+      micPermissionTab = { id: tab.id, draftId };
+    }
+    if (draftId === session.id) showMicStatus(tt('mic.request'), 'warn');
+  } catch {
+    if (draftId === session.id) showMicStatus(tt('mic.unavailable'), 'off');
+  }
+}
+
+chrome.tabs.onRemoved.addListener(async tabId => {
+  if (tabId !== micPermissionTab?.id) return;
+  const { draftId } = micPermissionTab;
+  micPermissionTab = null;
+  const granted = (await microphonePermissionState()) === 'granted';
+  if (draftId !== session.id || recording || els.micBtn.disabled) return;
+  showMicStatus(tt(granted ? 'mic.ready' : 'mic.retry'), granted ? 'live' : 'warn');
+});
+
+async function startWithMicrophone(start, onFailure) {
+  els.micBtn.disabled = true;
+  const draftId = session.id;
+  try {
+    const state = await microphonePermissionState();
+    if (draftId !== session.id) return;
+    if (state === 'prompt' || state === 'denied') {
+      await openMicrophonePermissionTab(draftId);
+      return;
+    }
+    await start(draftId);
+  } catch (err) {
+    if (draftId !== session.id) return;
+    if (err?.name === 'NotAllowedError') {
+      const state = await microphonePermissionState();
+      if (draftId !== session.id) return;
+      if (state === 'granted') showMicStatus(tt('mic.unavailable'), 'off');
+      else await openMicrophonePermissionTab(draftId);
+    } else {
+      onFailure();
+    }
+  } finally {
+    if (draftId === session.id) els.micBtn.disabled = false;
+  }
+}
+
+els.micBtn.addEventListener('click', () => {
   if (!panelUser?.workspace?.canManage) return;
   if (recording) {
     stopMicCapture();
@@ -1453,89 +1345,52 @@ els.micBtn.addEventListener('click', async () => {
     startWebSpeechCapture();
     return;
   }
-  els.micBtn.disabled = true;
-  const draftId = session.id;
-  try {
-    await startIlmuWavCapture(draftId);
-  } catch (err) {
-    stopRecorderOnly();
-    asrQueue = null;
-    if (draftId !== session.id) return;
-    const reason = `${err?.name || ''} ${err?.message || ''}`;
-    if (/NotAllowed|Permission|denied|dismissed/i.test(reason)) {
-      showMicStatus(tt('mic.blockedRetry'), 'off');
-      return;
+  startWithMicrophone(async draftId => {
+    try {
+      await startIlmuWavCapture(draftId);
+    } catch (error) {
+      if (draftId === session.id) {
+        stopRecorderOnly();
+        asrQueue = null;
+      }
+      throw error;
     }
-    startWebSpeechCapture();
-  } finally {
-    els.micBtn.disabled = false;
-  }
+  }, startWebSpeechCapture);
 });
 
 let silenceWatchdog = null;
 
 async function startIlmuWavCapture(draftId) {
   meetingAudioEnded = false;
-  const mic = await navigator.mediaDevices.getUserMedia({
-    // echoCancellation / noiseSuppression stay OFF on purpose: they strip
-    // the meeting audio coming out of the speakers, which is exactly the
-    // remote participants' speech we want transcribed alongside the local
-    // voice. (With headphones, remote audio never reaches the mic — that
-    // is what the all-participants tab-share capture below is for.)
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-  });
+  let shareStatus = '';
+  if (els.allVoicesToggle?.checked) {
+    try {
+      const shared = await captureMeetingTabAudio();
+      if (draftId !== session.id) {
+        shared?.getTracks().forEach(track => track.stop());
+        return;
+      }
+      displayStream = shared;
+      if (!shared) shareStatus = 'st.notShared';
+    } catch {
+      if (draftId !== session.id) return;
+      shareStatus = 'st.shareCancelled';
+    }
+  }
+
+  const mic = await openRecordingMicrophone();
   if (draftId !== session.id) {
     mic.getTracks().forEach(track => track.stop());
     return;
   }
   mediaStream = mic;
-
-  // "All participants": capture the meeting tab’s audio (remote speakers)
-  // with getDisplayMedia and mix it with the mic so everyone is
-  // transcribed — including when the user wears headphones.
-  if (els.allVoicesToggle && els.allVoicesToggle.checked) {
-    try {
-      const shared = await navigator.mediaDevices.getDisplayMedia({
-        video: true, // Chrome requires a video track for tab sharing
-        audio: true,
-      });
-      if (draftId !== session.id) {
-        shared.getTracks().forEach(track => track.stop());
-        return;
-      }
-      displayStream = shared;
-      displayStream.getVideoTracks().forEach((t) => {
-        t.stop(); // video is unused — drop it immediately
-        displayStream.removeTrack(t);
-      });
-      shared.getAudioTracks().forEach(track => {
-        track.addEventListener('ended', () => {
-          if (displayStream !== shared) return;
-          displayStream = null;
-          meetingAudioEnded = true;
-          if (recording) showMicStatus(tt('st.rec', { src: sourceLabel(), n: transcribedWords }), 'warn');
-        });
-      });
-      if (!displayStream.getAudioTracks().length) {
-        displayStream.getTracks().forEach((t) => t.stop());
-        displayStream = null;
-        showMicStatus(tt('st.notShared'), 'warn');
-      }
-    } catch {
-      if (draftId !== session.id) return;
-      displayStream = null;
-      showMicStatus(tt('st.shareCancelled'), 'warn');
-    }
-  }
-
-  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  // Keep the capture graph off the system's playback device.
+  audioContext = new (window.AudioContext || window.webkitAudioContext)({ sinkId: { type: 'none' } });
   if (audioContext.state === 'suspended') {
     await audioContext.resume(); // autoplay policy can start contexts suspended
   }
   if (draftId !== session.id) return;
   if (audioContext.state !== 'running') {
-    mediaStream.getTracks().forEach((t) => t.stop());
-    mediaStream = null;
     throw new Error('AudioContext would not start');
   }
   mic.getAudioTracks().forEach(track => {
@@ -1543,7 +1398,7 @@ async function startIlmuWavCapture(draftId) {
       if (mediaStream === mic && recording) stopMicCapture(tt('st.captureEnded'));
     });
   });
-  if (!mic.getAudioTracks().some(track => track.readyState === 'live')) {
+  if (!hasLiveAudio(mic)) {
     throw new Error(tt('st.captureEnded'));
   }
   const source = audioContext.createMediaStreamSource(mic);
@@ -1552,6 +1407,7 @@ async function startIlmuWavCapture(draftId) {
   // resource, so the page's CSP is respected.
   await audioContext.audioWorklet.addModule('pcm-worklet.js');
   if (draftId !== session.id) return;
+  if (!hasLiveAudio(mic)) throw new Error(tt('st.captureEnded'));
   workletNode = new AudioWorkletNode(audioContext, 'pcm-capture-processor', {
     numberOfInputs: 1,
     numberOfOutputs: 0, // capture-only: nothing is played back
@@ -1562,19 +1418,29 @@ async function startIlmuWavCapture(draftId) {
   // Meeting audio is summed into the same mono input as the mic: Web Audio
   // mixes every source connected to a node's input, and the explicit mono
   // channel count down-mixes stereo tab audio automatically.
-  if (displayStream) {
+  const shared = displayStream;
+  if (shared) {
     try {
-      audioContext.createMediaStreamSource(displayStream).connect(workletNode);
+      if (!hasLiveAudio(shared)) throw new Error(tt('st.captureEnded'));
+      const meetingSource = audioContext.createMediaStreamSource(shared);
+      meetingSource.connect(workletNode);
+      shared.getAudioTracks().forEach(track => track.addEventListener('ended', () => {
+        if (displayStream !== shared || hasLiveAudio(shared)) return;
+        meetingSource.disconnect();
+        displayStream = null;
+        meetingAudioEnded = true;
+        if (recording) showMicStatus(tt('st.recWait', { src: sourceLabel(), n: transcribedWords }), 'warn');
+      }));
     } catch {
-      displayStream.getTracks().forEach(track => track.stop());
+      shared.getTracks().forEach(track => track.stop());
       displayStream = null;
+      shareStatus = 'st.notShared';
     }
   }
   pcmBuffer = [];
   transcribedWords = 0;
   asrQueue = createAsrQueue();
   session.startedAt = Date.now();
-  resetVoiceProfiles();
   renderAutoSpeakerUi();
   let chunkSamples = 0;
   let heardSound = false;
@@ -1622,7 +1488,7 @@ async function startIlmuWavCapture(draftId) {
       overlapTail = merged.slice(merged.length - tailLen);
       pcmBuffer = [];
       chunkSamples = 0;
-      asrQueue.enqueue(wav, els.asrLang.value, participants, estimatePitch(merged, sampleRate));
+      asrQueue.enqueue(wav, els.asrLang.value, participants, participants[speakingIdx], autoSpeaker);
     }
   };
   // used by stopMicCapture to flush the final buffered speech
@@ -1638,7 +1504,8 @@ async function startIlmuWavCapture(draftId) {
   // Auto-populate the attendee list the moment recording starts — the
   // signed-in user + the remembered list, still editable while recording.
   if (!participants.length) autoFillParticipants();
-  showMicStatus(tt('st.rec', { src: sourceLabel(), n: 0 }), 'live');
+  showMicStatus(shareStatus ? tt(shareStatus) : tt('st.recWait', { src: sourceLabel(), n: 0 }),
+    shareStatus ? 'warn' : 'live');
 
   silenceWatchdog = setTimeout(() => {
     if (recording && !heardSound) {
@@ -1663,11 +1530,13 @@ function encodeWavWithOverlap(samples, sampleRate, tail) {
 function stopRecorderOnly() {
   if (silenceWatchdog) { clearTimeout(silenceWatchdog); silenceWatchdog = null; }
   if (workletNode) {
-    try { workletNode.port.onmessage = null; workletNode.disconnect(); } catch { /* already gone */ }
+    workletNode.port.onmessage = null;
+    workletNode.onprocessorerror = null;
+    workletNode.disconnect();
     workletNode = null;
   }
   if (audioContext) {
-    try { audioContext.close(); } catch { /* already closed */ }
+    audioContext.close().catch(() => {});
     audioContext = null;
   }
   if (displayStream) {
@@ -1694,16 +1563,24 @@ async function stopMicCapture(reason = '') {
       offset += block.length;
     }
     asrQueue.enqueue(encodeWavWithOverlap(merged, state.sampleRate, state.tail),
-      els.asrLang.value, participants, estimatePitch(merged, state.sampleRate));
+      els.asrLang.value, participants, participants[speakingIdx], autoSpeaker);
   }
   stopRecorderOnly();
-  window.__minitaiRecognition?.stop();
+  const browserStopped = stopBrowserRecognition(window.__minitaiRecognition);
   els.micBtn.classList.remove('is-recording');
   els.micLabel.textContent = tt('cap.record');
-  if (asrQueue) {
+  if (asrQueue || browserQueue) {
     els.micBtn.disabled = true;
     showMicStatus(tt('st.finishing'), 'transcribing');
-    await asrQueue.finish();
+    const activeBrowserQueue = browserQueue;
+    if (asrQueue) await asrQueue.finish();
+    await browserStopped;
+    if (draftId !== session.id) return;
+    if (activeBrowserQueue) await activeBrowserQueue.pending;
+    if (draftId !== session.id) return;
+    browserQueue = null;
+    window.__minitaiRecognition = null;
+    els.browserSpeechBtn.textContent = tt('act.browserSpeech');
     els.micBtn.disabled = false;
   }
   if (draftId !== session.id) return;
@@ -1735,20 +1612,12 @@ els.browserSpeechBtn.addEventListener('click', () => {
   if (els.micBtn.disabled || asrQueue) return;
   if (window.__minitaiRecognition) {
     stopMicCapture();
-    window.__minitaiRecognition = null;
-    els.browserSpeechBtn.textContent = tt('act.browserSpeech');
   } else {
-    startBrowserSpeech();
+    startWithMicrophone(startBrowserSpeech, () => showMicStatus(tt('st.noVoice'), 'off'));
   }
 });
 
-function logBrowserSpeech(text) {
-  fetch(`${API_BASE}/api/asr/browser-log`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: panelUser ? panelUser.username : null, text, language: els.asrLang ? els.asrLang.value : 'ms' }),
-  }).catch(() => { /* server down: nothing else to do */ });
-}
+let browserQueue = null;
 
 function startBrowserSpeech() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1758,22 +1627,33 @@ function startBrowserSpeech() {
   }
   const recognition = new SR();
   const draftId = session.id;
+  const token = panelUser?.sessionToken;
   const srLang = els.asrLang ? els.asrLang.value : 'ms';
   // Manglish has no Web Speech locale — ms-MY handles the Malay half.
   recognition.lang = srLang === 'en' ? 'en-MY' : srLang === 'zh' ? 'zh-CN' : 'ms-MY';
   recognition.continuous = true;
   recognition.interimResults = false;
+  if (!participants.length) autoFillParticipants();
+  const sameCapture = () => draftId === session.id && token === panelUser?.sessionToken;
+  browserQueue = new BrowserSpeechQueue(API_BASE, (text, speaker, selection) => {
+    if (!sameCapture()) return;
+    transcribedWords += text.split(/\s+/).length;
+    appendTranscript(text, speaker, selection);
+    if (recording) showMicStatus(tt('st.webSpeech', { n: transcribedWords }), 'warn');
+  });
+  const queue = browserQueue;
   recognition.onresult = (event) => {
-    if (draftId !== session.id) return;
+    if (!sameCapture()) return;
     let chunk = '';
     for (let i = event.resultIndex; i < event.results.length; i++) {
       if (event.results[i].isFinal) chunk += event.results[i][0].transcript + ' ';
     }
-    if (chunk.trim()) {
-      transcribedWords += chunk.trim().split(/\s+/).length;
-      appendTranscript(chunk.trim());
-      logBrowserSpeech(chunk.trim());
-      showMicStatus(tt('st.webSpeech', { n: transcribedWords }), 'warn');
+    if (chunk.trim()) queue.enqueue(chunk.trim(), srLang, participants, participants[speakingIdx], autoSpeaker);
+  };
+  recognition.onerror = event => {
+    if (window.__minitaiRecognition !== recognition || !sameCapture()) return;
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      stopMicCapture(tt('mic.unavailable'));
     }
   };
   recognition.onend = () => {
@@ -1786,8 +1666,12 @@ function startBrowserSpeech() {
       els.browserSpeechBtn.textContent = tt('act.browserSpeech');
     }
   };
-  recognition.onerror = () => recognition.onend();
-  recognition.start();
+  try {
+    recognition.start();
+  } catch (err) {
+    browserQueue = null;
+    throw err;
+  }
   window.__minitaiRecognition = recognition;
   recording = true;
   els.micBtn.classList.add('is-recording');
@@ -1871,16 +1755,18 @@ chrome.runtime.onMessage.addListener((message) => {
     let who = String(message.who || '').trim().slice(0, 60);
     // Meet / Teams call the person at this computer "You" (BM: "Anda")
     if (/^(you|anda|saya)$/i.test(who) && panelUser) who = panelUser.name || panelUser.username || who;
+    const knownName = participants.find(name => name.toLowerCase() === who.toLowerCase());
+    who = knownName || who;
     const text = String(message.text).trim();
     const key = (who + '|' + text).toLowerCase();
     if (text && !recentCaptionLines.includes(key)) {
       recentCaptionLines.push(key);
       if (recentCaptionLines.length > 80) recentCaptionLines.shift();
       if (who) {
-        addCaptionSpeaker(who);
-        appendRawLine(who + ': ' + text);
+        addDetectedSpeaker(who);
+        appendRawLine(renderSpeakerLine(text, who));
       } else {
-        appendTranscript(text); // no label (e.g. Zoom subtitles): use the chosen speaker
+        appendTranscript(text, '', participants[speakingIdx]);
       }
     }
   }
