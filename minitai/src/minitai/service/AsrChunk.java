@@ -15,8 +15,12 @@ public final class AsrChunk {
     /** Post-processed text (casing, punctuation, name snapping, dedup applied). */
     public final String text;
 
-    public AsrChunk(String raw, String text) {
+    /** Explicit speaker cue from the new speech in this chunk, if present. */
+    public final String speaker;
+
+    public AsrChunk(String raw, String text, String speaker) {
         this.raw = raw == null ? "" : raw;
         this.text = text == null ? "" : text;
+        this.speaker = speaker;
     }
 }

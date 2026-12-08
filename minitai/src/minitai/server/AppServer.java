@@ -58,6 +58,7 @@ import minitai.service.IlmuAiService;
 import minitai.service.IlmuAsrService;
 import minitai.service.Json;
 import minitai.service.ReportGenerator;
+import minitai.service.SpeakerNameDetector;
 import minitai.service.WorkspaceService;
 import minitai.storage.ConfigLoader;
 import minitai.storage.FileManager;
@@ -183,6 +184,8 @@ public class AppServer {
             sendSession(exchange, 200, workspace.loginAsGuest());
         } else if ("/api/asr/browser-log".equals(path) && "POST".equals(method)) {
             handleBrowserSpeechLog(exchange);
+        } else if ("/api/asr/identify-text".equals(path) && "POST".equals(method)) {
+            handleIdentifyTranscript(exchange);
         } else if ("/api/register".equals(path) && "POST".equals(method)) {
             handleRegister(exchange);
         } else if ("/api/account/password".equals(path) && "POST".equals(method)) {
@@ -1539,7 +1542,7 @@ public class AppServer {
         String[] participants = new String[0];
         if (query != null) {
             String[] pairs = query.split("&");
-            String[] found = new String[pairs.length];
+            String[] found = new String[12];
             int pi = 0;
             for (int i = 0; i < pairs.length; i++) {
                 int eq = pairs[i].indexOf('=');
@@ -1590,6 +1593,7 @@ public class AppServer {
         res.put("language", language);
         res.put("durationMs", audio.length); // placeholder-size signal for the client
         res.put("text", Json.ofString(chunk.text));
+        res.put("speaker", Json.ofString(chunk.speaker));
         sendJson(exchange, 200, res);
     }
 
@@ -1730,7 +1734,8 @@ public class AppServer {
         if ("GET".equals(method)) return true;
         return "POST".equals(method) && ("/api/logout".equals(path) || "/api/ask".equals(path)
                 || "/api/assistant".equals(path) || "/api/report/weekly".equals(path)
-                || "/api/reports/meeting".equals(path) || "/api/reports/summary".equals(path));
+                || "/api/reports/meeting".equals(path) || "/api/reports/summary".equals(path)
+                || "/api/asr/browser-log".equals(path) || "/api/asr/identify-text".equals(path));
     }
 
     private void sendSession(HttpExchange exchange, int status, User user) throws IOException {
@@ -2362,7 +2367,7 @@ public class AppServer {
     }
 
     /**
-     * POST /api/asr/browser-log  body {username, text, language}.
+     * POST /api/asr/browser-log body {username, text, language, participants}.
      * The optional browser speech fallback runs in Chrome (not ILMU AI); its
      * recognized text is sent here so the Java backend still records every
      * AI reply shown to the user in ai_log.txt.
@@ -2375,19 +2380,55 @@ public class AppServer {
             return;
         }
         User user = viewUser(exchange);
-        try {
-            WorkspaceService.requireManager(user, requestWorkspace(exchange, user, body), "record meetings");
-        } catch (Exception e) {
-            sendException(exchange, e);
-            return;
+        if (!user.isGuest()) {
+            try {
+                WorkspaceService.requireManager(user, requestWorkspace(exchange, user, body), "record meetings");
+            } catch (Exception e) {
+                sendException(exchange, e);
+                return;
+            }
+            String lang = body.getString("language");
+            AIHelper.logExternalReply("Browser Web Speech (optional fallback, user opted in)"
+                    + (lang == null ? "" : " language=" + lang)
+                    + " user=" + user.getUsername(), text.trim());
         }
-        String who = user.getUsername();
-        String lang = body.getString("language");
-        AIHelper.logExternalReply("Browser Web Speech (optional fallback, user opted in)"
-                + (lang == null ? "" : " language=" + lang)
-                + (who == null ? "" : " user=" + who), text.trim());
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
+        res.put("speaker", Json.ofString(SpeakerNameDetector.detect(text, parseParticipants(body.get("participants")))));
+        sendJson(exchange, 200, res);
+    }
+
+    /** Adds labels to pasted text where a speaker explicitly introduces themselves. */
+    private void handleIdentifyTranscript(HttpExchange exchange) throws IOException {
+        Json body = readJsonBody(exchange);
+        String text = body == null ? null : body.getString("text");
+        if (text == null) {
+            trySendError(exchange, 400, "InvalidActionException", "A transcript is required.");
+            return;
+        }
+        String[] roster = new String[12];
+        String[] initial = parseParticipants(body.get("participants"));
+        System.arraycopy(initial, 0, roster, 0, initial.length);
+        int count = initial.length;
+        int labelled = 0;
+        String[] lines = text.split("\\R", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String name = SpeakerNameDetector.detect(lines[i], roster);
+            if (name.isEmpty()) continue;
+            lines[i] = name + ": " + lines[i].stripLeading();
+            labelled++;
+            boolean exists = false;
+            for (int n = 0; n < count; n++) {
+                if (roster[n].equalsIgnoreCase(name)) exists = true;
+            }
+            if (!exists && count < roster.length) roster[count++] = name;
+        }
+        String[] names = new String[count];
+        System.arraycopy(roster, 0, names, 0, count);
+        Json res = Json.newObject();
+        res.put("text", Json.ofString(String.join("\n", lines)));
+        res.put("participants", participantNamesJson(names));
+        res.put("labelled", labelled);
         sendJson(exchange, 200, res);
     }
 
