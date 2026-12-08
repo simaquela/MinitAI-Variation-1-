@@ -10,12 +10,11 @@
   <link rel="apple-touch-icon" href="art/icon180.png" />
   <script src="boot.js"></script>
 </head>
-<body>
+<body class="dashboard-view">
   <div class="page" id="page">
     <header class="page-head">
       <div>
         <h1 class="page__title" data-i18n="dash.title2">Dashboard</h1>
-        <p class="page__subtitle" id="dashSummary">&nbsp;</p>
       </div>
       <div class="page-head__actions">
         <a href="transcribe.html" class="btn btn--primary" id="newMeetingBtn">
@@ -24,6 +23,8 @@
         </a>
       </div>
     </header>
+
+    <section class="workspace-sky" id="dashSummary" hidden></section>
 
     <div class="dash-grid">
       <div class="dash-main">
@@ -38,10 +39,20 @@
                 <button type="button" class="seg__btn" data-mode="mine" id="focusMineBtn">Mine</button>
               </div>
             </div>
-            <p class="focus__counts" id="focusCounts"></p>
           </div>
+          <div id="focusCounts"></div>
           <div id="focusList" class="focus__list"><p class="muted" data-i18n="common.loading">Loading…</p></div>
           <button type="button" class="link-btn focus__more" id="focusMore" hidden></button>
+        </section>
+        <section class="focus" id="departmentTimeline" aria-labelledby="timelineHeading" hidden>
+          <h2 class="section-title" id="timelineHeading" data-i18n="overview.title">Department timeline</h2>
+          <p class="timeline-caption" data-i18n="overview.caption">First to last open-task deadline this month</p>
+          <div class="month-navigation">
+            <button class="btn btn--ghost btn--sm" type="button" data-month="-1" data-i18n-title="overview.prev" title="Previous month">←</button>
+            <strong id="timelineMonth" aria-live="polite"></strong>
+            <button class="btn btn--ghost btn--sm" type="button" data-month="1" data-i18n-title="overview.next" title="Next month">→</button>
+          </div>
+          <div id="monthTracks"></div>
         </section>
         <section class="focus" id="waitingPanel" aria-labelledby="waitingTitle" hidden>
           <div class="focus__head"><h2 class="section-title" id="waitingTitle" data-i18n="ux.waiting">With a reviewer</h2></div>
@@ -140,6 +151,7 @@
       renderSummary(lastDashboardData);
       renderFocus(lastDashboardData);
       renderBoardPreview();
+      renderDepartmentTimeline(lastDashboardData.today);
       renderPendingReviews(lastDashboardData);
     }
 
@@ -149,11 +161,15 @@
       const today = MinitAI.fmtDate(data.today || new Date().toISOString().slice(0, 10));
       const n = (v) => v ?? 0;
       const plural = (key, v) => t(n(v) === 1 ? key + '1' : key, { n: n(v) });
-      const summary = [MinitAI.workspaceName(), today];
-      if (!MinitAI.isEmployee()) {
-        summary.push(plural('sum.open', s.activeTasks), plural('sum.done', s.completedTasks), plural('sum.meetings', s.meetings));
-      }
-      document.getElementById('dashSummary').textContent = summary.join(' · ');
+      const summary = document.getElementById('dashSummary');
+      const stats = MinitAI.isEmployee() ? [] : [
+        plural('sum.open', s.activeTasks), plural('sum.done', s.completedTasks),
+        plural('sum.meetings', s.meetings)
+      ];
+      summary.innerHTML = `<p class="workspace-sky__date">${esc(today)}</p>
+        <h2>${esc(MinitAI.workspaceName())}</h2>
+        ${stats.length ? `<ul>${stats.map(label => `<li>${esc(label)}</li>`).join('')}</ul>` : ''}`;
+      summary.hidden = false;
     }
 
     /* "Everyone" or "Mine" (open tasks assigned to me, from Java); remembered per tab. */
@@ -239,11 +255,22 @@
       document.getElementById('focusMineBtn').textContent = t('focus.mode.mine', { n: mine.length });
       modeBox.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === focusMode)));
       const focus = focusMode === 'mine' ? mine : (data.focus || []);
-      const counts = [];
-      if (s.overdue) counts.push(`<span class="count count--overdue">${esc(t('focus.count.overdue', { n: s.overdue }))}</span>`);
-      if (s.dueToday) counts.push(`<span class="count count--today">${esc(t('focus.count.today', { n: s.dueToday }))}</span>`);
-      if (s.dueThisWeek) counts.push(`<span class="count">${esc(t('focus.count.week', { n: s.dueThisWeek }))}</span>`);
-      document.getElementById('focusCounts').innerHTML = counts.join('');
+      const buckets = [
+        { key: 'OVERDUE', name: 'overdue', total: s.overdue },
+        { key: 'TODAY', name: 'today', total: s.dueToday },
+        { key: 'THIS_WEEK', name: 'week', total: s.dueThisWeek }
+      ].map(bucket => ({
+        ...bucket,
+        count: focusMode === 'mine' ? mine.filter(task => task.dueBucket === bucket.key).length : (bucket.total || 0)
+      }));
+      document.getElementById('focusCounts').innerHTML = `
+        <dl class="focus-metrics">${buckets.map(b => `
+          <div class="bucket-${b.name}"><dt>${esc(t('focus.group.' + b.name))}</dt>
+          <dd>${b.count}</dd></div>`).join('')}</dl>
+        <div class="focus-track" aria-hidden="true">${buckets.filter(b => b.count > 0).map(b =>
+          `<span class="bucket-${b.name}" style="flex-grow:${b.count}"></span>`).join('')}</div>
+        <ul class="focus-key">${buckets.map(b =>
+          `<li class="bucket-${b.name}">${esc(t('focus.count.' + b.name, { n: b.count }))}</li>`).join('')}</ul>`;
 
       const list = document.getElementById('focusList');
       if (!focus.length && !(s.activeTasks > 0) && !(s.meetings > 0)) {
@@ -309,6 +336,41 @@
 
     /* One row per department: how full it is, what is overdue and the next task due.
      * Counts and order come from the Java backend; this only picks what to show. */
+    let monthOffset = 0;
+    document.querySelectorAll('[data-month]').forEach(button => button.addEventListener('click', () => {
+      monthOffset += Number(button.dataset.month);
+      renderDepartmentTimeline(lastDashboardData.today);
+    }));
+
+    function renderDepartmentTimeline(today) {
+      const panel = document.getElementById('departmentTimeline');
+      panel.hidden = MinitAI.isEmployee() || !departments.length;
+      if (panel.hidden) return;
+      const first = new Date(today + 'T00:00:00Z');
+      first.setUTCDate(1);
+      first.setUTCMonth(first.getUTCMonth() + monthOffset);
+      const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+      const days = last.getUTCDate();
+      const monthKey = first.toISOString().slice(0, 7);
+      const format = opts => new Intl.DateTimeFormat(MinitAI.locale(), { ...opts, timeZone: 'UTC' });
+      document.getElementById('timelineMonth').textContent = format({ month: 'long', year: 'numeric' }).format(first);
+      const shortDate = format({ month: 'short', day: 'numeric' });
+      const ticks = [1, 8, 15, 22, days].map(day =>
+        `<span style="grid-column:${day}">${day}</span>`).join('');
+      const rows = departments.map(dep => {
+        const due = dep.tasks.filter(task => task.status !== 'COMPLETED' && task.dueDate?.startsWith(monthKey + '-'))
+          .map(task => task.dueDate).sort();
+        const start = due[0], end = due.at(-1);
+        const date = iso => shortDate.format(new Date(iso + 'T00:00:00Z'));
+        const range = start ? (start === end ? date(start) : date(start) + ' – ' + date(end)) : t('overview.empty');
+        const bar = start ? `<span class="month-bar" style="grid-column:${Number(start.slice(-2))} / ${Number(end.slice(-2)) + 1}"></span>` : '';
+        return `<li data-department="${esc(dep.routingKey || dep.name)}"><div class="month-label"><strong>${esc(dep.name)}</strong>
+          <span>${esc(range)}</span></div><div class="month-track" aria-hidden="true">${bar}</div></li>`;
+      }).join('');
+      document.getElementById('monthTracks').innerHTML = `<div class="month-plot" style="--days:${days}">
+        <div class="month-axis" aria-hidden="true">${ticks}</div><ul>${rows}</ul></div>`;
+    }
+
     function renderBoardPreview() {
       document.getElementById('boardPanel').hidden = MinitAI.isEmployee();
       if (MinitAI.isEmployee()) return;
@@ -325,7 +387,7 @@
         const next = open[0];
         const key = dep.routingKey || dep.name;
         return `
-          <a class="bp-item ${isFull ? 'is-full' : ''}" href="board.html#dept-${encodeURIComponent(key)}">
+          <a data-department="${esc(key)}" class="bp-item ${isFull ? 'is-full' : ''}" href="board.html#dept-${encodeURIComponent(key)}">
             <span class="bp-item__head">
               <span class="bp-item__name">${esc(dep.name)}</span>
               <span class="bp-item__count ${isFull ? 'is-full' : ''}">${esc(t('board.count', { n: active, cap: dep.capacity }))}</span>
