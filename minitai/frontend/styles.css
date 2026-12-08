@@ -1575,6 +1575,9 @@ p { text-wrap: pretty; }
 .tour__card {
   position: fixed;
   width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface); color: var(--ink);
   border-radius: var(--radius-l);
   box-shadow: var(--shadow-flyout);
@@ -1585,7 +1588,7 @@ p { text-wrap: pretty; }
 .tour__step { font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; margin-bottom: 6px; }
 .tour__title { font-size: 18px; font-weight: 700; margin-bottom: 6px; }
 .tour__body { font-size: 14.5px; color: var(--ink-secondary); line-height: 1.55; }
-.tour__actions { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-5); }
+.tour__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-5); }
 .tour__spacer { flex: 1; }
 .tour__actions .btn--ghost { padding-left: 8px; padding-right: 8px; margin-left: -8px; }
 
