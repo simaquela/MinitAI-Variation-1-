@@ -17,11 +17,6 @@
         <h1 class="page__title" data-i18n="trans.title">New meeting</h1>
         <p class="page__subtitle" data-i18n="hub.subtitle">Record, upload, or paste a transcript to draft minutes and tasks for review.</p>
       </div>
-      <div class="capture-action">
-        <button class="btn btn--primary capture-continue" id="analyzeBtn">
-          <span data-i18n="ux.continueReview">Continue to draft review</span>
-        </button>
-      </div>
     </div>
 
     <ol class="meeting-progress" data-i18n-title="ux.meetingProgress">
@@ -175,7 +170,12 @@
           </div>
         </div>
 
-        <p class="nm-after" data-i18n="nm.after">Next you review the minutes and tasks. Nothing is saved until you approve.</p>
+        <!-- one primary action, at the end of the form the person just filled in -->
+        <div class="capture-action capture-action--end">
+          <button class="btn btn--primary btn--lg capture-continue" id="analyzeBtn">
+            <span data-i18n="ux.continueReview">Continue to draft review</span>
+          </button>
+        </div>
       </section>
 
       <aside class="nm-side">
@@ -241,7 +241,7 @@
         <!-- Sample history so the AI features can be tried at once (managers) -->
         <section class="nm-tips" id="demoPanel" hidden aria-labelledby="demoTitle">
           <h2 class="nm-tips__title" id="demoTitle" data-i18n="demo.title">Try the AI features</h2>
-          <p class="hub-note" data-i18n="demo.desc">Adds 4 past sample meetings (English, BM, Manglish and 中文) with minutes, owners and tasks in different states, so Ask MinitAI, Lambtae and Insights have data to work with.</p>
+          <p class="hub-note" data-i18n="demo.desc">Adds 4 past sample meetings (English, BM, Manglish and 中文) with minutes, owners and tasks in different states, so Lambtae and Insights have data to work with.</p>
           <button type="button" class="btn btn--subtle hub-wide" id="demoLoadBtn" data-i18n="demo.load">Load demo meetings</button>
         </section>
       </aside>

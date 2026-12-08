@@ -183,7 +183,8 @@
       const profile = DEPT_PROFILE[deptKey];
       document.getElementById('deptAboutText').textContent = profile
         ? profile[MinitAILang.lang === 'ms' ? 'ms' : 'en']
-        : t('dept.custom', { name: deptName });
+        : '';
+      document.getElementById('deptAboutText').hidden = !profile;
     }
 
     async function toggleTask(taskId) {

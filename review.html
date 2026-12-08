@@ -54,7 +54,6 @@
           <div class="field">
             <label class="field__label" for="participantsInput" data-i18n="review.label.participants">Participants</label>
             <input class="input" id="participantsInput" data-i18n-placeholder="review.participants.ph" placeholder="e.g. Ahmad Fariz, Nurul Aina, Suresh" />
-            <div class="participants-box__hint" data-i18n="review.participants.hint">Comma-separated attendee list — editing it here only fixes spelling/adds names for the formal record; the minutes text is edited directly below.</div>
           </div>
         </div>
 
@@ -390,6 +389,10 @@
         // Server-side participant-name correction ran on the minutes/task
         // text already; keywords drive the in-editor highlighting.
         minutesKeywords = Array.isArray(data.keywords) ? data.keywords : [];
+        // nobody typed the attendees: Java took them from the speaker labels
+        if (!participantsInput.value.trim() && Array.isArray(data.participants) && data.participants.length) {
+          participantsInput.value = data.participants.join(', ');
+        }
         renderMinutes(data.formalMinutes || '');
         reviewTasks = (data.tasks || []).map(normalizeTask);
         followUps = (data.followUps || []).map(f => ({ ...f, checked: true }));
@@ -479,7 +482,7 @@
       const p = peopleInfo.people.find(x => x.username === username);
       if (p && p.departmentName && p.departmentName !== task.dept && allowedDepts().includes(p.departmentName)) {
         task.dept = p.departmentName;
-        showToast({ title: t('owner.followTitle', { dept: p.departmentName }), message: escapeHtmlText(t('owner.followMsg', { name: p.fullName })), type: 'success', timeout: 5000 });
+        showToast({ title: t('owner.followTitle', { dept: p.departmentName }), message: '', type: 'success', timeout: 5000 });
         renderRows();
         scheduleCapacityCheck();
         return;

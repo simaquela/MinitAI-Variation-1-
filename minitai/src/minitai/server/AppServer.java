@@ -1358,6 +1358,8 @@ public class AppServer {
 
         // Optional participant list: lets the AI attribute "Name: ..." lines to speakers.
         String[] participants = parseParticipants(body == null ? null : body.get("participants"));
+        // nobody typed the attendees: take them from the speaker labels ("Amir: ...")
+        if (participants.length == 0) participants = minitai.service.SpeakerNameDetector.labelledSpeakers(transcript, 12);
 
         AnalyzeResult result;
         Workspace ws;
@@ -1396,6 +1398,9 @@ public class AppServer {
             draft.put("dateNeedsReview", Json.ofBool(task.getDueDate().isEmpty()));
             tasks.add(draft);
         }
+        Json attendees = Json.newArray();
+        for (int p = 0; p < participants.length; p++) attendees.add(Json.ofString(participants[p]));
+        res.put("participants", attendees);
         res.put("tasks", tasks);
         // Earlier open tasks this meeting reports as finished (reviewer confirms on commit).
         Json followUps = Json.newArray();

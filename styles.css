@@ -2814,3 +2814,34 @@ html.booting body > #page { visibility: hidden; }
 .input--sm { padding: 4px 8px; font-size: 13px; max-width: 220px; }
 .member__title { color: var(--ink-secondary); }
 .member-note--muted { color: var(--ink-muted); background: transparent; border: 1px dashed var(--border); }
+
+/* ---- Create account in steps (index.html) ---- */
+.reg-steps { list-style: none; display: flex; gap: 6px; margin: 0 0 18px; padding: 0; counter-reset: reg; }
+.reg-steps li {
+  flex: 1; counter-increment: reg; display: flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: var(--ink-muted); padding-top: 8px; border-top: 3px solid var(--border);
+}
+.reg-steps li::before {
+  content: counter(reg); width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 700; background: var(--surface-sunken); color: var(--ink-muted); flex-shrink: 0;
+}
+.reg-steps li.is-current { color: var(--ink); font-weight: 600; border-top-color: var(--brand-500); }
+.reg-steps li.is-current::before { background: var(--brand-500); color: var(--on-brand); }
+.reg-steps li.is-done { border-top-color: var(--brand-500); }
+.reg-steps li.is-done::before { content: '✓'; background: var(--surface-sunken); color: var(--brand-600); }
+.reg-purpose { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.reg-choice {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--surface);
+}
+.reg-choice:has(input:checked) { border-color: var(--brand-500); background: var(--surface-sunken); }
+.reg-choice input { margin-top: 3px; accent-color: var(--brand-500); }
+.reg-choice strong { display: block; font-size: 14px; }
+.reg-choice__desc { display: block; font-size: 12.5px; color: var(--ink-muted); line-height: 1.45; }
+.reg-nav { display: flex; gap: 8px; }
+.reg-nav .login-submit { flex: 1; }
+.field__hint { font-size: 12px; color: var(--ink-muted); margin-top: 4px; line-height: 1.45; }
+/* A section a "Next steps" link points at: a short outline so the eye finds it */
+.is-spotlit { outline: 2px solid var(--brand-500); outline-offset: 4px; border-radius: var(--radius-m); }
+@media (prefers-reduced-motion: no-preference) { .is-spotlit { transition: outline-color .3s var(--ease-out); } }
+.capture-action--end { display: flex; justify-content: flex-end; margin-top: var(--space-4); }

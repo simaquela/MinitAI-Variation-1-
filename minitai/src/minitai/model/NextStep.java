@@ -10,8 +10,6 @@ package minitai.model;
  *   PICK_OWNERS    - a leader: open tasks without an owner (taskId = the most urgent one)
  *   REVIEW_WORK    - a leader: hand-ins wait for a decision
  *   INVITE_PEOPLE  - management: the company has only one member
- *   FIX_RETURNED   - an employee: work came back with feedback (taskId = that task)
- *   START_TASK     - an employee: a task is assigned to them and not handed in (taskId)
  *   WAIT_FOR_PLACE - an employee without a department: management has to place them
  *   FIRST_MEETING  - someone who may record: nothing recorded yet
  */
@@ -21,8 +19,6 @@ public class NextStep {
     public static final String PICK_OWNERS = "PICK_OWNERS";
     public static final String REVIEW_WORK = "REVIEW_WORK";
     public static final String INVITE_PEOPLE = "INVITE_PEOPLE";
-    public static final String FIX_RETURNED = "FIX_RETURNED";
-    public static final String START_TASK = "START_TASK";
     public static final String WAIT_FOR_PLACE = "WAIT_FOR_PLACE";
     public static final String FIRST_MEETING = "FIRST_MEETING";
 

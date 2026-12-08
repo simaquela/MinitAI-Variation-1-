@@ -244,8 +244,7 @@
         `<option value="${esc(d.key)}" ${m.department === d.key ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
       const waiting = members.filter(m => m.role !== 'ADMIN' && !m.department).length;
       document.getElementById('memberList').innerHTML = (manager && waiting
-        ? `<li class="member-note">${esc(t('team.unplaced', { n: waiting }))}</li>` : '')
-        + (manager ? `<li class="member-note member-note--muted">${esc(t('team.jobTitle.hint'))}</li>` : '') + members.map(m => `
+        ? `<li class="member-note">${esc(t('team.unplaced', { n: waiting }))}</li>` : '') + members.map(m => `
         <li class="member">
           <span class="member__avatar" aria-hidden="true">${esc(MinitAIText.initials(m.fullName))}</span>
           <span class="member__main">
@@ -413,7 +412,15 @@
       document.getElementById('teamLayout').hidden = false;
       wireComposer();
       loadChannel(true).then(startPolling);
-      if (MinitAI.ws.kind === 'TEAM') loadMembers();
+      if (MinitAI.ws.kind === 'TEAM') loadMembers().then(() => {
+        // links from "Next steps": show the invite code or the members to place, not the channel
+        const target = location.hash === '#invite' ? 'inviteBox' : location.hash === '#members' ? 'memberList' : '';
+        const el = target && document.getElementById(target);
+        if (!el || el.hidden) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('is-spotlit');
+        setTimeout(() => el.classList.remove('is-spotlit'), 2400);
+      });
       else document.querySelector('.team-side').hidden = true;
     }
     if (!MinitAI.ws && !MinitAI.isGuest()) { // no company yet: explain, then the join / create forms

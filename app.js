@@ -614,6 +614,7 @@ function renderShell(activeId) {
         <a class="topbar__brand" href="dashboard.html"><img class="topbar__mark" src="art/icon.svg" alt="" width="30" height="30" /><span>MinitAI</span></a>
         <div class="topbar__right">
           <span class="status-pill" id="aiStatusPill" title="ILMU AI status"><span class="status-pill__dot"></span> <span id="aiStatusText">ILMU AI…</span></span>
+          <button type="button" class="theme-toggle" id="helpTourBtn" data-i18n-title="shell.nav.tour" title="${escapeAttr(t('shell.nav.tour'))}" aria-label="${escapeAttr(t('shell.nav.tour'))}" onclick="MinitAITour.start(true)">${ICONS.help}</button>
           <button type="button" class="theme-toggle" id="themeToggleBtn" title="Theme" aria-label="Toggle dark mode" onclick="MinitAITheme.toggle(event)">${ICONS.moon}</button>
           <div class="lang-switch" role="group" data-i18n-title="shell.lang.aria" title="Interface language">
             <button type="button" class="lang-switch__btn" data-lang-btn="en" onclick="MinitAILang.setLang('en')">EN</button>
@@ -1233,10 +1234,7 @@ const MinitAIComments = {
       // say what happens next: where the task is now and where its owner finds it
       showToast({
         title: username ? t('owner.assignedTo', { name: person ? person.fullName : username }) : t('owner.saved'),
-        message: escapeHtmlApp([
-          moved ? t('owner.movedTo', { dept: saved.department }) : '',
-          username && !(person && person.isYou) ? t('owner.nextHint', { title: task.title }) : '',
-        ].filter(Boolean).join(' ')),
+        message: moved ? escapeHtmlApp(t('owner.movedTo', { dept: saved.department })) : '',
         type: 'success', timeout: 7000,
       });
       await this.reload();
@@ -2174,7 +2172,7 @@ const MinitAIHelper = {
 };
 
 function syncThemeToggle() {
-  document.querySelectorAll('.theme-toggle').forEach((btn) => {
+  document.querySelectorAll('.theme-toggle:not(#helpTourBtn)').forEach((btn) => {
     const dark = MinitAITheme.theme === 'dark';
     btn.innerHTML = dark ? ICONS.sun : ICONS.moon;
     btn.title = dark ? t('shell.theme.light') : t('shell.theme.dark');
@@ -2265,7 +2263,6 @@ function openDepartmentRenameModal() {
   overlay.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="deptRenameTitle">
       <h2 class="modal__title" id="deptRenameTitle">${t('dept.rename.title')}</h2>
-      <p class="modal__sub">${t('dept.rename.sub')}</p>
       <div class="modal__rows">
         ${depts.map(d => `
           <div class="modal__row modal__row--dept" data-key="${escapeAttr(d.routingKey)}">
@@ -2283,7 +2280,6 @@ function openDepartmentRenameModal() {
           <input class="input" id="deptAddInput" maxlength="30" placeholder="${escapeAttr(t('dept.add.ph'))}" />
           <button type="submit" class="btn btn--subtle">${ICONS.plus}<span>${t('dept.add.btn')}</span></button>
         </div>
-        <p class="modal__hint">${t('dept.add.hint')}</p>
       </form>
       <div class="modal__error" id="deptRenameError" hidden></div>
       <div class="modal__actions">

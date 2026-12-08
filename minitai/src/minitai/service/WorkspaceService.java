@@ -734,11 +734,29 @@ public class WorkspaceService {
             draft.setAssignee("");
             minitai.model.TranscriptQuote source = result.getTaskSource(i);
             if (source == null) continue;
-            String who = matchPerson(people, hint.isEmpty() ? source.getText() : hint);
-            int person = personIndex(people, who);
-            if (person < 0 || !canOwn(ws, who, resolveLiveDepartment(ws, draft.getDepartmentName()))) continue;
-            if (!hint.isEmpty() || DraftEvidence.supportsOwner(source, people[person][1])
-                    || DraftEvidence.supportsOwner(source, people[person][0])) draft.setAssignee(who);
+            String who = null;
+            if (!hint.isEmpty()) {
+                who = matchPerson(people, hint);     // the AI named the owner and the line backs it up
+            } else {
+                // the line itself: exactly one person takes it on or is asked by name
+                // ("Farah: Amir, tolong ..." mentions two people but only Amir is asked)
+                for (int p = 0; p < people.length; p++) {
+                    String first = people[p][1].trim().split(" ")[0];
+                    boolean named = DraftEvidence.supportsOwner(source, people[p][1])
+                            || DraftEvidence.supportsOwner(source, people[p][0])
+                            || (first.length() >= 3 && DraftEvidence.supportsOwner(source, first));
+                    if (!named) continue;
+                    if (who != null) { who = null; break; }   // two people: let the human choose
+                    who = people[p][0];
+                }
+            }
+            if (personIndex(people, who) < 0 || isUnplaced(ws, who)) continue;
+            draft.setAssignee(who);
+            // the task follows its owner into the department they work in (checked again on commit)
+            String home = homeDepartmentOf(ws, who);
+            if (!canOwn(ws, who, resolveLiveDepartment(ws, draft.getDepartmentName())) && !home.isEmpty()) {
+                draft.setDepartmentName(departmentName(ws, home));
+            }
         }
     }
 
@@ -1772,25 +1790,9 @@ public class WorkspaceService {
             }
             if (team && free > 0) steps[n++] = new NextStep(NextStep.PICK_OWNERS, free, first.getTaskId(), first.getTitle(), "");
             if (data.getMeetingCount() == 0) steps[n++] = new NextStep(NextStep.FIRST_MEETING, 0, "", "", "");
-        } else if (team) {
-            // employees: not placed yet, returned work, then the next task to start
-            if (isUnplaced(ws, user.getUsername())) {
-                steps[n++] = new NextStep(NextStep.WAIT_FOR_PLACE, 0, "", "", "");
-            }
-            Task[] mine = myOpenTasks(user, ws);
-            Task returned = null;
-            Task fresh = null;
-            for (int i = 0; i < mine.length; i++) {
-                Submission latest = data.latestSubmissionFor(mine[i].getTaskId());
-                String status = latest == null ? "" : latest.getStatus();
-                if (returned == null && (Submission.RETURNED.equals(status) || Submission.AI_RETURNED.equals(status))) {
-                    returned = mine[i];
-                } else if (fresh == null && latest == null) {
-                    fresh = mine[i];
-                }
-            }
-            if (returned != null) steps[n++] = new NextStep(NextStep.FIX_RETURNED, 1, returned.getTaskId(), returned.getTitle(), "");
-            if (fresh != null) steps[n++] = new NextStep(NextStep.START_TASK, 1, fresh.getTaskId(), fresh.getTitle(), "");
+        } else if (team && isUnplaced(ws, user.getUsername())) {
+            // employees: their own tasks are already listed under "Needs your action"
+            steps[n++] = new NextStep(NextStep.WAIT_FOR_PLACE, 0, "", "", "");
         }
         int keep = n < 3 ? n : 3;
         NextStep[] out = new NextStep[keep];

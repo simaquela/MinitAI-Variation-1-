@@ -150,15 +150,13 @@
 
     /* "Next steps": each kind from Java becomes one sentence and one action. */
     function stepAction(step) {
-      const open = (section) => `<button type="button" class="btn btn--subtle btn--sm" data-comments="${esc(step.taskId)}" data-task-section="${section}">${esc(t('next2.open', { title: step.title }))}</button>`;
+      const open = (section, key = 'next2.open') => `<button type="button" class="btn btn--subtle btn--sm" data-comments="${esc(step.taskId)}" data-task-section="${section}">${esc(t(key))}</button>`;
       const link = (href, key) => `<a class="btn btn--subtle btn--sm" href="${href}">${esc(t(key))}</a>`;
       switch (step.kind) {
         case 'PLACE_MEMBERS': return `<button type="button" class="btn btn--primary btn--sm" onclick="openPlacement(true)">${esc(t('next2.placeBtn'))}</button>`;
-        case 'INVITE_PEOPLE': return link('team.html', 'next2.inviteBtn');
+        case 'INVITE_PEOPLE': return link('team.html#invite', 'next2.inviteBtn');
         case 'REVIEW_WORK': return link('work.html', 'next2.reviewBtn');
-        case 'PICK_OWNERS': return open('details');
-        case 'FIX_RETURNED': return open('feedback');
-        case 'START_TASK': return open('submission');
+        case 'PICK_OWNERS': return open('details', 'next2.assignBtn');
         case 'FIRST_MEETING': return `<a class="btn btn--primary btn--sm" href="transcribe.html">${esc(t('onboard.cta'))}</a>`;
         default: return '';
       }
@@ -171,7 +169,7 @@
       panel.hidden = !steps.length;
       document.getElementById('nextStepsList').innerHTML = steps.map(s => `
         <li class="next-step">
-          <p class="next-step__text">${esc(t('next2.' + s.kind, { n: s.count, title: s.title, names: s.names }))}</p>
+          <p class="next-step__text">${esc(t('next2.' + s.kind + (s.count === 1 && ['REVIEW_WORK', 'PICK_OWNERS'].includes(s.kind) ? '1' : ''), { n: s.count, title: s.title, names: s.names }))}</p>
           ${stepAction(s)}
         </li>`).join('');
     }
@@ -181,7 +179,7 @@
     function seenKey() { return `minitai.placeSeen.${MinitAI.workspaceId()}`; }
     function maybeAskToPlace(data) {
       const step = (data.nextSteps || []).find(s => s.kind === 'PLACE_MEMBERS');
-      if (!step || document.querySelector('.modal-overlay')) return;
+      if (!step || document.querySelector('.modal-overlay, .tour')) return;
       const seen = JSON.parse(localStorage.getItem(seenKey()) || '[]');
       const names = step.names.split(', ').filter(Boolean);
       if (names.every(n => seen.includes(n))) return;
@@ -204,7 +202,6 @@
       overlay.innerHTML = `
         <div class="modal" role="dialog" aria-modal="true" aria-labelledby="placeTitle">
           <h2 class="modal__title" id="placeTitle" tabindex="-1">${esc(t(waiting.length === 1 ? 'place.title1' : 'place.title', { name: waiting[0].fullName, n: waiting.length }))}</h2>
-          <p class="modal__sub">${esc(t('place.sub'))}</p>
           <div class="modal__rows">
             ${waiting.map(m => `
             <div class="place-row" data-member="${esc(m.username)}">
@@ -256,7 +253,7 @@
           placed++;
         }
         close();
-        if (placed) showToast({ title: t('place.done', { n: placed }), message: esc(t('place.doneMsg')), type: 'success', timeout: 6000 });
+        if (placed) showToast({ title: t('place.done', { n: placed }), message: '', type: 'success', timeout: 6000 });
         loadDashboard();
       });
     }
@@ -580,7 +577,10 @@
     if (!MinitAI.canManage()) document.getElementById('newMeetingBtn').remove();
     loadDashboard().then(() => {
       // first visit (or "Take the tour" from another page): run the guided tour
-      if (sessionStorage.getItem('minitai.tourPending')) {
+      // first visit of this account in this browser, or "Take the tour" from another page.
+      // Skipping or finishing remembers it (MinitAITour.close), the "?" button replays it.
+      const firstVisit = !localStorage.getItem(MinitAITour.storageKey());
+      if (sessionStorage.getItem('minitai.tourPending') || firstVisit) {
         sessionStorage.removeItem('minitai.tourPending');
         setTimeout(() => MinitAITour.start(true), 300);
       }
