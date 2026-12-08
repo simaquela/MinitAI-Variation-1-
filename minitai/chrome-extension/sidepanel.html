@@ -147,13 +147,15 @@
         <textarea class="sp-textarea" id="transcriptBox" spellcheck="false" aria-labelledby="transcriptTitle"
           data-sp-i18n-placeholder="ui.transcriptPlaceholder"></textarea>
         <div class="sp-transcript__actions">
-          <button class="sp-btn sp-btn--quiet" type="button" id="clearBtn" data-sp-i18n="clear.btn">Clear transcript</button>
+          <span class="sp-transcript__tools">
+            <button class="sp-btn sp-btn--quiet" type="button" id="copyTranscriptBtn" data-sp-i18n="act.copy">Copy</button>
+            <button class="sp-btn sp-btn--quiet" type="button" id="clearBtn" data-sp-i18n="clear.btn">Clear transcript</button>
+          </span>
           <a class="sp-link" href="#reviewTitle" id="reviewLink" data-sp-i18n="ui.viewReview" hidden>View review</a>
         </div>
         <button class="sp-btn sp-btn--primary sp-btn--block" id="analyzeBtn" type="button" data-sp-i18n="act.analyze">Analyze with ILMU AI</button>
         <p class="sp-error sp-error--hidden" id="analysisError" role="alert"></p>
         <div class="sp-handoff" id="handoffActions" hidden>
-          <a class="sp-web-link" href="http://localhost:8090/transcribe.html" id="sendLink" target="_blank" rel="noopener"><span data-sp-i18n="act.send">Send transcript to web app</span><span aria-hidden="true">↗</span></a>
           <a class="sp-web-link" href="http://localhost:8090/transcribe.html" id="webReviewLink" target="_blank" rel="noopener"><span data-sp-i18n="ui.webReview">Review transcript in web app</span><span aria-hidden="true">↗</span></a>
         </div>
       </section>
@@ -163,9 +165,19 @@
           <h2 id="reviewTitle" tabindex="-1" data-sp-i18n="ui.review">Review</h2>
           <a class="sp-link" href="#transcriptTitle" data-sp-i18n="ui.backToTranscript">Back to transcript</a>
         </div>
+        <label class="sp-field-row">
+          <span class="sp-field-label" data-sp-i18n="rev.meetingTitle">Meeting title</span>
+          <input class="sp-input sp-task-row__title" id="meetingTitleInput" maxlength="120" required />
+        </label>
+        <details class="sp-minutes" id="minutesBox">
+          <summary><span data-sp-i18n="rev.minutes">Minutes</span></summary>
+          <textarea class="sp-input sp-minutes__text" id="minutesText" rows="9" spellcheck="false"></textarea>
+          <button class="sp-btn sp-btn--quiet" type="button" id="copyMinutesBtn" data-sp-i18n="act.copy">Copy</button>
+        </details>
         <p class="sp-review-label"><span data-sp-i18n="act.tasks">AI-suggested tasks</span> <span id="taskCount" class="sp-pill">0</span></p>
         <p class="sp-notice" id="analysisNotice" role="status" hidden></p>
         <div id="taskList"></div>
+        <button class="sp-btn sp-btn--ghost sp-btn--block" type="button" id="addTaskBtn" data-sp-i18n="rev.addTask">Add task</button>
         <p class="sp-help sp-destination" id="reviewDestination"></p>
         <button class="sp-btn sp-btn--primary sp-btn--block" id="commitBtn" type="button" data-sp-i18n="act.commit">Save to dashboard</button>
         <p class="sp-error sp-error--hidden" id="commitError" role="alert"></p>
