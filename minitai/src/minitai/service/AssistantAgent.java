@@ -204,13 +204,15 @@ public class AssistantAgent {
         }
         // the model names the intent; Java decides what it allows (only a request may change data)
         r.setIntent(out.getString("intent"));
+        StringBuilder dropped = new StringBuilder(); // why proposed actions got no button, in the person's language
         Json actions = out.get("actions");
         for (int i = 0; actions != null && i < actions.length(); i++) {
             Json a = actions.get(i);
             if (a == null || !a.isObject()) continue;
             if (!actionFitsIntent(r.getIntent(), a.getString("type"))) continue;
-            proposeIfAllowed(ctx, r, a.getString("type"), a.getString("task"), a.getString("person"), a.getString("meeting"),
-                    a.getString("value"), a.getString("when"));
+            String why = proposeIfAllowed(ctx, r, a.getString("type"), a.getString("task"), a.getString("person"),
+                    a.getString("meeting"), a.getString("value"), a.getString("when"));
+            if (why != null && dropped.indexOf(why) < 0) dropped.append(dropped.length() == 0 ? "" : " ").append(why);
         }
         // closed facts: every number in the answer must be in the facts, the question or a checked action
         StringBuilder known = new StringBuilder(facts).append('\n').append(guide).append('\n').append(q)
@@ -220,6 +222,10 @@ public class AssistantAgent {
                     .append(' ').append(r.getActionWhen(i));
         }
         if (!numbersKnown(answer, known.toString())) return null;
+        // the model promised something Java would not offer: say why instead (all dropped) or add why (some dropped)
+        if (dropped.length() > 0) {
+            r.setText(r.getActionCount() == 0 ? dropped.toString() : answer + "\n\n" + dropped);
+        }
         Json cite = out.get("cite");
         for (int i = 0; cite != null && i < cite.length(); i++) addCite(ctx, r, cite.get(i).asString());
         citeIdsIn(ctx, r, answer);
@@ -372,21 +378,30 @@ public class AssistantAgent {
     }
 
     /**
-     * Adds the action when it is allowed for this person and fits the snapshot;
-     * anything else (an unknown id, a past date, a department that does not
-     * exist, a change that changes nothing) is dropped without a word.
+     * Adds the action when it is allowed for this person and fits the snapshot.
+     * Anything else (an unknown id, a past date, a department that does not
+     * exist, a change that changes nothing, a role that may not do it) is not
+     * added, and the reason comes back in the person's language, so the answer
+     * can say why there is no button instead of promising one.
+     *
+     * @return null when the action was added (or the type is unknown), else why it was not
      */
-    static void proposeIfAllowed(AssistantContext ctx, AssistantReply r, String type, String task, String person,
-                                 String meeting, String value, String when) {
-        if (type == null) return;
+    static String proposeIfAllowed(AssistantContext ctx, AssistantReply r, String type, String task, String person,
+                                   String meeting, String value, String when) {
+        if (type == null) return null;
         type = type.trim().toLowerCase();
-        if (!AssistantReply.isKnownAction(type)) return;
+        if (!AssistantReply.isKnownAction(type)) return null;
         if (AssistantReply.PLAN.equals(type)) {
+            if (!ctx.canManage) return say(ctx, "Only management or a supervisor can plan meetings here.",
+                    "Hanya pengurusan atau penyelia boleh merancang mesyuarat di sini.", "只有管理层或主管可以在这里安排会议。");
             String title = cleanValue(value, 120);
             String[] at = splitWhen(when, ctx.today);
-            if (!ctx.canManage || title == null || at == null) return;
+            if (title == null || at == null) return say(ctx,
+                    "To plan the meeting I need a title and a date from today onwards.",
+                    "Untuk merancang mesyuarat, saya perlukan tajuk dan tarikh mulai hari ini.",
+                    "要安排会议，我需要会议名称和今天或之后的日期。");
             r.addAction(type, "", "", "", "", "", "", title, "", at[1].isEmpty() ? at[0] : at[0] + " " + at[1]);
-            return;
+            return null;
         }
         if (AssistantReply.SHARE.equals(type)) {
             int m = ctx.meetingIndex(meeting);
@@ -394,56 +409,104 @@ public class AssistantAgent {
                 int ti = ctx.taskIndex(task);
                 if (ti >= 0) m = ctx.meetingIndex(ctx.taskMeeting[ti]);
             }
-            if (m >= 0) r.addAction(type, "", "", "", "", ctx.meetingId[m], ctx.meetingTitle[m]);
-            return;
+            if (m < 0) return say(ctx, "I can't find that meeting.", "Saya tidak jumpa mesyuarat itu.", "我找不到那场会议。");
+            r.addAction(type, "", "", "", "", ctx.meetingId[m], ctx.meetingTitle[m]);
+            return null;
         }
         int t = ctx.taskIndex(task);
-        if (t < 0 || !ctx.canEdit) return;
+        String raw = task == null ? "" : task.trim();
+        if (t < 0) return say(ctx, "I can't find " + raw + " in the departments you can see.",
+                "Saya tidak jumpa " + raw + " dalam jabatan yang anda boleh lihat.", "在你能看到的部门里，我找不到 " + raw + "。");
+        String id = ctx.taskId[t];
+        String noRole = say(ctx, "Your role here can't make that change to " + id + ".",
+                "Peranan anda di sini tidak membenarkan perubahan itu pada " + id + ".", "以你在这里的职位，不能对 " + id + " 做这个改动。");
+        if (!ctx.canEdit) return noRole;
         if (AssistantReply.COMMENT.equals(type)) {
             String text = cleanValue(value, MAX_COMMENT);
-            if (text != null) r.addAction(type, ctx.taskId[t], ctx.taskTitle[t], "", "", "", "", text, "", "");
-            return;
+            if (text == null) return say(ctx, "The comment for " + id + " is empty or too long.",
+                    "Komen untuk " + id + " kosong atau terlalu panjang.", id + " 的留言是空的或太长了。");
+            r.addAction(type, id, ctx.taskTitle[t], "", "", "", "", text, "", "");
+            return null;
         }
         if (AssistantReply.REOPEN.equals(type)) {
-            if (!ctx.taskOpen[t] && ctx.canReopen()) r.addAction(type, ctx.taskId[t], ctx.taskTitle[t], "", "", "", "");
-            return;
+            if (ctx.taskOpen[t]) return say(ctx, id + " is already open, so there is nothing to reopen.",
+                    id + " memang masih dibuka, jadi tiada apa untuk dibuka semula.", id + " 本来就是未完成的，不需要重新打开。");
+            if (!ctx.canReopen()) return noRole;
+            r.addAction(type, id, ctx.taskTitle[t], "", "", "", "");
+            return null;
         }
         if (AssistantReply.RENAME.equals(type)) {
+            if (!ctx.canManage) return noRole;
             String title = cleanValue(value, 150);
-            if (!ctx.canManage || title == null || title.indexOf('|') >= 0 || title.equals(ctx.taskTitle[t])) return;
-            r.addAction(type, ctx.taskId[t], ctx.taskTitle[t], "", "", "", "", title, ctx.taskTitle[t], "");
-            return;
+            if (title == null || title.indexOf('|') >= 0) return say(ctx,
+                    "The new title for " + id + " is empty, too long (150 characters at most) or has a '|'.",
+                    "Tajuk baharu untuk " + id + " kosong, terlalu panjang (maksimum 150 aksara) atau ada '|'.",
+                    id + " 的新标题是空的、太长（最多 150 个字符）或含有 '|'。");
+            if (title.equals(ctx.taskTitle[t])) return say(ctx, id + " is already called \u201c" + title + "\u201d.",
+                    id + " memang sudah bertajuk \u201c" + title + "\u201d.", id + " 的标题本来就是\u201c" + title + "\u201d。");
+            r.addAction(type, id, ctx.taskTitle[t], "", "", "", "", title, ctx.taskTitle[t], "");
+            return null;
         }
         if (AssistantReply.DUE.equals(type)) {
+            if (!ctx.canManage) return noRole;
             LocalDate d = minitai.model.Task.parseDate(value == null ? null : value.trim());
-            if (!ctx.canManage || d == null || d.isBefore(LocalDate.parse(ctx.today))
-                    || d.toString().equals(ctx.taskDue[t])) return;
-            r.addAction(type, ctx.taskId[t], ctx.taskTitle[t], "", "", "", "", d.toString(), ctx.taskDue[t], "");
-            return;
+            if (d == null || d.isBefore(LocalDate.parse(ctx.today))) return say(ctx,
+                    "The new due date for " + id + " must be a real date from today onwards.",
+                    "Tarikh akhir baharu untuk " + id + " mesti tarikh sebenar mulai hari ini.",
+                    id + " 的新截止日期必须是今天或之后的真实日期。");
+            if (d.toString().equals(ctx.taskDue[t])) return say(ctx, id + " is already due on " + ctx.taskDue[t] + ".",
+                    id + " memang perlu siap pada " + ctx.taskDue[t] + ".", id + " 的截止日期本来就是 " + ctx.taskDue[t] + "。");
+            r.addAction(type, id, ctx.taskTitle[t], "", "", "", "", d.toString(), ctx.taskDue[t], "");
+            return null;
         }
         if (AssistantReply.MOVE.equals(type)) {
+            if (!ctx.canManage) return noRole;
             int dep = ctx.departmentIndex(value);
-            if (!ctx.canManage || dep < 0 || ctx.departmentName[dep].equalsIgnoreCase(ctx.taskDept[t])) return;
-            r.addAction(type, ctx.taskId[t], ctx.taskTitle[t], "", "", "", "", ctx.departmentName[dep], ctx.taskDept[t], "");
-            return;
+            String v = value == null ? "" : value.trim();
+            if (dep < 0) return say(ctx, "There is no department called \u201c" + v + "\u201d that you can see.",
+                    "Tiada jabatan bernama \u201c" + v + "\u201d yang anda boleh lihat.", "你能看到的部门里，没有叫\u201c" + v + "\u201d的。");
+            if (ctx.departmentName[dep].equalsIgnoreCase(ctx.taskDept[t])) return say(ctx,
+                    id + " is already in " + ctx.taskDept[t] + ".", id + " memang sudah dalam " + ctx.taskDept[t] + ".",
+                    id + " 本来就在 " + ctx.taskDept[t] + "。");
+            r.addAction(type, id, ctx.taskTitle[t], "", "", "", "", ctx.departmentName[dep], ctx.taskDept[t], "");
+            return null;
         }
-        if (!ctx.taskOpen[t]) return;             // complete, assign and remind are for open tasks
+        // complete, assign and remind are for open tasks
+        if (!ctx.taskOpen[t]) return say(ctx, id + " is already done.", id + " memang sudah selesai.", id + " 已经完成了。");
         String owner = ctx.taskAssignee[t];
         if (AssistantReply.COMPLETE.equals(type)) {
-            if (ctx.isTeam() && !ctx.canManage) return;  // in a team, members hand in work instead
-            r.addAction(type, ctx.taskId[t], ctx.taskTitle[t], "", "", "", "");
+            if (ctx.isTeam() && !ctx.canManage) return say(ctx,
+                    "In a team, " + id + " is done when its work is approved: hand it in from the task panel.",
+                    "Dalam pasukan, " + id + " selesai apabila kerjanya diluluskan: hantar dari panel tugas.",
+                    "在团队里，" + id + " 要等工作审核通过才算完成，请在任务面板里提交。");
+            r.addAction(type, id, ctx.taskTitle[t], "", "", "", "");
         } else if (AssistantReply.ASSIGN.equals(type)) {
-            if (!ctx.isTeam()) return;
+            if (!ctx.isTeam()) return say(ctx, "Everything in a personal workspace is already yours.",
+                    "Semua dalam ruang kerja peribadi memang milik anda.", "个人工作区里的任务本来就都是你的。");
             int p = ctx.personIndex(person);
-            if (p < 0) return;
+            String who0 = person == null ? "" : person.trim();
+            if (p < 0) return say(ctx, who0 + " is not a member who can own tasks here.",
+                    who0 + " bukan ahli yang boleh memiliki tugas di sini.", who0 + " 不是这里可以负责任务的成员。");
             String who = ctx.people[p][0];
-            if (who.equalsIgnoreCase(owner)) return;  // nothing would change
-            if (!ctx.canManage && !(owner.isEmpty() && who.equalsIgnoreCase(ctx.username))) return;
-            r.addAction(type, ctx.taskId[t], ctx.taskTitle[t], who, ctx.people[p][1], "", "");
+            if (who.equalsIgnoreCase(owner)) return say(ctx, id + " already belongs to " + ctx.people[p][1] + ".",
+                    id + " memang sudah milik " + ctx.people[p][1] + ".", id + " 本来就是 " + ctx.people[p][1] + " 负责的。");
+            if (!ctx.canManage && !(owner.isEmpty() && who.equalsIgnoreCase(ctx.username))) return noRole;
+            r.addAction(type, id, ctx.taskTitle[t], who, ctx.people[p][1], "", "");
         } else if (AssistantReply.REMIND.equals(type)) {
-            if (!ctx.hasChannel || owner.isEmpty() || owner.equalsIgnoreCase(ctx.username)) return;
-            r.addAction(type, ctx.taskId[t], ctx.taskTitle[t], owner, ctx.nameOf(owner), "", "");
+            if (!ctx.hasChannel) return say(ctx, "This workspace has no team channel for reminders.",
+                    "Ruang kerja ini tiada saluran pasukan untuk peringatan.", "这个工作区没有可以发提醒的团队频道。");
+            if (owner.isEmpty()) return say(ctx, id + " has no owner to remind yet.",
+                    id + " belum ada pemilik untuk diingatkan.", id + " 还没有负责人可以提醒。");
+            if (owner.equalsIgnoreCase(ctx.username)) return say(ctx, id + " is your own task.",
+                    id + " ialah tugas anda sendiri.", id + " 是你自己的任务。");
+            r.addAction(type, id, ctx.taskTitle[t], owner, ctx.nameOf(owner), "", "");
         }
+        return null;
+    }
+
+    /** The sentence in the person's language (en, ms or zh). */
+    private static String say(AssistantContext ctx, String en, String ms, String zh) {
+        return "ms".equals(ctx.lang) ? ms : "zh".equals(ctx.lang) ? zh : en;
     }
 
     /**
@@ -602,6 +665,18 @@ public class AssistantAgent {
         boolean ms = "ms".equals(ctx.lang);
         String topic = topicOf(question);
         AssistantReply r = new AssistantReply("", AssistantReply.METHOD_RULES);
+
+        // a T-n / M-n this person cannot see (or that does not exist): say so instead of a general answer
+        String[] asked = idsIn(question == null ? "" : question);
+        for (int i = 0; i < asked.length; i++) {
+            if (ctx.taskIndex(asked[i]) < 0 && ctx.meetingIndex(asked[i]) < 0) {
+                r.setText(say(ctx, "I can't find " + asked[i] + " in the departments you can see.",
+                        "Saya tidak jumpa " + asked[i] + " dalam jabatan yang anda boleh lihat.",
+                        "在你能看到的部门里，我找不到 " + asked[i] + "。"));
+                r.addLink("dashboard");
+                return r;
+            }
+        }
 
         if ("overdue".equals(topic)) {
             int[] all = ctx.openRows("OVERDUE", 1000);
@@ -771,8 +846,15 @@ public class AssistantAgent {
                                    : ". Ask me what was said in a meeting (for example \"what did we decide in the last meeting?\") to get the exact words.").toString());
             r.addLink("history");
         } else {
-            r.setText(ms ? "Saya boleh beritahu apa perlu dibuat seterusnya, apa yang lewat, siapa memegang tugasan, sejauh mana jabatan penuh dan kemajuan pasukan. Saya juga boleh menandakan tugasan selesai, memilih pemilik, mengingatkan seseorang di saluran dan berkongsi susulan mesyuarat; anda sahkan setiap satu."
-                         : "I can tell you what to do next, what is overdue, who owns what, how full each department is and how the team is doing. I can also mark tasks done, pick owners, remind people in the channel and share a meeting's follow-up; you confirm each one.");
+            r.setText(say(ctx,
+                    "I can tell you what to do next, what is overdue, who owns what, how full each department is and how "
+                    + "the team is doing. With ILMU AI connected I can also change tasks and plan meetings when you ask; "
+                    + "you confirm each one.",
+                    "Saya boleh beritahu apa perlu dibuat seterusnya, apa yang lewat, siapa memegang tugasan, sejauh mana "
+                    + "jabatan penuh dan kemajuan pasukan. Apabila ILMU AI disambungkan, saya juga boleh mengubah tugasan "
+                    + "dan merancang mesyuarat apabila anda minta; anda sahkan setiap satu.",
+                    "我可以告诉你下一步做什么、哪些逾期了、谁负责什么、各部门有多满，以及团队的进度。ILMU AI 连上时，"
+                    + "你开口要求，我也可以修改任务、安排会议，每一项都由你确认。"));
             r.addLink("dashboard");
         }
         return r;
