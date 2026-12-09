@@ -70,13 +70,31 @@ public class MeetingAssistant {
     };
 
     /**
+     * Words of a request to change something ("schedule a meeting", "rename
+     * T-3", "改到周五"). Such a message goes to Lambtae's actions even when it
+     * names a meeting, because it asks for a change, not for what was said.
+     */
+    private static final String[] REQUEST_WORDS = {
+        "set up", "schedule", "plan a ", "plan the ", "book a ", "arrange a ", "organise a ", "organize a ",
+        "rename", "reopen", "re-open", "open again", "change the ", "move t-", "push t-", "mark t-",
+        "leave a note", "leave a comment", "add a comment", "remind ",
+        "rancang", "jadualkan", "aturkan", "namakan semula", "buka semula", "tukar ", "pindahkan", "ingatkan",
+        "帮我安排", "安排一", "安排个", "约一", "约个", "开个会", "改成", "改为", "改到", "改名", "重新打开",
+        "标为完成", "留言", "提醒"
+    };
+
+    /**
      * True when a question asks what was said, decided or agreed in a meeting.
      * Lambtae passes such questions here, so the answer quotes the exact
-     * transcript lines (the old "Ask MinitAI" page).
+     * transcript lines (the old "Ask MinitAI" page). A request to change
+     * something is never one, even when it names a meeting.
      */
     public static boolean isMeetingQuestion(String question) {
         if (question == null) return false;
         String lower = " " + question.toLowerCase() + " ";
+        for (int i = 0; i < REQUEST_WORDS.length; i++) {
+            if (lower.contains(REQUEST_WORDS[i])) return false;
+        }
         for (int i = 0; i < MEETING_WORDS.length; i++) {
             if (lower.contains(MEETING_WORDS[i])) return true;
         }

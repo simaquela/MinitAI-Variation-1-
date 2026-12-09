@@ -172,6 +172,36 @@ public class AssistantContext {
         return -1;
     }
 
+    /** Row of a department by name (case-insensitive), or -1. */
+    int departmentIndex(String name) {
+        if (name == null) return -1;
+        for (int i = 0; i < departmentCount; i++) {
+            if (departmentName[i].equalsIgnoreCase(name.trim())) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * True when this person may open a done task again: anyone who edits a
+     * personal workspace, only managers / supervisors in a team (Java checks
+     * the department again when the action runs).
+     */
+    boolean canReopen() {
+        return canEdit && (!isTeam() || canManage);
+    }
+
+    /** The last {@code limit} done task rows, newest first. */
+    int[] doneRows(int limit) {
+        int[] rows = new int[Math.max(0, Math.min(limit, taskCount))];
+        int n = 0;
+        for (int i = taskCount - 1; i >= 0 && n < rows.length; i--) {
+            if (!taskOpen[i]) rows[n++] = i;
+        }
+        int[] out = new int[n];
+        for (int i = 0; i < n; i++) out[i] = rows[i];
+        return out;
+    }
+
     /** Full name of a username here ("" for nobody). */
     String nameOf(String username) {
         int p = personIndex(username);

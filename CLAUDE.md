@@ -123,7 +123,16 @@ that still has tasks or people, at least one kept). AI routing matches the compa
 - **Lambtae** (`AssistantAgent`, reused from our Workforce Futures helper; art in `frontend/art/`):
   answers from an `AssistantContext` snapshot via `AIHelper.ask()`, drops answers with unknown
   numbers or ids, falls back to a keyword router, and only PROPOSES actions (complete / assign /
-  remind / share). `WorkspaceService.runAssistantAction` re-checks every action on live data.
+  remind / share / rename / due / move / reopen / comment / plan; the new value travels in the
+  action's `value` / `when`, and the button shows "before → after"). Proposals are checked against
+  the snapshot (`AssistantAgent.proposeIfAllowed`); `WorkspaceService.runAssistantAction` re-checks
+  every action on live data by calling the same method the GUI uses. Requests to change something
+  ("schedule a meeting", "改到周五") never go to `MeetingAssistant` (`REQUEST_WORDS`).
+  The model also returns `intent` (chat / question / request); Java keeps data-changing actions
+  only for a request (`AssistantAgent.actionFitsIntent`, share is always allowed, a missing intent
+  counts as a question), so "I'm tired" can never offer to mark tasks done.
+  When Java drops a proposed action (nothing would change, wrong role, unknown id), `proposeIfAllowed`
+  returns why in the person's language and the answer says it instead of promising a button.
   Chat history: `assistant_chat.txt` per workspace, private per user, never for guests.
 - **Upcoming meetings** (`UpcomingMeeting`, `upcoming_meetings.txt` per workspace): managers plan,
   everyone sees them; saving a meeting with the same title removes the plan. **Load demo meetings**
