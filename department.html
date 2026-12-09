@@ -9,6 +9,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="art/icon16.png" />
   <link rel="apple-touch-icon" href="art/icon180.png" />
   <script src="boot.js"></script>
+  <script src="ambient.js" defer></script>
 </head>
 <body>
   <div class="page" id="page">
@@ -151,7 +152,7 @@
       renderExplainer(active, dep.capacity);
 
       const wrap = document.getElementById('deptTasks');
-      wrap.innerHTML = dep.tasks.map(task => MinitAI.taskCard(task, { cls: 'dept-task', toggle: 'toggleTask' }).join('') || `<div class="empty-state">${esc(t('dept.noTasks'))}</div>`;
+      wrap.innerHTML = dep.tasks.map(task => MinitAI.taskCard(task, { cls: 'dept-task', toggle: 'toggleTask' })).join('') || `<div class="empty-state">${esc(t('dept.noTasks'))}</div>`;
     }
 
     function renderExplainer(active, capacity) {

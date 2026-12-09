@@ -2301,6 +2301,8 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
 .hub-panel { margin-bottom: var(--space-4); }
 .hub-note { margin: 0 0 var(--space-3); font-size: 13.5px; color: var(--ink-secondary); line-height: 1.5; }
 .hub-actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+.hub-actions[hidden] { display: none; }
+.hub-actions--below { margin-top: var(--space-3); }
 .hub-wide { width: 100%; justify-content: center; }
 .hub-status { display: flex; align-items: center; gap: 8px; margin: 0 0 var(--space-3); font-size: 13.5px; font-weight: 600; color: var(--ink-secondary); }
 .hub-status__dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); flex: none; }
@@ -2869,3 +2871,89 @@ html.booting body > #page { visibility: hidden; }
 .is-spotlit { outline: 2px solid var(--brand-500); outline-offset: 4px; border-radius: var(--radius-m); }
 @media (prefers-reduced-motion: no-preference) { .is-spotlit { transition: outline-color .3s var(--ease-out); } }
 .capture-action--end { display: flex; justify-content: flex-end; margin-top: var(--space-4); }
+
+/* ================= Ambient theme (prototype: login, dashboard, board) =================
+ * Gradients are allowed ONLY here: the page background (ambient.js canvas), the
+ * sidebar / top bar glass, board lanes, the login brand panel and the large page
+ * title. Buttons, cards, badges and small text stay flat.
+ * Light: white with faint teal / cool-blue / jade light. Dark: deep ink blue with
+ * teal and indigo glow (its own palette, not the light one inverted). */
+:root {
+  --amb-base: oklch(1 0 0);
+  --amb-1: oklch(0.90 0.06 195);
+  --amb-2: oklch(0.91 0.05 245);
+  --amb-3: oklch(0.94 0.05 165);
+  --amb-strength: 0.55;
+  --title-grad: linear-gradient(100deg, oklch(0.27 0.05 235) 10%, oklch(0.47 0.095 200) 95%);
+  --lane-grad: linear-gradient(170deg, oklch(0.90 0.055 205), oklch(0.955 0.022 220) 85%);
+  --lane-border: oklch(0.86 0.04 208);
+  --lane-cap: oklch(0.55 0.10 200);
+  --lane-card: oklch(1 0 0);
+  --lane-card-shadow: 0 1px 2px oklch(0.35 0.05 220 / 0.08), 0 4px 12px -6px oklch(0.35 0.05 220 / 0.18);
+  --chrome-bg: oklch(1 0 0 / 0.72);
+  --login-panel: linear-gradient(160deg, oklch(0.24 0.05 238) 0%, oklch(0.34 0.07 210) 62%, oklch(0.47 0.09 196) 100%);
+}
+[data-theme="dark"] {
+  --canvas: oklch(0.165 0.028 245);
+  --surface: oklch(0.215 0.028 242);
+  --surface-sunken: oklch(0.19 0.026 244);
+  --border: oklch(0.30 0.028 240);
+  --border-strong: oklch(0.39 0.03 238);
+  --amb-base: oklch(0.155 0.03 248);
+  --amb-1: oklch(0.42 0.09 200);
+  --amb-2: oklch(0.32 0.10 268);
+  --amb-3: oklch(0.38 0.08 172);
+  --amb-strength: 0.6;
+  --title-grad: linear-gradient(100deg, oklch(0.97 0.015 200) 10%, oklch(0.80 0.10 195) 95%);
+  --lane-grad: linear-gradient(170deg, oklch(0.34 0.065 210), oklch(0.235 0.04 238) 85%);
+  --lane-border: oklch(0.38 0.05 215);
+  --lane-cap: oklch(0.74 0.11 192);
+  --lane-card: oklch(0.255 0.03 238);
+  --lane-card-shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 6px 14px -8px oklch(0 0 0 / 0.55);
+  --chrome-bg: oklch(0.19 0.03 245 / 0.7);
+  --login-panel: linear-gradient(160deg, oklch(0.19 0.04 255) 0%, oklch(0.26 0.06 225) 60%, oklch(0.36 0.08 200) 100%);
+}
+
+html { background: var(--canvas); }
+.has-ambient body { background: transparent; }
+canvas.ambient {
+  position: fixed; inset: 0;
+  width: 100vw; height: 100vh;
+  z-index: -1;
+  pointer-events: none;
+}
+/* sidebar and top bar: frosted glass over the moving light */
+.has-ambient .topbar,
+.has-ambient .sidebar {
+  background: var(--chrome-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
+}
+.has-ambient .login-screen { background: transparent; }
+
+/* board lanes: a coloured column with a thick top edge (the "cap"), cards solid on top */
+.lane {
+  background: var(--lane-grad);
+  border: 1px solid var(--lane-border);
+  border-top: 5px solid var(--lane-cap);
+  border-radius: 16px;
+}
+.lane__count { padding: 2px 8px; border-radius: 999px; background: var(--lane-card); }
+.lane .task-card { background: var(--lane-card); border-color: transparent; border-radius: 12px; box-shadow: var(--lane-card-shadow); }
+/* finished work steps back: half-solid, no lift */
+.lane .task-card.is-done { background: color-mix(in oklch, var(--lane-card) 55%, transparent); box-shadow: none; }
+
+/* the large page title only */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .page__title {
+    width: fit-content;
+    background: var(--title-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    padding-bottom: 0.06em; /* keeps descenders inside the clipped area */
+  }
+}
+
+.login-brand { background: var(--login-panel); }
+.login-card { box-shadow: var(--shadow-flyout); }
