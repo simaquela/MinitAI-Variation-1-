@@ -256,11 +256,18 @@
 
     /* Stores the account returned by the Java backend (/api/login or /api/register). */
     function doLogin(user) {
-      storeLogin(user);
+      if (!storeLogin(user)) return;
       window.location.href = 'dashboard.html';
     }
 
+    /* Every page needs the session token Java issues on sign-in. A server
+     * built from older source sends none, and the next page would bounce
+     * straight back here without a word, so say so instead. */
     function storeLogin(user) {
+      if (!user || !user.sessionToken) {
+        showError(t('login.err.oldServer'));
+        return false;
+      }
       MinitAI.login({
         username: user.username,
         sessionToken: user.sessionToken,
@@ -270,6 +277,7 @@
         canCreateTeams: !!user.canCreateTeams,
         workspace: user.workspace,
       });
+      return true;
     }
 
     /** POSTs JSON to the Java backend; returns {ok, data}. */
@@ -327,7 +335,7 @@
             return showError(`${data.message || t('login.err.regfail')}`);
           }
           registered = data;
-          storeLogin(data);
+          if (!storeLogin(data)) return;
           showStep(); // no going back once the account exists
         }
         // the company part, checked by Java (createTeam / joinTeam)
