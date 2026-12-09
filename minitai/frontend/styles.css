@@ -997,8 +997,6 @@ mark.kw--dept {
   overflow: hidden;
 }
 .login-brand {
-  --login-paper: #f2f9f6;
-  --login-paper-ink: #173435;
   background: #103b3d;
   color: var(--on-brand);
   padding: clamp(24px, 4vw, 48px);
@@ -1019,23 +1017,21 @@ mark.kw--dept {
   text-wrap: balance;
 }
 .login-brand__footer { font-size: 13px; color: #c3d9d5; }
+/* Plain list on the brand panel: no card, light text, icons a softer teal. */
 .login-illustration {
   list-style: none;
-  background: var(--login-paper);
-  color: var(--login-paper-ink);
-  border-radius: var(--radius-l);
-  padding: var(--space-2) var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+  color: var(--on-brand);
 }
 .login-illustration__row {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 44px;
-  padding-block: var(--space-2);
-  font-size: 14px;
+  min-height: 36px;
+  font-size: 15px;
 }
-.login-illustration__row + .login-illustration__row { border-top: 1px solid #cbded8; }
-.login-illustration__row svg { width: 18px; height: 18px; color: #226463; flex: none; }
+.login-illustration__row svg { width: 20px; height: 20px; color: #8fd3c9; flex: none; }
 
 .login-form { min-width: 0; padding: clamp(24px, 4vw, 48px); }
 .login-form__lang { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); margin-bottom: var(--space-6); }
@@ -1488,7 +1484,7 @@ p { text-wrap: pretty; }
 .task-card__expand svg { width: 14px; height: 14px; transition: transform .2s var(--ease-out); }
 .task-card.is-expanded .task-card__expand svg { transform: rotate(180deg); }
 .task-card.is-expanded { border-color: var(--brand-500); }
-.task-card.is-done { opacity: 1; background: transparent; box-shadow: none; }
+.task-card.is-done { opacity: 1; background: color-mix(in oklch, var(--surface) 55%, transparent); box-shadow: none; }
 .task-card.is-done .task-card__title { color: var(--ink-muted); text-decoration: line-through; text-decoration-color: var(--border-strong); }
 .task-card.is-done .task-card__desc { display: none; }
 .task-card__detail-list { font-size: 13px; }
@@ -1784,6 +1780,31 @@ p { text-wrap: pretty; }
 .mention { color: var(--brand-700); font-weight: 600; }
 .mention.is-you { background: var(--amber-100); color: var(--ink); border-radius: 4px; padding: 0 2px; }
 .ref-link { font-weight: 600; font-variant-numeric: tabular-nums; }
+a.helper-cite { text-decoration: none; }
+
+/* Hover / focus card for a T- or M- reference (MinitAIRefs in app.js) */
+.ref-card {
+  position: fixed;
+  z-index: 1200;
+  max-width: 280px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  box-shadow: var(--shadow-flyout);
+  pointer-events: none;
+}
+.ref-card[hidden] { display: none; }
+.ref-card__title { margin: 2px 0; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.ref-card__meta { font-size: 12px; line-height: 1.45; color: var(--ink-muted); }
+
+/* The whole task card opens its details */
+.task-card[data-id] { cursor: pointer; }
+.task-card[data-id]:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; }
+.task-card__ids { margin: 0 0 6px; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.task-card__actions .task-card__owner { margin: 0 auto 0 0; min-width: 0; font-size: 13px; color: var(--ink-muted); }
+.task-card__ids .ref-link { color: inherit; text-decoration: none; }
+.task-card__ids .ref-link:hover, .task-card__ids .ref-link:focus-visible { color: var(--brand-700); text-decoration: underline; text-underline-offset: 2px; }
 
 .mention-strip {
   margin: var(--space-3) var(--space-5) 0;
@@ -2227,19 +2248,22 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
 .nm-details .input, .participants-box .input { width: 100%; }
 .participants-box { margin-bottom: 0; }
 
-.nm-capture { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }
+.nm-capture { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); margin-bottom: var(--space-4); }
+/* options on the left, the record button on the right like every other page's actions */
+.nm-capture .nm-record { order: 2; flex: none; }
 .nm-record {
   flex: none; min-width: 240px; justify-content: center; padding: 14px 22px; font-size: 15px; font-weight: 700;
   border: 1.5px solid var(--red-600); background: var(--surface); color: var(--red-600); border-radius: var(--radius-m);
 }
 .nm-record:hover { background: var(--red-100); }
 .nm-record.is-recording { border-color: var(--red-600); }
-.nm-capture__side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nm-capture__side { display: flex; flex-direction: column; gap: 10px; min-width: 0; flex: 1; }
 .nm-engine { font-size: 12.5px; color: var(--ink-muted); }
 .nm-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--ink-secondary); cursor: pointer; line-height: 1.45; }
 .nm-check input { margin-top: 3px; accent-color: var(--brand-700); flex: none; }
-.nm-check strong { color: var(--ink); font-weight: 600; margin-right: 4px; }
-.nm-check__desc { color: var(--ink-muted); }
+.nm-check > span { display: flex; flex-direction: column; gap: 3px; }
+.nm-check strong { color: var(--ink); font-weight: 600; }
+.nm-check__desc { display: block; color: var(--ink-muted); font-size: 12.5px; line-height: 1.5; }
 .nm-fallback { width: 100%; justify-content: center; margin: 0 0 var(--space-4); }
 
 .nm-transcript { margin-bottom: var(--space-4); }
@@ -2260,7 +2284,7 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
 @media (max-width: 700px) {
   .nm-main { padding: var(--space-4); }
   .nm-capture { flex-direction: column; align-items: stretch; }
-  .nm-record { min-width: 0; }
+  .nm-capture .nm-record { order: 2; min-width: 0; }
 }
 
 /* ---- New meeting: capture hub (source tabs, extension status, upcoming meetings) ---- */
@@ -2276,7 +2300,9 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
 .hub-tab:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 1px; }
 .hub-panel { margin-bottom: var(--space-4); }
 .hub-note { margin: 0 0 var(--space-3); font-size: 13.5px; color: var(--ink-secondary); line-height: 1.5; }
-.hub-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.hub-actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+.hub-actions[hidden] { display: none; }
+.hub-actions--below { margin-top: var(--space-3); }
 .hub-wide { width: 100%; justify-content: center; }
 .hub-status { display: flex; align-items: center; gap: 8px; margin: 0 0 var(--space-3); font-size: 13.5px; font-weight: 600; color: var(--ink-secondary); }
 .hub-status__dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); flex: none; }
@@ -2845,3 +2871,89 @@ html.booting body > #page { visibility: hidden; }
 .is-spotlit { outline: 2px solid var(--brand-500); outline-offset: 4px; border-radius: var(--radius-m); }
 @media (prefers-reduced-motion: no-preference) { .is-spotlit { transition: outline-color .3s var(--ease-out); } }
 .capture-action--end { display: flex; justify-content: flex-end; margin-top: var(--space-4); }
+
+/* ================= Ambient theme (prototype: login, dashboard, board) =================
+ * Gradients are allowed ONLY here: the page background (ambient.js canvas), the
+ * sidebar / top bar glass, board lanes, the login brand panel and the large page
+ * title. Buttons, cards, badges and small text stay flat.
+ * Light: white with faint teal / cool-blue / jade light. Dark: deep ink blue with
+ * teal and indigo glow (its own palette, not the light one inverted). */
+:root {
+  --amb-base: oklch(1 0 0);
+  --amb-1: oklch(0.90 0.06 195);
+  --amb-2: oklch(0.91 0.05 245);
+  --amb-3: oklch(0.94 0.05 165);
+  --amb-strength: 0.55;
+  --title-grad: linear-gradient(100deg, oklch(0.27 0.05 235) 10%, oklch(0.47 0.095 200) 95%);
+  --lane-grad: linear-gradient(170deg, oklch(0.945 0.032 205), oklch(0.975 0.012 220) 85%);
+  --lane-border: oklch(0.90 0.025 208);
+  --lane-cap: oklch(0.66 0.085 198);
+  --lane-card: oklch(1 0 0);
+  --lane-card-shadow: 0 1px 2px oklch(0.35 0.05 220 / 0.08), 0 4px 12px -6px oklch(0.35 0.05 220 / 0.18);
+  --chrome-bg: oklch(1 0 0 / 0.72);
+  --login-panel: linear-gradient(160deg, oklch(0.24 0.05 238) 0%, oklch(0.34 0.07 210) 62%, oklch(0.47 0.09 196) 100%);
+}
+[data-theme="dark"] {
+  --canvas: oklch(0.165 0.028 245);
+  --surface: oklch(0.215 0.028 242);
+  --surface-sunken: oklch(0.19 0.026 244);
+  --border: oklch(0.30 0.028 240);
+  --border-strong: oklch(0.39 0.03 238);
+  --amb-base: oklch(0.155 0.03 248);
+  --amb-1: oklch(0.42 0.09 200);
+  --amb-2: oklch(0.32 0.10 268);
+  --amb-3: oklch(0.38 0.08 172);
+  --amb-strength: 0.6;
+  --title-grad: linear-gradient(100deg, oklch(0.97 0.015 200) 10%, oklch(0.80 0.10 195) 95%);
+  --lane-grad: linear-gradient(170deg, oklch(0.27 0.045 212 / 0.85), oklch(0.205 0.032 240 / 0.7) 85%);
+  --lane-border: oklch(0.31 0.035 220);
+  --lane-cap: oklch(0.66 0.09 194);
+  --lane-card: oklch(0.255 0.03 238);
+  --lane-card-shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 6px 14px -8px oklch(0 0 0 / 0.55);
+  --chrome-bg: oklch(0.19 0.03 245 / 0.7);
+  --login-panel: linear-gradient(160deg, oklch(0.19 0.04 255) 0%, oklch(0.26 0.06 225) 60%, oklch(0.36 0.08 200) 100%);
+}
+
+html { background: var(--canvas); }
+.has-ambient body { background: transparent; }
+canvas.ambient {
+  position: fixed; inset: 0;
+  width: 100vw; height: 100vh;
+  z-index: -1;
+  pointer-events: none;
+}
+/* sidebar and top bar: frosted glass over the moving light */
+.has-ambient .topbar,
+.has-ambient .sidebar {
+  background: var(--chrome-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
+}
+.has-ambient .login-screen { background: transparent; }
+
+/* board lanes: a coloured column with a thick top edge (the "cap"), cards solid on top */
+.lane {
+  background: var(--lane-grad);
+  border: 1px solid var(--lane-border);
+  border-top: 5px solid var(--lane-cap);
+  border-radius: 16px;
+}
+.lane__count { padding: 2px 8px; border-radius: 999px; background: var(--lane-card); }
+.lane .task-card { background: var(--lane-card); border-color: transparent; border-radius: 12px; box-shadow: var(--lane-card-shadow); }
+/* finished work steps back: half-solid, no lift */
+.lane .task-card.is-done { background: color-mix(in oklch, var(--lane-card) 55%, transparent); box-shadow: none; }
+
+/* the large page title only */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .page__title {
+    width: fit-content;
+    background: var(--title-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    padding-bottom: 0.06em; /* keeps descenders inside the clipped area */
+  }
+}
+
+.login-brand { background: var(--login-panel); }
+.login-card { box-shadow: var(--shadow-flyout); }

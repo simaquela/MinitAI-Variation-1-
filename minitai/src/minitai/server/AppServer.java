@@ -264,6 +264,8 @@ public class AppServer {
             handleMoveTask(exchange);
         } else if ("/api/tasks/update".equals(path) && "POST".equals(method)) {
             handleUpdateTask(exchange);
+        } else if ("/api/ref".equals(path) && "GET".equals(method)) {
+            handleRef(exchange);
         } else if ("/api/meetings/exists".equals(path) && "GET".equals(method)) {
             handleTitleExists(exchange);
         } else if ("/api/share".equals(path) && "GET".equals(method)) {
@@ -2222,6 +2224,66 @@ public class AppServer {
     }
 
     /** GET ?username=&ws=&title= : is this meeting title already used? (checked again on commit) */
+    /**
+     * GET ?id=T-13 or ?id=M-4 : the few fields a hover card shows for a reference.
+     * Java checks visibility: a task the caller may not see answers 404 like any
+     * other hidden task; a meeting's title and date are shared metadata.
+     */
+    private void handleRef(HttpExchange exchange) throws IOException {
+        User user = viewUser(exchange);
+        Workspace ws = viewWorkspace(exchange, user);
+        if (ws == null) return;
+        String id = queryParam(exchange, "id");
+        id = id == null ? "" : id.trim().toUpperCase();
+        FileManager data = ws.getData();
+        Json res = Json.newObject();
+        res.put("ok", Json.ofBool(true));
+        res.put("id", id);
+        if (id.startsWith("T-")) {
+            Task t = data.findTask(id);
+            if (t == null || !WorkspaceService.canSeeTask(user, ws, t)) {
+                trySendError(exchange, 404, new TaskNotFoundException(id));
+                return;
+            }
+            Meeting from = data.findMeeting(t.getMeetingId());
+            res.put("kind", "task");
+            res.put("title", t.getTitle());
+            res.put("department", t.getDepartmentName());
+            res.put("status", t.getStatus());
+            res.put("dueDate", t.getDueDate());
+            res.put("dueBucket", t.getDueBucket());
+            res.put("assignee", t.getAssignee());
+            res.put("assigneeName", t.getAssignee().isEmpty() ? "" : workspace.displayNameIn(ws, t.getAssignee()));
+            res.put("meetingId", t.getMeetingId());
+            res.put("meetingTitle", from == null ? "" : from.getTitle());
+        } else if (id.startsWith("M-")) {
+            Meeting found = data.findMeeting(id);
+            if (found == null) {
+                trySendError(exchange, 404, new MeetingNotFoundException(id));
+                return;
+            }
+            Meeting m = WorkspaceService.visibleMeeting(user, ws, found);
+            int all = 0, open = 0;
+            Task[] tasks = data.getTasks();
+            for (int i = 0; i < data.getTaskCount(); i++) {
+                if (id.equals(tasks[i].getMeetingId()) && WorkspaceService.canSeeTask(user, ws, tasks[i])) {
+                    all++;
+                    if (!tasks[i].isCompleted()) open++;
+                }
+            }
+            res.put("kind", "meeting");
+            res.put("title", m.getTitle());
+            res.put("date", m.getDate());
+            res.put("participants", m.getParticipants());
+            res.put("taskCount", all);
+            res.put("openCount", open);
+        } else {
+            trySendError(exchange, 404, new TaskNotFoundException(id));
+            return;
+        }
+        sendJson(exchange, 200, res);
+    }
+
     private void handleTitleExists(HttpExchange exchange) throws IOException {
         User user = viewUser(exchange);
         Workspace ws = viewWorkspace(exchange, user);

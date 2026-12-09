@@ -9,6 +9,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="art/icon16.png" />
   <link rel="apple-touch-icon" href="art/icon180.png" />
   <script src="boot.js"></script>
+  <script src="ambient.js" defer></script>
 </head>
 <body>
   <div class="page" id="page">
@@ -70,15 +71,6 @@
         <!-- Paste or upload a transcript -->
         <div class="hub-panel" id="srcFile" role="tabpanel" aria-labelledby="srcTabFile" hidden>
           <p class="hub-note" data-i18n="hub.file.note">Paste a transcript into the box below, or upload a .txt file. A line such as "Siti: I will do the poster" tells MinitAI who said it.</p>
-          <div class="hub-actions">
-            <button type="button" class="btn btn--subtle" id="hubUploadBtn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5-5 5 5"/><path d="M12 15V5"/></svg>
-              <span data-i18n="hub.file.upload">Choose a .txt file</span>
-            </button>
-            <button type="button" class="btn btn--ghost" id="hubSampleBtn">
-              <span data-i18n="nm.sample">Sample meeting</span>
-            </button>
-          </div>
         </div>
 
         <!-- Backup: this computer's microphone (ILMU ASR) -->
@@ -125,6 +117,15 @@
           <div class="transcript-box">
             <textarea class="textarea" id="transcript" spellcheck="false" data-i18n-placeholder="hub.transcript.ph" placeholder="The transcript appears here: sent by the extension, pasted, uploaded or recorded."></textarea>
             <div class="transcript-box__count" id="countRow"><span id="charCount">0</span> characters · <span id="wordCount">0</span> words</div>
+          </div>
+          <div class="hub-actions hub-actions--below" id="fileActions" hidden>
+            <button type="button" class="btn btn--subtle" id="hubUploadBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5-5 5 5"/><path d="M12 15V5"/></svg>
+              <span data-i18n="hub.file.upload">Choose a .txt file</span>
+            </button>
+            <button type="button" class="btn btn--ghost" id="hubSampleBtn">
+              <span data-i18n="nm.sample">Sample meeting</span>
+            </button>
           </div>
         </div>
 
@@ -292,7 +293,7 @@
         <li class="followup__item">
           <div class="followup__body">
             <span class="followup__name" style="display:block">${esc(task.title)}</span>
-            <span class="followup__meta">${esc(task.department)} · ${esc(task.taskId)}</span>
+            <span class="followup__meta">${esc(task.department)} · ${MinitAIRefs.html(task.taskId)}</span>
           </div>
           ${MinitAI.dueChip(task)}
         </li>`).join('') + (more > 0 ? `<li class="followup__more">${esc(t('follow.agenda.more', { n: more }))}</li>` : '');
@@ -1022,6 +1023,8 @@
         document.getElementById(tab.getAttribute('aria-controls')).hidden = !on;
         if (on && focus) tab.focus();
       });
+      // upload and sample sit under the transcript box, only for "Paste or upload"
+      document.getElementById('fileActions').hidden = src !== 'file';
       try { localStorage.setItem(SOURCE_KEY, src); } catch { /* private mode */ }
     }
     hubTabs.forEach((tab, i) => {

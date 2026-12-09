@@ -9,6 +9,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="art/icon16.png" />
   <link rel="apple-touch-icon" href="art/icon180.png" />
   <script src="boot.js"></script>
+  <script src="ambient.js" defer></script>
 </head>
 <body>
   <div class="page" id="page">
@@ -151,23 +152,7 @@
       renderExplainer(active, dep.capacity);
 
       const wrap = document.getElementById('deptTasks');
-      wrap.innerHTML = dep.tasks.map(task => `
-        <article class="task-card dept-task ${task.status === 'COMPLETED' ? 'is-done' : ''}">
-          <div class="task-card__top">
-            ${MinitAIWork.badge(MinitAIWork.status(task))}
-            ${MinitAI.dueChip(task)}
-          </div>
-          <h3 class="task-card__title">${esc(task.title)}</h3>
-          <div class="task-card__owner">${MinitAI.ownerChip(task) || esc(t('owner.none'))}</div>
-          <div class="task-card__actions">
-            ${task.canLead ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
-              ${task.status === 'COMPLETED' ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
-            ${MinitAIWork.action(task)}
-            ${MinitAIComments.button(task)}
-            ${task.canLead ? `<button class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}" aria-label="${esc(t('dash.delete.title'))}"
-              onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
-          </div>
-        </article>`).join('') || `<div class="empty-state">${esc(t('dept.noTasks'))}</div>`;
+      wrap.innerHTML = dep.tasks.map(task => MinitAI.taskCard(task, { cls: 'dept-task', toggle: 'toggleTask' })).join('') || `<div class="empty-state">${esc(t('dept.noTasks'))}</div>`;
     }
 
     function renderExplainer(active, capacity) {
@@ -198,21 +183,6 @@
           await MinitAI.showApiError(res, t('dash.toast.toggle.title'));
           return;
         }
-        await loadDepartment();
-      } catch {
-        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
-      }
-    }
-
-    async function deleteTask(taskId) {
-      if (!window.confirm(t('dash.delete.confirm', { title: taskId }))) return;
-      try {
-        const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}&username=${encodeURIComponent(MinitAI.username())}`, { method: 'DELETE' });
-        if (!res.ok) {
-          await MinitAI.showApiError(res, t('dash.toast.delete.title'));
-          return;
-        }
-        showToast({ title: t('dash.toast.deleted.title'), message: t('dash.toast.deleted.msg'), type: 'success', timeout: 4000 });
         await loadDepartment();
       } catch {
         showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });

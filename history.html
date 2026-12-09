@@ -9,6 +9,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="art/icon16.png" />
   <link rel="apple-touch-icon" href="art/icon180.png" />
   <script src="boot.js"></script>
+  <script src="ambient.js" defer></script>
 </head>
 <body>
   <div class="page" id="page">
@@ -191,7 +192,7 @@
           ${m.tasks.map(task => `
             <div class="history-task-row ${task.id === linkTask ? 'is-linked' : ''}" id="task-${esc(task.id)}">
               <span class="type-tag type-tag--${esc((task.raw.taskType || 'ROUTINE').toLowerCase())}">${esc(MinitAI.typeLabel(task.raw))}</span>
-              <span class="history-task-row__title">${esc(task.title)}</span>
+              <span class="history-task-row__title">${esc(task.title)} ${MinitAIRefs.html(task.id)}</span>
               <span class="history-task-row__dept">${esc(liveDeptName(task.dept))}</span>
               ${MinitAI.ownerChip(task.raw)}
               ${MinitAI.dueChip(task.raw)}

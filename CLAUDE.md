@@ -167,6 +167,10 @@ that still has tasks or people, at least one kept). AI routing matches the compa
   entry animations only while `<html>` lacks `.is-settled` (set 1.4s after load), everything inside
   `prefers-reduced-motion: no-preference`.
 - UI follows the impeccable design rules: OKLCH tokens in `styles.css` (`--brand-*`; legacy
-  `--indigo-*` names are aliases), no gradients / hero-metric cards / nested cards, plain
+  `--indigo-*` names are aliases), no hero-metric cards / nested cards. Gradients ONLY on the
+  background layer: the breathing canvas (`frontend/ambient.js`, colours `--amb-*`), sidebar /
+  top bar glass, board lanes (`--lane-grad`), the login brand panel and the large `.page__title`
+  (`--title-grad`). Never on buttons, cards, badges or small text. Light and dark each have their
+  own `--amb-*` set (white + faint teal / blue; deep ink blue + teal / indigo glow). Plain
   product language (never Java class names) in the GUI, every string in `lang.js` (EN + BM + 中文).
 - Talk to the user (team member) in Chinese; keep code, identifiers and commit messages in English.

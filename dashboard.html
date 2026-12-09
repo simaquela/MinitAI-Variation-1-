@@ -9,6 +9,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="art/icon16.png" />
   <link rel="apple-touch-icon" href="art/icon180.png" />
   <script src="boot.js"></script>
+  <script src="ambient.js" defer></script>
 </head>
 <body>
   <div class="page" id="page">
@@ -404,7 +405,7 @@
                     : '<span class="check-btn check-btn--static" aria-hidden="true"></span>'}
                   <div class="focus-row__main">
                     <span class="focus-row__title">${esc(task.title)}</span>
-                    <span class="focus-row__meta">${esc(task.department)} · ${esc(MinitAI.typeLabel(task))} · ${esc(task.taskId)}${task.assignee && focusMode !== 'mine' ? ' · ' + esc(task.assigneeName || task.assignee) : ''}</span>
+                    <span class="focus-row__meta">${esc(task.department)} · ${esc(MinitAI.typeLabel(task))} · ${MinitAIRefs.html(task.taskId)}${task.assignee && focusMode !== 'mine' ? ' · ' + esc(task.assigneeName || task.assignee) : ''}</span>
                   </div>
                   ${MinitAI.dueChip(task)}
                 </li>`).join('')}
