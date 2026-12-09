@@ -216,7 +216,7 @@
           <input type="checkbox" id="fu-${i}" ${f.checked ? 'checked' : ''} onchange="followUps[${i}].checked = this.checked; scheduleCapacityCheck()" />
           <label class="followup__body" for="fu-${i}">
             <span class="followup__name">${escapeHtmlText(f.title)}</span>
-            <span class="followup__meta">${escapeHtmlText(f.department)} · ${escapeHtmlText(f.taskId)} · ${escapeHtmlText(MinitAI.dueLabel(f).text)}</span>
+            <span class="followup__meta">${escapeHtmlText(f.department)} · ${MinitAIRefs.html(f.taskId)} · ${escapeHtmlText(MinitAI.dueLabel(f).text)}</span>
             ${f.evidence ? `<span class="followup__evidence" style="display:block">"${escapeHtmlText(f.evidence)}"</span>` : ''}
           </label>
         </li>`).join('');
@@ -558,7 +558,7 @@
             ${free.length ? `<li>${escapeHtmlText(t('cap.moveNew'))}
               ${free.map(f => `<button type="button" class="link-btn" onclick="moveNewTask('${jsq(d.name)}', '${jsq(f.name)}')">${escapeHtmlText(t('cap.moveTo', { dept: f.name, n: f.free }))}</button>`).join('')}</li>` : ''}
             ${(d.makeRoom || []).map(task => `<li>
-              <span class="capacity-panel__task"><strong>${escapeHtmlText(task.taskId)}</strong> ${escapeHtmlText(task.title)} <span class="muted">· ${escapeHtmlText(t('cap.priority', { n: task.priorityScore }))} · ${escapeHtmlText(MinitAI.dueLabel(task).text)}</span></span>
+              <span class="capacity-panel__task"><strong>${MinitAIRefs.html(task.taskId)}</strong> ${escapeHtmlText(task.title)} <span class="muted">· ${escapeHtmlText(t('cap.priority', { n: task.priorityScore }))} · ${escapeHtmlText(MinitAI.dueLabel(task).text)}</span></span>
               <button type="button" class="link-btn" onclick="closeExisting('${jsq(task.taskId)}')">${escapeHtmlText(t('cap.markDone'))}</button>
               ${free.length ? `<button type="button" class="link-btn link-btn--muted" onclick="moveExisting('${jsq(task.taskId)}', '${jsq(free[0].name)}')">${escapeHtmlText(t('cap.moveExisting', { dept: free[0].name }))}</button>` : ''}
             </li>`).join('')}

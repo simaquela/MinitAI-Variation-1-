@@ -292,7 +292,7 @@
         <li class="followup__item">
           <div class="followup__body">
             <span class="followup__name" style="display:block">${esc(task.title)}</span>
-            <span class="followup__meta">${esc(task.department)} · ${esc(task.taskId)}</span>
+            <span class="followup__meta">${esc(task.department)} · ${MinitAIRefs.html(task.taskId)}</span>
           </div>
           ${MinitAI.dueChip(task)}
         </li>`).join('') + (more > 0 ? `<li class="followup__more">${esc(t('follow.agenda.more', { n: more }))}</li>` : '');

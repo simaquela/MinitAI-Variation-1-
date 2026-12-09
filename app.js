@@ -900,6 +900,119 @@ const MinitAIWorkspaces = {
   },
 };
 
+/* ---------- References (T-13, M-4) ----------
+ * Every task / meeting id on screen is a link with data-ref. Hover or focus shows a
+ * small card with what Java reports for it (GET /api/ref, visibility checked in Java);
+ * a click opens the meeting in Meeting history, or the task's detail panel. */
+const MinitAIRefs = {
+  cache: new Map(),
+  card: null,
+  timer: 0,
+
+  href(id) {
+    return id.startsWith('M-') ? `history.html?meeting=${encodeURIComponent(id)}` : `history.html?task=${encodeURIComponent(id)}`;
+  },
+  /** One reference link. `label` defaults to the id. */
+  html(id, label, cls = '') {
+    if (!id) return '';
+    return `<a class="ref-link ${cls}" data-ref="${escapeAttr(id)}" href="${escapeAttr(this.href(id))}">${escapeHtmlApp(label || id)}</a>`;
+  },
+  /** Turns ids inside already-escaped text into reference links. */
+  linkify(escaped) {
+    return String(escaped).replace(/\b([TM]-\d+)\b/g, (m, id) => this.html(id));
+  },
+
+  async get(id) {
+    if (!this.cache.has(id)) {
+      this.cache.set(id, fetch(`${MinitAIDepts.API}/api/ref?id=${encodeURIComponent(id)}&username=${encodeURIComponent(MinitAI.username() || '')}`)
+        .then(r => r.ok ? r.json() : { hidden: true }).catch(() => null));
+    }
+    return this.cache.get(id);
+  },
+
+  cardHtml(id, d) {
+    const esc = escapeHtmlApp;
+    if (!d) return `<p class="ref-card__meta">${esc(t('login.err.server'))}</p>`;
+    if (d.hidden) return `<p class="ref-card__meta">${esc(id)}</p><p class="ref-card__title">${esc(t('ref.hidden'))}</p>`;
+    if (d.kind === 'meeting') {
+      return `<p class="ref-card__meta">${esc(id)}${d.date ? ' · ' + esc(MinitAI.fmtDate(d.date)) : ''}</p>
+        <p class="ref-card__title">${esc(d.title)}</p>
+        <p class="ref-card__meta">${esc(t('ref.meetingTasks', { n: d.taskCount, open: d.openCount }))}</p>`;
+    }
+    const done = d.status === 'COMPLETED';
+    return `<p class="ref-card__meta">${esc(id)} · ${esc(d.department || '')}</p>
+      <p class="ref-card__title">${esc(d.title)}</p>
+      <p class="ref-card__meta">${esc(done ? t('ref.done') : d.dueDate ? t('ref.due', { date: MinitAI.fmtDate(d.dueDate) }) : '')}${' · ' + esc(d.assigneeName || t('owner.none'))}</p>
+      ${d.meetingTitle ? `<p class="ref-card__meta">${esc(t('ref.from', { id: d.meetingId, title: d.meetingTitle }))}</p>` : ''}`;
+  },
+
+  async show(el) {
+    const id = el.dataset.ref;
+    if (!this.card) {
+      this.card = document.createElement('div');
+      this.card.className = 'ref-card';
+      this.card.setAttribute('role', 'tooltip');
+      this.card.id = 'refCard';
+      document.body.appendChild(this.card);
+    }
+    this.anchor = el;
+    this.card.innerHTML = `<p class="ref-card__meta">${escapeHtmlApp(id)}</p><p class="ref-card__meta">${escapeHtmlApp(t('common.loading'))}</p>`;
+    this.place(el);
+    el.setAttribute('aria-describedby', 'refCard');
+    const data = await this.get(id);
+    if (this.anchor !== el) return;
+    this.card.innerHTML = this.cardHtml(id, data);
+    this.place(el);
+  },
+  place(el) {
+    const r = el.getBoundingClientRect();
+    const c = this.card;
+    c.hidden = false;
+    const w = c.offsetWidth, h = c.offsetHeight;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+    const below = r.bottom + 6 + h <= window.innerHeight;
+    c.style.left = left + 'px';
+    c.style.top = (below ? r.bottom + 6 : Math.max(8, r.top - h - 6)) + 'px';
+  },
+  hide() {
+    clearTimeout(this.timer);
+    if (this.anchor) this.anchor.removeAttribute('aria-describedby');
+    this.anchor = null;
+    if (this.card) this.card.hidden = true;
+  },
+
+  init() {
+    const over = (e) => {
+      const el = e.target.closest?.('[data-ref]');
+      if (!el || el === this.anchor) return;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.show(el), e.type === 'focusin' ? 0 : 250);
+    };
+    const out = (e) => {
+      const el = e.target.closest?.('[data-ref]');
+      if (el && !el.contains(e.relatedTarget)) this.hide();
+    };
+    document.addEventListener('mouseover', over);
+    document.addEventListener('focusin', over);
+    document.addEventListener('mouseout', out);
+    document.addEventListener('focusout', out);
+    document.addEventListener('scroll', () => this.hide(), true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.hide(); });
+    // a task reference opens its detail panel on this page instead of leaving it
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest('a[data-ref^="T-"]');
+      if (!el || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.hide();
+      const id = el.dataset.ref;
+      const known = typeof window.findTaskForComments === 'function' ? window.findTaskForComments(id) : null;
+      MinitAIComments.open(known || { taskId: id, title: id }, window.onCommentsChanged, 'details');
+    }, true);
+  },
+};
+MinitAIRefs.init();
+
 /* ---------- Message text (channel + comments) ----------
  * Escapes the text, then highlights @mentions and links task / meeting ids
  * (T-3, M-1) to the meeting history. Display only: mentions are matched in Java. */
@@ -909,8 +1022,7 @@ const MinitAIText = {
     return escapeHtmlApp(text)
       .replace(/(^|[^\w.-])@([A-Za-z0-9_.-]+)/g, (m, pre, name) =>
         `${pre}<span class="mention ${name.toLowerCase() === me ? 'is-you' : ''}">@${name}</span>`)
-      .replace(/\b(T-\d+)\b/g, '<a class="ref-link" href="history.html?task=$1">$1</a>')
-      .replace(/\b(M-\d+)\b/g, '<a class="ref-link" href="history.html?meeting=$1">$1</a>')
+      .replace(/\b([TM]-\d+)\b/g, (m, id) => MinitAIRefs.html(id))
       .replace(/\n/g, '<br>');
   },
 
@@ -993,6 +1105,39 @@ MinitAI.ownerChip = function (task) {
       <span>${escapeHtmlApp(mine ? t('owner.you') : name.split(' ')[0])}</span></span>`;
 };
 
+/**
+ * One task card (board lanes, department page). The whole card opens the task's
+ * details (app.js click handler); the ids are references with a hover card.
+ * Re-open and delete live in the details panel; the card keeps "Mark done" for
+ * open work and the owner's hand-in action. opts.toggle names the page's toggle function.
+ */
+MinitAI.taskCard = function (task, opts = {}) {
+  const esc = escapeHtmlApp;
+  const done = task.status === 'COMPLETED';
+  const markDone = task.canLead && !done && opts.toggle
+    ? `<button type="button" class="link-btn" onclick="${opts.toggle}('${escapeAttr(task.taskId)}')">${ICONS.check}<span>${esc(t('task.markDone'))}</span></button>` : '';
+  const ids = MinitAIRefs.html(task.taskId) + (task.meetingId ? ' · ' + MinitAIRefs.html(task.meetingId) : '');
+  return `
+    <article class="task-card ${opts.cls || ''} ${done ? 'is-done' : ''} ${this.isMine(task) && !done ? 'is-mine' : ''}"
+      data-id="${escapeAttr(task.taskId)}" tabindex="0" aria-label="${escapeAttr(t('task.openDetails', { title: task.title }))}">
+      <div class="task-card__top">
+        ${MinitAIWork.badge(MinitAIWork.status(task))}
+        ${this.dueChip(task)}
+      </div>
+      <h3 class="task-card__title">${esc(task.title)}</h3>
+      ${opts.showDept ? `<p class="task-card__dept">${esc(task.department || '')}</p>` : ''}
+      <div class="task-card__meta">
+        <span class="task-card__owner">${this.ownerChip(task) || esc(t('owner.none'))}</span>
+        <span class="task-card__ids">${ids}</span>
+      </div>
+      <div class="task-card__actions">
+        ${markDone}
+        ${MinitAIWork.action(task, { card: true })}
+        ${MinitAIComments.button(task)}
+      </div>
+    </article>`;
+};
+
 /** True when the signed-in user owns this task. */
 MinitAI.isMine = function (task) {
   return !!task.assignee && task.assignee.toLowerCase() === String(this.username() || '').toLowerCase();
@@ -1015,10 +1160,12 @@ const MinitAIComments = {
         <div class="comments__head">
           <div>
             <h2 class="modal__title" id="commentsTitle" tabindex="-1">${escapeHtmlApp(task.title)}</h2>
-            <p class="modal__sub">${escapeHtmlApp(task.taskId)} · ${escapeHtmlApp(task.department || '')} · ${MinitAI.dueChip(task)}</p>
+            <p class="modal__sub">${this.subHtml(task)}</p>
           </div>
           <div class="comments__head-actions">
+            <button type="button" class="link-btn" id="doneBtn" hidden></button>
             <button type="button" class="link-btn link-btn--muted" id="editBtn" hidden>${ICONS.pencil}<span>${escapeHtmlApp(t('task.edit'))}</span></button>
+            <button type="button" class="icon-btn icon-btn--delete" id="deleteBtn" hidden title="${escapeAttr(t('dash.delete.title'))}" aria-label="${escapeAttr(t('dash.delete.named', { title: task.title }))}">${ICONS.trash}</button>
             <button type="button" class="icon-btn" data-close aria-label="${escapeAttr(t('chat.close'))}">${ICONS.x}</button>
           </div>
         </div>
@@ -1090,8 +1237,15 @@ const MinitAIComments = {
           this.task = data.task;
           this.overlay.querySelector('#commentsTitle').textContent = data.task.title;
           // the department can change (a task follows its new owner)
-          this.overlay.querySelector('.modal__sub').innerHTML = `${escapeHtmlApp(data.task.taskId)} · ${escapeHtmlApp(data.task.department || '')} · ${MinitAI.dueChip(data.task)}`;
-          this.overlay.querySelector('#editBtn').hidden = !(data.canManage && MinitAI.canEdit());
+          this.overlay.querySelector('.modal__sub').innerHTML = this.subHtml(data.task);
+          const leads = !!(data.canManage && MinitAI.canEdit());
+          this.overlay.querySelector('#editBtn').hidden = !leads;
+          this.overlay.querySelector('#deleteBtn').hidden = !leads;
+          const doneBtn = this.overlay.querySelector('#doneBtn');
+          doneBtn.hidden = !leads;
+          doneBtn.innerHTML = data.task.status === 'COMPLETED'
+            ? `<span>${escapeHtmlApp(t('task.reopen'))}</span>`
+            : `${ICONS.check}<span>${escapeHtmlApp(t('task.markDone'))}</span>`;
           await MinitAIWork.render(overlay.querySelector('#workBox'), data.task, async () => {
             if (this.overlay !== overlay) { onChange?.(); return; }
             this.changed = true;
@@ -1121,6 +1275,27 @@ const MinitAIComments = {
       editBox.querySelector('#editTitle').focus();
     });
     overlay.querySelector('#editCancel').addEventListener('click', () => { editBox.hidden = true; });
+    // mark done / re-open and delete live here, not on the card (Java checks who may)
+    overlay.querySelector('#doneBtn').addEventListener('click', async () => {
+      const res = await fetch(`${MinitAIDepts.API}/api/tasks/toggle`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId: task.taskId, username: MinitAI.username() }),
+      });
+      if (!res.ok) { await MinitAI.showApiError(res, t('dash.toast.toggle.title')); return; }
+      this.changed = true;
+      MinitAIRefs.cache.delete(task.taskId);
+      await load();
+    });
+    overlay.querySelector('#deleteBtn').addEventListener('click', async () => {
+      const cur = this.task || task;
+      if (!window.confirm(t('dash.delete.confirm', { title: cur.title }))) return;
+      const res = await fetch(`${MinitAIDepts.API}/api/tasks?taskId=${encodeURIComponent(task.taskId)}&username=${encodeURIComponent(MinitAI.username())}`, { method: 'DELETE' });
+      if (!res.ok) { await MinitAI.showApiError(res, t('dash.toast.delete.title')); return; }
+      showToast({ title: t('dash.toast.deleted.title'), message: t('dash.toast.deleted.msg'), type: 'success', timeout: 4000 });
+      this.changed = true;
+      MinitAIRefs.cache.delete(task.taskId);
+      this.close(lastFocus);
+    });
     editBox.addEventListener('submit', async (e) => {
       e.preventDefault();
       const res = await fetch(`${MinitAIDepts.API}/api/tasks/update`, {
@@ -1182,6 +1357,13 @@ const MinitAIComments = {
   },
 
   /** Who did what to the task (task_history.txt), newest last. */
+  /** "T-13 · Operations · From M-4 · due" with the ids as references. */
+  subHtml(task) {
+    return [MinitAIRefs.html(task.taskId), escapeHtmlApp(task.department || ''),
+      task.meetingId ? `${escapeHtmlApp(t('ref.fromShort'))} ${MinitAIRefs.html(task.meetingId)}` : '',
+      MinitAI.dueChip(task)].filter(Boolean).join(' · ');
+  },
+
   renderHistory(history) {
     const box = this.overlay.querySelector('#historyBox');
     box.hidden = history.length === 0;
@@ -1190,7 +1372,7 @@ const MinitAIComments = {
       const key = `history.${String(h.action || '').toLowerCase()}`;
       const what = t(key, { detail: h.detail || '' });
       return `<li><time>${escapeHtmlApp(MinitAIText.when(h.timestamp))}</time>
-        <span><strong>${escapeHtmlApp(h.name || h.username)}</strong> ${escapeHtmlApp(what === key ? h.action : what)}</span></li>`;
+        <span><strong>${escapeHtmlApp(h.name || h.username)}</strong> ${MinitAIRefs.linkify(escapeHtmlApp(what === key ? h.action : what))}</span></li>`;
     }).join('');
   },
 
@@ -1292,7 +1474,8 @@ const MinitAIWork = {
     return task.status === 'COMPLETED' && task.reviewStatus !== 'APPROVED' ? 'COMPLETED' : task.reviewStatus;
   },
 
-  action(task) {
+  /** opts.card: on a task card the card itself opens the details, so no "View details" button. */
+  action(task, opts = {}) {
     const actions = {
       RETURNED: ['feedback', 'ux.feedback'],
       AI_RETURNED: ['feedback', 'ux.feedback'],
@@ -1303,6 +1486,7 @@ const MinitAIWork = {
     };
     const [section, label] = task.isMine && !task.canLead
       ? (actions[this.status(task)] || ['submission', 'task.handIn']) : ['details', 'ux.details'];
+    if (opts.card && section === 'details') return '';
     return '<button type="button" class="link-btn" data-comments="' + escapeAttr(task.taskId)
       + '" data-task-section="' + section + '">' + this.esc(t(label)) + '</button>';
   },
@@ -1572,10 +1756,23 @@ const MinitAIShare = {
 
 // one click handler for every task card's comments button
 document.addEventListener('click', (e) => {
+  if (typeof window.findTaskForComments !== 'function') return;
   const btn = e.target.closest('[data-comments]');
-  if (!btn || typeof window.findTaskForComments !== 'function') return;
-  const task = window.findTaskForComments(btn.getAttribute('data-comments'));
-  if (task) MinitAIComments.open(task, window.onCommentsChanged, btn.dataset.taskSection || 'discussion');
+  if (btn) {
+    const task = window.findTaskForComments(btn.getAttribute('data-comments'));
+    if (task) MinitAIComments.open(task, window.onCommentsChanged, btn.dataset.taskSection || 'discussion');
+    return;
+  }
+  // a click anywhere else on a task card (not on its own buttons or links) opens the details
+  const card = e.target.closest('.task-card[data-id]');
+  if (!card || e.target.closest('button, a, input, select, textarea, label, summary')) return;
+  const task = window.findTaskForComments(card.dataset.id);
+  if (task) MinitAIComments.open(task, window.onCommentsChanged, 'details');
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.matches?.('.task-card[data-id]')) return;
+  e.preventDefault();
+  e.target.click();
 });
 
 /* ---------- First-run tutorial ----------
@@ -2001,8 +2198,7 @@ const MinitAIHelper = {
       return `<button type="button" class="helper-action${state}" data-act="${i}:${k}" ${a.done || a.running ? 'disabled' : ''}>
         ${a.done ? ICONS.check : this.actionIcon(a.type)}<span>${esc(a.done ? this.doneLabel(a) : this.actionLabel(a))}</span></button>`;
     }).join('');
-    const cites = (m.cites || []).map(c =>
-      `<button type="button" class="helper-cite" data-cite="${escapeAttr(c.id)}" data-title="${escapeAttr(c.title)}" title="${escapeAttr(c.title)}">${esc(c.id)}</button>`).join('');
+    const cites = (m.cites || []).map(c => MinitAIRefs.html(c.id, c.id, 'helper-cite')).join('');
     // exact transcript lines (copied by Java from the saved meeting, not written by the AI)
     const quotes = (m.quotes || []).map(q => `<a class="helper-quote" href="history.html?meeting=${encodeURIComponent(q.meetingId)}">
         <span class="helper-quote__text">“${esc(q.text)}”</span>
@@ -2010,7 +2206,7 @@ const MinitAIHelper = {
     const how = m.method === 'ai' ? t('helper.how.ai', { model: m.model || 'ILMU AI' }) : t('helper.how.rules');
     return `<div class="hmsg hmsg--bot">
       ${m.fallbackMessage ? `<p class="hmsg__fallback">${ICONS.info}<span>${esc(t('helper.fallback'))}</span></p>` : ''}
-      <p>${esc(m.text)}</p>
+      <p>${MinitAIRefs.linkify(esc(m.text))}</p>
       ${actions ? `<div class="helper-actions">${actions}</div>` : ''}
       ${links ? `<div class="helper-links">${links}</div>` : ''}
       ${quotes ? `<div class="helper-quotes"><span>${esc(t('helper.said'))}</span>${quotes}</div>` : ''}
@@ -2041,13 +2237,6 @@ const MinitAIHelper = {
   async onLogClick(e) {
     const ask = e.target.closest('[data-ask]');
     if (ask) { this.send(ask.dataset.ask); return; }
-    const cite = e.target.closest('[data-cite]');
-    if (cite) {
-      const id = cite.dataset.cite;
-      if (id.startsWith('M-')) window.location.href = `history.html?meeting=${encodeURIComponent(id)}`;
-      else MinitAIComments.open({ taskId: id, title: cite.dataset.title }, () => this.changed());
-      return;
-    }
     const btn = e.target.closest('[data-act]');
     if (btn) {
       const [i, k] = btn.dataset.act.split(':').map(Number);

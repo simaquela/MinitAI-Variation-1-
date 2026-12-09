@@ -230,7 +230,7 @@
             <div class="tl__body">
               <div class="tl__head">
                 <h2 class="tl__title">${g.id
-                  ? `<a href="history.html?meeting=${encodeURIComponent(g.id)}">${esc(g.title || g.id)}</a>`
+                  ? MinitAIRefs.html(g.id, g.title || g.id)
                   : esc(t('tl.noMeeting'))}</h2>
                 ${g.team ? `<span class="team-tag">${ICONS.users}${esc(g.team)}</span>` : ''}
                 <span class="tl__progress" aria-label="${esc(t('ins.meet.count', { done, all: total }))}">
@@ -259,6 +259,7 @@
               <span>${esc(task.department || '')}</span>
               <span>${esc(MinitAI.typeLabel(task))}</span>
               ${task.assignee ? `<span>${esc(task.assigneeName || task.assignee)}</span>` : ''}
+              <span>${MinitAIRefs.html(task.taskId)}</span>
             </span>
           </span>
           ${MinitAIWork.badge(MinitAIWork.status(task))}
@@ -323,25 +324,7 @@
      * leaders (canLead) mark done / re-open / delete; the owner (isMine) hands in work.
      * NOTE: task objects are named `task` — a `t` parameter would shadow t(). */
     function cardHtml(task, showDept) {
-          const done = task.status === 'COMPLETED';
-          return `
-          <article class="task-card ${done ? 'is-done' : ''} ${MinitAI.isMine(task) && !done ? 'is-mine' : ''}" data-id="${esc(task.taskId)}">
-            <div class="task-card__top">
-              ${MinitAIWork.badge(MinitAIWork.status(task))}
-              ${MinitAI.dueChip(task)}
-            </div>
-            <h3 class="task-card__title">${esc(task.title)}</h3>
-            ${showDept ? `<p class="task-card__dept">${esc(task.department || '')}</p>` : ''}
-            <div class="task-card__owner">${MinitAI.ownerChip(task) || esc(t('owner.none'))}</div>
-            <div class="task-card__actions">
-              ${task.canLead ? `<button type="button" class="link-btn" onclick="toggleTask('${esc(task.taskId)}')">
-                  ${done ? esc(t('task.reopen')) : `${ICONS.check}<span>${esc(t('task.markDone'))}</span>`}</button>` : ''}
-              ${MinitAIWork.action(task)}
-              ${MinitAIComments.button(task)}
-              ${task.canLead ? `<button type="button" class="icon-btn icon-btn--delete" title="${esc(t('dash.delete.title'))}"
-                aria-label="${esc(t('dash.delete.named', { title: task.title }))}" onclick="deleteTask('${esc(task.taskId)}')">${ICONS.trash}</button>` : ''}
-            </div>
-          </article>`;
+      return MinitAI.taskCard(task, { showDept, toggle: 'toggleTask' });
     }
 
     function findTask(taskId) {
@@ -376,22 +359,6 @@
             action: { label: esc(t('task.undo')), onClick: () => toggleTask(taskId, true) },
           });
         }
-      } catch (err) {
-        showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
-      }
-    }
-
-    async function deleteTask(taskId) {
-      const task = findTask(taskId);
-      if (!window.confirm(t('dash.delete.confirm', { title: task ? task.title : taskId }))) return;
-      try {
-        const res = await fetch(`${API}/api/tasks?taskId=${encodeURIComponent(taskId)}&username=${encodeURIComponent(MinitAI.username())}`, { method: 'DELETE' });
-        if (!res.ok) {
-          await MinitAI.showApiError(res, t('dash.toast.delete.title'));
-          return;
-        }
-        showToast({ title: t('dash.toast.deleted.title'), message: t('dash.toast.deleted.msg'), type: 'success', timeout: 4000 });
-        await loadBoard();
       } catch (err) {
         showToast({ title: t('dash.toast.unreachable.title'), message: t('dash.toast.backend.msg') });
       }

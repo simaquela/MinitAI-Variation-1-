@@ -155,7 +155,7 @@
         const pct = m.tasks ? Math.round(m.done * 100 / m.tasks) : 0;
         return `<li class="meet-progress__row">
           <a class="meet-progress__title" href="history.html?meeting=${encodeURIComponent(m.meetingId)}">${esc(m.title)}</a>
-          <span class="meet-progress__meta">${esc(m.meetingId)} · ${esc(MinitAI.fmtDate(m.date))}</span>
+          <span class="meet-progress__meta">${MinitAIRefs.html(m.meetingId)} · ${esc(MinitAI.fmtDate(m.date))}</span>
           ${m.tasks ? meter(pct, t('ins.tip.meeting', { done: m.done, all: m.tasks })) : `<span class="muted">${esc(t('ins.meet.noTasks'))}</span>`}
           <span class="meet-progress__count tabular">${esc(t('ins.meet.count', { done: m.done, all: m.tasks }))}</span>
         </li>`;
