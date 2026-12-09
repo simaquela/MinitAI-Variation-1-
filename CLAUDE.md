@@ -169,7 +169,8 @@ that still has tasks or people, at least one kept). AI routing matches the compa
 - UI follows the impeccable design rules: OKLCH tokens in `styles.css` (`--brand-*`; legacy
   `--indigo-*` names are aliases), no hero-metric cards / nested cards. Gradients ONLY on the
   background layer: the breathing canvas (`frontend/ambient.js`, colours `--amb-*`), sidebar /
-  top bar glass, board lanes (`--lane-grad`), the login brand panel and the large `.page__title`
+  top bar glass, board lanes in DARK only (`--lane-grad`; light lanes have no box, just the 3px
+  capacity line and white cards), the login brand panel and the large `.page__title`
   (`--title-grad`). Never on buttons, cards, badges or small text. Light and dark each have their
   own `--amb-*` set (white + faint teal / blue; deep ink blue + teal / indigo glow). Plain
   product language (never Java class names) in the GUI, every string in `lang.js` (EN + BM + 中文).
