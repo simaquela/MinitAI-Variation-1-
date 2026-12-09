@@ -1126,11 +1126,9 @@ MinitAI.taskCard = function (task, opts = {}) {
       </div>
       <h3 class="task-card__title">${esc(task.title)}</h3>
       ${opts.showDept ? `<p class="task-card__dept">${esc(task.department || '')}</p>` : ''}
-      <div class="task-card__meta">
-        <span class="task-card__owner">${this.ownerChip(task) || esc(t('owner.none'))}</span>
-        <span class="task-card__ids">${ids}</span>
-      </div>
+      <p class="task-card__ids">${ids}</p>
       <div class="task-card__actions">
+        <span class="task-card__owner">${this.ownerChip(task) || esc(t('owner.none'))}</span>
         ${markDone}
         ${MinitAIWork.action(task, { card: true })}
         ${MinitAIComments.button(task)}
