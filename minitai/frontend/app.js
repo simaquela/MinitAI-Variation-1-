@@ -283,6 +283,10 @@ function readStoredSession() {
     return !!this.user && String(this.user.role || '').startsWith('Meeting Host');
   },
 
+  canCaptureMeeting() {
+    return this.isGuest() || this.canManage();
+  },
+
   /** May change task status, comment and chat here (guests cannot). */
   canEdit() {
     if (this.ws) return !!this.ws.canEdit;
@@ -666,7 +670,7 @@ function renderShell(activeId) {
                 : ''}
             </div>
             <div class="sidebar__group">
-              ${MinitAI.canManage() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
+              ${MinitAI.canCaptureMeeting() ? navLink('transcribe', 'mic', 'shell.nav.newMeeting', 'New meeting', 'transcribe.html') : ''}
               ${navLink('history', 'history', 'shell.nav.history', 'Meeting history', 'history.html')}
             </div>
             <div class="sidebar__group">

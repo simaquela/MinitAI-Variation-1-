@@ -1650,7 +1650,9 @@ public class AppServer {
 
         User user = viewUser(exchange);
         try {
-            WorkspaceService.requireManager(user, requestWorkspace(exchange, user, null), "record meetings");
+            if (!user.isGuest()) {
+                WorkspaceService.requireManager(user, requestWorkspace(exchange, user, null), "record meetings");
+            }
         } catch (Exception e) {
             sendException(exchange, e);
             return;
@@ -1816,12 +1818,13 @@ public class AppServer {
         return "GET".equals(method) && ("/api/status".equals(path) || "/api/asr/status".equals(path));
     }
 
-    /** Guests can query sample data, export sample reports, and end their session. */
+    /** Guests can browse sample data and try transcription without saving a meeting. */
     private static boolean guestRoute(String path, String method) {
         if ("GET".equals(method)) return true;
         return "POST".equals(method) && ("/api/logout".equals(path) || "/api/ask".equals(path)
                 || "/api/assistant".equals(path) || "/api/report/weekly".equals(path)
                 || "/api/reports/meeting".equals(path) || "/api/reports/summary".equals(path)
+                || "/api/asr/transcribe".equals(path) || "/api/asr/session-end".equals(path)
                 || "/api/asr/browser-log".equals(path) || "/api/asr/identify-text".equals(path));
     }
 

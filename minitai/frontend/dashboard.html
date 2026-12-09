@@ -575,7 +575,7 @@
     window.addEventListener('minitai:langchange', () => { renderNextMeeting(); renderRecent(); renderChannel(); });
     window.addEventListener('minitai:datachanged', () => { loadRecent(); });
     // Department Leads cannot create meetings (enforced again by the Java backend).
-    if (!MinitAI.canManage()) document.getElementById('newMeetingBtn').remove();
+    if (!MinitAI.canCaptureMeeting()) document.getElementById('newMeetingBtn').remove();
     loadDashboard().then(() => {
       // first visit (or "Take the tour" from another page): run the guided tour
       // first visit of this account in this browser, or "Take the tour" from another page.

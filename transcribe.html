@@ -254,10 +254,18 @@
   <script src="live-asr.js"></script>
   <script>
     renderShell('transcribe');
-    if (!MinitAI.canManage()) {
+    if (MinitAI.isGuest()) {
+      document.querySelector('.meeting-progress').hidden = true;
+      document.getElementById('upcomingPanel').hidden = true;
+      const analyzeBtn = document.getElementById('analyzeBtn');
+      analyzeBtn.disabled = true;
+      analyzeBtn.closest('.capture-action').hidden = true;
+      document.getElementById('pageRoot').insertAdjacentHTML('afterbegin',
+        `<div class="notice" role="status">${ICONS.info}<span data-i18n="trans.guestCapture">${escapeHtmlApp(t('trans.guestCapture'))}</span></div>`);
+    } else if (!MinitAI.canManage()) {
       document.getElementById('pageRoot').insertAdjacentHTML('afterbegin',
         `<div class="notice notice--warn" role="status">${ICONS.info}<span>${escapeHtmlApp(t('trans.notManager', { ws: MinitAI.workspaceName() }))}</span>
-          ${MinitAI.isGuest() ? '' : `<button type="button" class="btn btn--subtle btn--sm" id="usePersonalBtn">${escapeHtmlApp(t('trans.usePersonal'))}</button>`}</div>`);
+          <button type="button" class="btn btn--subtle btn--sm" id="usePersonalBtn">${escapeHtmlApp(t('trans.usePersonal'))}</button></div>`);
       // employees analyse their own meetings in their Personal workspace (Java lets its owner do everything)
       const usePersonal = document.getElementById('usePersonalBtn');
       if (usePersonal) usePersonal.addEventListener('click', () => MinitAI.switchWorkspace(MinitAI.personalWorkspace(), 'transcribe.html'));
@@ -1025,7 +1033,9 @@
       });
       // upload and sample sit under the transcript box, only for "Paste or upload"
       document.getElementById('fileActions').hidden = src !== 'file';
-      try { localStorage.setItem(SOURCE_KEY, src); } catch { /* private mode */ }
+      if (!MinitAI.isGuest()) {
+        try { localStorage.setItem(SOURCE_KEY, src); } catch { /* private mode */ }
+      }
     }
     hubTabs.forEach((tab, i) => {
       tab.addEventListener('click', () => showSource(tab.dataset.src, false));
@@ -1036,7 +1046,7 @@
         showSource(next.dataset.src, true);
       });
     });
-    showSource(localStorage.getItem(SOURCE_KEY) || 'file', false);
+    showSource(MinitAI.isGuest() ? 'mic' : (localStorage.getItem(SOURCE_KEY) || 'file'), false);
     document.getElementById('hubUploadBtn').addEventListener('click', () => document.getElementById('fileInput').click());
 
     /* The extension's handoff.js marks this page (data-minitai-ext="<version>")
