@@ -1484,7 +1484,7 @@ p { text-wrap: pretty; }
 .task-card__expand svg { width: 14px; height: 14px; transition: transform .2s var(--ease-out); }
 .task-card.is-expanded .task-card__expand svg { transform: rotate(180deg); }
 .task-card.is-expanded { border-color: var(--brand-500); }
-.task-card.is-done { opacity: 1; background: transparent; box-shadow: none; }
+.task-card.is-done { opacity: 1; background: color-mix(in oklch, var(--surface) 55%, transparent); box-shadow: none; }
 .task-card.is-done .task-card__title { color: var(--ink-muted); text-decoration: line-through; text-decoration-color: var(--border-strong); }
 .task-card.is-done .task-card__desc { display: none; }
 .task-card__detail-list { font-size: 13px; }
@@ -2885,9 +2885,9 @@ html.booting body > #page { visibility: hidden; }
   --amb-3: oklch(0.94 0.05 165);
   --amb-strength: 0.55;
   --title-grad: linear-gradient(100deg, oklch(0.27 0.05 235) 10%, oklch(0.47 0.095 200) 95%);
-  --lane-grad: linear-gradient(170deg, oklch(0.90 0.055 205), oklch(0.955 0.022 220) 85%);
-  --lane-border: oklch(0.86 0.04 208);
-  --lane-cap: oklch(0.55 0.10 200);
+  --lane-grad: linear-gradient(170deg, oklch(0.945 0.032 205), oklch(0.975 0.012 220) 85%);
+  --lane-border: oklch(0.90 0.025 208);
+  --lane-cap: oklch(0.66 0.085 198);
   --lane-card: oklch(1 0 0);
   --lane-card-shadow: 0 1px 2px oklch(0.35 0.05 220 / 0.08), 0 4px 12px -6px oklch(0.35 0.05 220 / 0.18);
   --chrome-bg: oklch(1 0 0 / 0.72);
@@ -2905,9 +2905,9 @@ html.booting body > #page { visibility: hidden; }
   --amb-3: oklch(0.38 0.08 172);
   --amb-strength: 0.6;
   --title-grad: linear-gradient(100deg, oklch(0.97 0.015 200) 10%, oklch(0.80 0.10 195) 95%);
-  --lane-grad: linear-gradient(170deg, oklch(0.34 0.065 210), oklch(0.235 0.04 238) 85%);
-  --lane-border: oklch(0.38 0.05 215);
-  --lane-cap: oklch(0.74 0.11 192);
+  --lane-grad: linear-gradient(170deg, oklch(0.27 0.045 212 / 0.85), oklch(0.205 0.032 240 / 0.7) 85%);
+  --lane-border: oklch(0.31 0.035 220);
+  --lane-cap: oklch(0.66 0.09 194);
   --lane-card: oklch(0.255 0.03 238);
   --lane-card-shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 6px 14px -8px oklch(0 0 0 / 0.55);
   --chrome-bg: oklch(0.19 0.03 245 / 0.7);
