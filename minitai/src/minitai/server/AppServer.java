@@ -814,15 +814,21 @@ public class AppServer {
         }
     }
 
-    /** POST body: {username, type, taskId, person, lang}: runs a confirmed action (checked again in Java). */
+    /** POST body: {username, type, taskId, person, value, when, lang}: runs a confirmed action (checked again in Java). */
     private void handleAssistantAct(HttpExchange exchange) throws IOException {
         Json body = readJsonBody(exchange);
         try {
             User user = viewUser(exchange);
             Workspace ws = requestWorkspace(exchange, user, body);
             Task t = workspace.runAssistantAction(user, ws, body.getString("type"), body.getString("taskId"),
-                    body.getString("person"), body.getString("lang"));
-            Json res = taskToJson(t, ws);
+                    body.getString("person"), body.getString("value"), body.getString("when"), body.getString("lang"));
+            Json res;
+            if (t != null) {
+                res = taskToJson(t, ws);
+            } else {                       // a planned meeting has no task
+                res = Json.newObject();
+                res.put("ok", Json.ofBool(true));
+            }
             res.put("action", body.getString("type"));
             sendJson(exchange, 200, res);
         } catch (Exception e) {
@@ -851,6 +857,9 @@ public class AppServer {
             a.put("personName", r.getActionPersonName(i));
             a.put("meetingId", r.getActionMeeting(i));
             a.put("meetingTitle", r.getActionMeetingTitle(i));
+            a.put("value", r.getActionValue(i));
+            a.put("before", r.getActionBefore(i));
+            a.put("when", r.getActionWhen(i));
             actions.add(a);
         }
         res.put("actions", actions);

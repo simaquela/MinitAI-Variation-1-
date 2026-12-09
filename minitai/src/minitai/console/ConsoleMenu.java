@@ -1032,6 +1032,14 @@ public class ConsoleMenu {
         if ("complete".equals(type)) return "Mark " + task + " done";
         if ("assign".equals(type)) return "Give " + task + " to " + r.getActionPersonName(i);
         if ("remind".equals(type)) return "Remind " + r.getActionPersonName(i) + " about " + task + " in the team channel";
+        if ("rename".equals(type)) return "Rename " + r.getActionTask(i) + " from \"" + r.getActionBefore(i)
+                + "\" to \"" + r.getActionValue(i) + "\"";
+        if ("due".equals(type)) return "Change the due date of " + task + " from " + r.getActionBefore(i)
+                + " to " + r.getActionValue(i);
+        if ("move".equals(type)) return "Move " + task + " from " + r.getActionBefore(i) + " to " + r.getActionValue(i);
+        if ("reopen".equals(type)) return "Open " + task + " again";
+        if ("comment".equals(type)) return "Comment on " + task + ": \"" + r.getActionValue(i) + "\"";
+        if ("plan".equals(type)) return "Plan the meeting \"" + r.getActionValue(i) + "\" on " + r.getActionWhen(i);
         return "Show the follow-up message of " + r.getActionMeeting(i) + " \"" + r.getActionMeetingTitle(i) + "\"";
     }
 
@@ -1049,7 +1057,12 @@ public class ConsoleMenu {
                 System.out.println(LINE);
                 return;
             }
-            Task t = workspace.runAssistantAction(user, current, type, r.getActionTask(i), r.getActionPerson(i), "en");
+            Task t = workspace.runAssistantAction(user, current, type, r.getActionTask(i), r.getActionPerson(i),
+                    r.getActionValue(i), r.getActionWhen(i), "en");
+            if (t == null) {
+                System.out.println("Done: " + describeAction(r, i) + ".");
+                return;
+            }
             System.out.println("Done: " + describeAction(r, i) + " (" + t.getTaskId() + " is now "
                     + t.getStatus() + (t.getAssignee().isEmpty() ? "" : ", owner " + t.getAssignee()) + ").");
         } catch (Exception e) {

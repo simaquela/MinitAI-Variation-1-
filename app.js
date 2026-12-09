@@ -2214,8 +2214,9 @@ const MinitAIHelper = {
       `<a class="btn btn--subtle btn--sm helper-link" href="${p}.html">${esc(t(pages[p]))} →</a>`).join('');
     const actions = (m.actions || []).map((a, k) => {
       const state = a.done ? ' is-done' : '';
-      return `<button type="button" class="helper-action${state}" data-act="${i}:${k}" ${a.done || a.running ? 'disabled' : ''}>
-        ${a.done ? ICONS.check : this.actionIcon(a.type)}<span>${esc(a.done ? this.doneLabel(a) : this.actionLabel(a))}</span></button>`;
+      const label = a.done ? this.doneLabel(a) : this.actionLabel(a);
+      return `<button type="button" class="helper-action${state}" data-act="${i}:${k}" title="${esc(label)}" ${a.done || a.running ? 'disabled' : ''}>
+        ${a.done ? ICONS.check : this.actionIcon(a.type)}<span>${esc(label)}</span></button>`;
     }).join('');
     const cites = (m.cites || []).map(c => MinitAIRefs.html(c.id, c.id, 'helper-cite')).join('');
     // exact transcript lines (copied by Java from the saved meeting, not written by the AI)
@@ -2234,7 +2235,8 @@ const MinitAIHelper = {
   },
 
   actionIcon(type) {
-    return { complete: ICONS.check, assign: ICONS.user, remind: ICONS.chat, share: ICONS.share }[type] || ICONS.bolt;
+    return { complete: ICONS.check, assign: ICONS.user, remind: ICONS.chat, share: ICONS.share, rename: ICONS.pencil,
+      due: ICONS.calendar, move: ICONS.departments, reopen: ICONS.arrowRight, comment: ICONS.chat, plan: ICONS.calendar }[type] || ICONS.bolt;
   },
 
   actionLabel(a) {
@@ -2244,13 +2246,28 @@ const MinitAIHelper = {
         ? t('helper.act.take', { id: a.taskId, title: a.taskTitle })
         : t('helper.act.assign', { id: a.taskId, name: a.personName });
       case 'remind': return t('helper.act.remind', { id: a.taskId, name: a.personName });
+      case 'rename': return t('helper.act.rename', { id: a.taskId, before: a.before, value: a.value });
+      case 'due': return t('helper.act.due', { id: a.taskId, before: MinitAI.fmtDate(a.before), value: MinitAI.fmtDate(a.value) });
+      case 'move': return t('helper.act.move', { id: a.taskId, before: a.before, value: a.value });
+      case 'reopen': return t('helper.act.reopen', { id: a.taskId, title: a.taskTitle });
+      case 'comment': return t('helper.act.comment', { id: a.taskId, value: a.value });
+      case 'plan': return t('helper.act.plan', { value: a.value, when: this.whenLabel(a.when) });
       default: return t('helper.act.share', { id: a.meetingId, title: a.meetingTitle });
     }
   },
 
+  /* "2026-12-15 15:00" -> "Tue, 15 Dec 15:00" in the UI language. */
+  whenLabel(when) {
+    const [date, time] = String(when || '').split(' ');
+    return MinitAI.fmtDate(date) + (time ? ' ' + time : '');
+  },
+
   doneLabel(a) {
     return { complete: t('helper.done.complete', { id: a.taskId }), assign: t('helper.done.assign', { id: a.taskId, name: a.personName }),
-      remind: t('helper.done.remind', { name: a.personName }) }[a.type] || t('helper.done.share');
+      remind: t('helper.done.remind', { name: a.personName }), rename: t('helper.done.rename', { id: a.taskId }),
+      due: t('helper.done.due', { id: a.taskId, value: MinitAI.fmtDate(a.value) }), move: t('helper.done.move', { id: a.taskId, value: a.value }),
+      reopen: t('helper.done.reopen', { id: a.taskId }), comment: t('helper.done.comment', { id: a.taskId }),
+      plan: t('helper.done.plan', { value: a.value }) }[a.type] || t('helper.done.share');
   },
 
   async onLogClick(e) {
@@ -2275,7 +2292,8 @@ const MinitAIHelper = {
       const res = await fetch(`${MinitAIDepts.API}/api/assistant/act`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: MinitAI.username(), type: a.type, taskId: a.taskId, person: a.person, lang: MinitAILang.lang }),
+        body: JSON.stringify({ username: MinitAI.username(), type: a.type, taskId: a.taskId, person: a.person,
+          value: a.value || '', when: a.when || '', lang: MinitAILang.lang }),
       });
       if (!res.ok) { await MinitAI.showApiError(res, t('helper.actFailed')); return; }
       a.done = true;

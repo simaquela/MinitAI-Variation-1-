@@ -2143,22 +2143,62 @@ public class WorkspaceService {
         return ws.getData().clearChatFor(user.getUsername());
     }
 
-    /**
-     * Runs an action Lambtae proposed, after the person confirmed it. Everything
-     * is checked again on the live data with the normal permission rules, so an
-     * old or edited proposal can never do more than the person may do.
-     *
-     * @param type complete, assign or remind (share only opens a dialog in the GUI)
-     * @return the task the action was about
-     */
+    /** Runs an action that needs no new value (complete, assign, remind, reopen). */
     public synchronized Task runAssistantAction(User user, Workspace ws, String type, String taskId, String person,
                                                 String lang)
             throws InvalidActionException, UnauthorizedActionException, TaskNotFoundException,
-                   DepartmentCapacityExceededException, InvalidMeetingException, InvalidMessageException {
+                   DepartmentCapacityExceededException, InvalidMeetingException, InvalidMessageException,
+                   minitai.exception.DepartmentNotFoundException {
+        return runAssistantAction(user, ws, type, taskId, person, "", "", lang);
+    }
+
+    /**
+     * Runs an action Lambtae proposed, after the person confirmed it. Everything
+     * is checked again on the live data with the normal permission rules (each
+     * action calls the same method the GUI uses), so an old or edited proposal
+     * can never do more than the person may do.
+     *
+     * @param type  complete, assign, remind, rename, due, move, reopen, comment or plan
+     *              (share only opens a dialog in the GUI)
+     * @param value the new title, due date, department, comment text or meeting title
+     * @param when  date and optional time of a planned meeting ("yyyy-MM-dd HH:mm")
+     * @return the task the action was about, or null for a planned meeting
+     */
+    public synchronized Task runAssistantAction(User user, Workspace ws, String type, String taskId, String person,
+                                                String value, String when, String lang)
+            throws InvalidActionException, UnauthorizedActionException, TaskNotFoundException,
+                   DepartmentCapacityExceededException, InvalidMeetingException, InvalidMessageException,
+                   minitai.exception.DepartmentNotFoundException {
         requireEditor(user, ws);
         String kind = type == null ? "" : type.trim().toLowerCase();
+        String v = value == null ? "" : value.trim();
+        if (AssistantReply.PLAN.equals(kind)) {
+            String[] at = AssistantAgent.splitWhen(when, Task.today().toString());
+            if (at == null) throw new InvalidActionException("Pick a real date, today or later, for the meeting.");
+            planMeeting(user, ws, v, at[0], at[1], "", "", "");
+            return null;
+        }
         Task task = ws.getData().findTask(taskId);
         if (task == null) throw new TaskNotFoundException(taskId == null ? "(blank)" : taskId);
+        if (AssistantReply.COMMENT.equals(kind)) {
+            addTaskComment(user, ws, task.getTaskId(), v);
+            return task;
+        }
+        if (AssistantReply.RENAME.equals(kind)) {
+            if (v.isEmpty()) throw new InvalidActionException("The new title is empty.");
+            return updateTask(user, ws, task.getTaskId(), v, null, null);
+        }
+        if (AssistantReply.DUE.equals(kind)) {
+            if (Task.parseDate(v) == null) throw new InvalidMeetingException("The due date must be a real date (yyyy-MM-dd).");
+            return updateTask(user, ws, task.getTaskId(), null, v, null);
+        }
+        if (AssistantReply.MOVE.equals(kind)) {
+            return moveTask(user, ws, task.getTaskId(), v);
+        }
+        if (AssistantReply.REOPEN.equals(kind)) {
+            if (!task.isCompleted()) throw new InvalidActionException(task.getTaskId() + " is already open.");
+            return toggleTask(user, ws, task.getTaskId());
+        }
         if (task.isCompleted()) {
             throw new InvalidActionException(task.getTaskId() + " is already done, so there is nothing to do.");
         }
@@ -2185,6 +2225,6 @@ public class WorkspaceService {
                     task.getTitle(), task.getDueDate(), task.getDaysLeft(), lang));
             return task;
         }
-        throw new InvalidActionException("Unknown action '" + type + "'. Lambtae can complete, assign or remind.");
+        throw new InvalidActionException("Unknown action '" + type + "'. Lambtae cannot run that.");
     }
 }

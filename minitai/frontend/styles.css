@@ -2178,7 +2178,7 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
 .helper-action:disabled { cursor: default; opacity: .75; }
 .helper-action.is-done { border-color: var(--green-600); color: var(--green-600); opacity: 1; }
 .helper-action svg { flex: none; width: 15px; height: 15px; }
-.helper-action span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.helper-action span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 .helper-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .helper-link { text-decoration: none; }
 .helper-cites { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; font-size: 12px; color: var(--ink-muted); }
