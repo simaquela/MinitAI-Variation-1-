@@ -10,7 +10,7 @@ MinitAI turns meeting transcripts into editable minutes and action items. It sup
 
 1. Open [MinitAI on Render](https://minitai-variation-1.onrender.com/). You can browse the web demo and work with pasted transcripts without installing anything.
 2. To browse sample data, choose **Log in as guest**. Open **Meeting history** to read sample minutes or **Department board** to see the sample tasks. Guest access is read-only.
-3. To try saving a meeting, choose **Create an account** on the sign-in page. The three-step sign-up asks how you will use MinitAI: pick **I run a team** to create a company, **I am joining my team** to enter an invite code, or **Just me for now**. A short tour starts on the first visit; the **?** button in the top bar replays it. Use your **Personal** workspace and follow the [sample meeting walkthrough](#sample-meeting-walkthrough) below.
+3. To try saving a meeting, choose **Create an account** on the sign-in page. The three-step sign-up asks how you will use MinitAI: pick **I run a team** to create a company, **I am joining my team** to enter an invite code, or **Just me for now**. A short tour starts on the first visit. Choose **Quick introduction** in the sidebar to replay it. Use your **Personal** workspace and follow the [sample meeting walkthrough](#sample-meeting-walkthrough) below.
 
 The hosted demo uses offline drafting. Render Free may take a moment to wake up, and hosted accounts and meetings reset after a server restart or redeploy.
 
