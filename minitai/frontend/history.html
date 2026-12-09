@@ -126,18 +126,30 @@
       return live ? live.name : dept;
     }
 
+    function participantBadges(names) {
+      const people = (names || []).map(name => name.trim()).filter(Boolean);
+      const badges = people.slice(0, 3).map(name => {
+        const words = name.split(/\s+/u);
+        const initials = [...words[0]][0] + (words.length > 1 ? [...words.at(-1)][0] : '');
+        return `<span class="history-person" title="${esc(name)}"><span aria-hidden="true">${esc(initials.toLocaleUpperCase())}</span><span class="sr-only">${esc(name)}</span></span>`;
+      });
+      if (people.length > 3) badges.push(`<span class="history-person">+${people.length - 3}</span>`);
+      return badges.join('');
+    }
+
     /* MEETINGS is already filtered by the Java backend's search. */
     function renderList(filter = '') {
       const items = MEETINGS;
 
       document.getElementById('historyItems').innerHTML = items.map(m => `
-        <div class="history-item ${m.id === selectedId ? 'is-selected' : ''}" onclick="selectMeeting('${m.id}')">
-          <span class="history-item__id">${esc(m.id)}</span>
-          <div>
-            <div class="history-item__title">${esc(m.title)}</div>
-            <div class="history-item__meta">${esc(MinitAI.fmtDate(m.date))} · ${t('hist.taskCount', { n: m.tasks ? m.tasks.length : m.taskCount })}</div>
-          </div>
-        </div>`).join('') || `
+        <button type="button" class="history-item" data-meeting="${esc(m.id)}" aria-pressed="${m.id === selectedId}">
+          <span class="history-item__title">${esc(m.title)}</span>
+          <span class="history-item__meta">${esc(MinitAI.fmtDate(m.date))} · ${esc(m.id)}</span>
+          <span class="history-item__foot">
+            <span class="history-item__people">${participantBadges(m.participants)}</span>
+            <span class="history-item__tasks">${esc(t('hist.taskCount', { n: m.taskCount }))}</span>
+          </span>
+        </button>`).join('') || `
         <div class="empty-state">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
           <div>${t('hist.noMatch', { q: esc(filter) })}</div>
@@ -227,6 +239,13 @@
       renderList(document.getElementById('historySearch').value);
       renderDetail();
     }
+
+    document.getElementById('historyItems').addEventListener('click', event => {
+      const card = event.target.closest('button[data-meeting]');
+      if (!card) return;
+      selectMeeting(card.dataset.meeting);
+      document.querySelector('.history-item[aria-pressed="true"]')?.focus({ preventScroll: true });
+    });
 
     let searchTimer = null;
     document.getElementById('historySearch').addEventListener('input', () => {

@@ -25,6 +25,17 @@
       </div>
     </header>
 
+    <div class="ins-charts" id="insCharts" hidden>
+      <figure class="ins-chart">
+        <figcaption class="section-title" data-i18n="ins.kpi.complete">Completion rate</figcaption>
+        <div class="ins-breakdown" id="completionChart"></div>
+      </figure>
+      <figure class="ins-chart">
+        <figcaption class="section-title" data-i18n="ins.chart.workload">Open tasks by department</figcaption>
+        <div class="ins-columns" id="workloadChart"></div>
+      </figure>
+    </div>
+
     <dl class="kpi-line" id="kpiLine" aria-label="Totals"></dl>
 
     <!-- Weekly progress report (Java: MeetingPlanner; saved to reports/, AI summary with a Java fallback) -->
@@ -104,10 +115,29 @@
         : '<span class="muted tabular">0</span>';
     }
 
+    function renderCharts(tot, departments) {
+      const total = tot.open + tot.done;
+      const percent = total ? Math.round(100 * tot.done / total) : 0;
+      document.getElementById('completionChart').innerHTML = `
+        <div class="ins-ring" style="--completed:${percent}%">
+          <strong>${total ? percent + '%' : '—'}</strong>
+        </div>
+        <dl class="ins-legend">${[['done', tot.done], ['open', tot.open]].map(([key, count]) =>
+          `<div><dt class="ins-key-${key}">${esc(t('ins.col.' + key))}</dt><dd>${count}</dd></div>`).join('')}</dl>`;
+      const peak = Math.max(1, ...departments.map(d => d.open));
+      document.getElementById('workloadChart').innerHTML = departments.length ? departments.map(d =>
+        `<div class="ins-column">
+          <div class="ins-column__plot"><b>${d.open}</b><i aria-hidden="true" style="height:${100 * d.open / peak}%"></i></div>
+          <span>${esc(d.name)}</span>
+        </div>`).join('') : `<p class="muted">${esc(t('ins.noTasks'))}</p>`;
+      document.getElementById('insCharts').hidden = false;
+    }
+
     function render() {
       if (!data) return;
       const tot = data.totals;
       const all = tot.open + tot.done;
+      renderCharts(tot, data.departments);
       document.getElementById('insSummary').textContent =
         `${MinitAI.workspaceName()} · ${t('ins.summary', { n: all })}`;
       document.getElementById('kpiLine').innerHTML = [
