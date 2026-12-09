@@ -109,8 +109,8 @@ that still has tasks or people, at least one kept). AI routing matches the compa
   has a free-text job title (`team_members.txt` column 7, set by management or the member).
 - **Guidance**: the dashboard's "Next steps" come from Java (`NextStep`, `WorkspaceService.nextSteps`,
   at most 3 per user). Sign-up is three steps (account, password, how you will use MinitAI: run a
-  team / join with a code / just me). The tour starts on the first visit and the "?" button in the
-  top bar replays it. Keep the UI self-explanatory: no paragraphs explaining what a section does.
+  team / join with a code / just me). The tour starts on the first visit. Quick introduction in
+  the sidebar replays it. Keep the UI self-explanatory: no paragraphs explaining what a section does.
 - A department holds at most **5 PENDING** tasks (`DepartmentCapacityExceededException`);
   completed tasks do not count. Meeting titles are unique (`DuplicateMeetingException`).
 - Tasks have an owner (`tasks.txt` column 12 `assignee`, a username). Team managers assign

@@ -579,7 +579,7 @@
     loadDashboard().then(() => {
       // first visit (or "Take the tour" from another page): run the guided tour
       // first visit of this account in this browser, or "Take the tour" from another page.
-      // Skipping or finishing remembers it (MinitAITour.close), the "?" button replays it.
+      // Skipping or finishing saves the choice. Quick introduction in the sidebar replays the tour.
       const firstVisit = !localStorage.getItem(MinitAITour.storageKey());
       if (sessionStorage.getItem('minitai.tourPending') || firstVisit) {
         sessionStorage.removeItem('minitai.tourPending');
