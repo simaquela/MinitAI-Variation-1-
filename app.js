@@ -2059,7 +2059,6 @@ const MinitAIHelper = {
           <textarea id="helperInput" rows="1" maxlength="500"></textarea>
           <button type="submit" class="btn btn--primary btn--sm" id="helperSend">${ICONS.send}<span id="helperSendText"></span></button>
         </form>
-        <p class="helper-chat__foot" id="helperFoot"></p>
       </section>
       <span class="helper__label" id="helperLabel" aria-hidden="true"></span>
       <button type="button" class="helper__case" id="helperCase" aria-expanded="false" aria-controls="helperChat">${this.caseSvg()}</button>`;
@@ -2113,7 +2112,6 @@ const MinitAIHelper = {
     r.querySelector('#helperInputLabel').textContent = t('helper.ask', { name: this.NAME });
     r.querySelector('#helperInput').placeholder = t(this.quote ? 'helper.placeholderQuote' : 'helper.placeholder');
     r.querySelector('#helperSendText').textContent = t('helper.send');
-    r.querySelector('#helperFoot').textContent = t('helper.foot');
   },
 
   async toggle(force, opts = {}) {
