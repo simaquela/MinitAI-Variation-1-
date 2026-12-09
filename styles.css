@@ -997,8 +997,6 @@ mark.kw--dept {
   overflow: hidden;
 }
 .login-brand {
-  --login-paper: #f2f9f6;
-  --login-paper-ink: #173435;
   background: #103b3d;
   color: var(--on-brand);
   padding: clamp(24px, 4vw, 48px);
@@ -1019,23 +1017,21 @@ mark.kw--dept {
   text-wrap: balance;
 }
 .login-brand__footer { font-size: 13px; color: #c3d9d5; }
+/* Plain list on the brand panel: no card, light text, icons a softer teal. */
 .login-illustration {
   list-style: none;
-  background: var(--login-paper);
-  color: var(--login-paper-ink);
-  border-radius: var(--radius-l);
-  padding: var(--space-2) var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+  color: var(--on-brand);
 }
 .login-illustration__row {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 44px;
-  padding-block: var(--space-2);
-  font-size: 14px;
+  min-height: 36px;
+  font-size: 15px;
 }
-.login-illustration__row + .login-illustration__row { border-top: 1px solid #cbded8; }
-.login-illustration__row svg { width: 18px; height: 18px; color: #226463; flex: none; }
+.login-illustration__row svg { width: 20px; height: 20px; color: #8fd3c9; flex: none; }
 
 .login-form { min-width: 0; padding: clamp(24px, 4vw, 48px); }
 .login-form__lang { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); margin-bottom: var(--space-6); }

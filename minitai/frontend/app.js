@@ -1870,8 +1870,14 @@ const MinitAIHelper = {
     if (location.hash === '#ask') {
       history.replaceState(null, '', location.pathname + location.search);
       this.toggle(true);
+    } else if (sessionStorage.getItem(this.OPEN_KEY)) {
+      // the chat was open on the previous page: keep it open, without taking focus
+      this.toggle(true, { focus: false });
     }
   },
+
+  /* Open/closed survives page changes within this tab. */
+  OPEN_KEY: 'minitai.helperOpen',
 
   /* Static words in the current language. */
   renderText() {
@@ -1895,11 +1901,13 @@ const MinitAIHelper = {
     r.querySelector('#helperFoot').textContent = t('helper.foot');
   },
 
-  async toggle(force) {
+  async toggle(force, opts = {}) {
     const open = typeof force === 'boolean' ? force : !this.open;
     if (open === this.open) return;
     const r = this.root;
     this.open = open;
+    if (open) sessionStorage.setItem(this.OPEN_KEY, '1');
+    else sessionStorage.removeItem(this.OPEN_KEY);
     r.classList.toggle('is-open', open);
     r.querySelector('#helperChat').hidden = !open;
     r.querySelector('#helperCase').setAttribute('aria-expanded', String(open));
@@ -1914,7 +1922,7 @@ const MinitAIHelper = {
       localStorage.setItem('minitai.helperSeen', '1');
       r.classList.remove('is-new');
     }
-    r.querySelector('#helperInput').focus();
+    if (opts.focus !== false) r.querySelector('#helperInput').focus();
     if (!this.loaded) await this.load();
   },
 
@@ -1925,7 +1933,7 @@ const MinitAIHelper = {
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
       this.saved = !!data.saved;
-      this.messages = data.saved ? (data.messages || [])
+      this.messages = data.saved ? this.withViewDetails(data.messages || [])
         : JSON.parse(sessionStorage.getItem(this.storeKey()) || '[]'); // guests: this tab only
     } catch {
       this.messages = [];
@@ -1937,6 +1945,21 @@ const MinitAIHelper = {
 
   remember() {
     if (!this.saved) sessionStorage.setItem(this.storeKey(), JSON.stringify(this.messages.slice(-40)));
+    // assistant_chat.txt keeps the text only; this tab also keeps the quotes,
+    // sources and action buttons so they survive a page change
+    else sessionStorage.setItem(this.storeKey() + '.view', JSON.stringify(this.messages.slice(-40)));
+  },
+
+  /* Server history plus the quotes/sources this tab already showed for the same messages. */
+  withViewDetails(messages) {
+    let view;
+    try { view = JSON.parse(sessionStorage.getItem(this.storeKey() + '.view') || '[]'); } catch { view = []; }
+    const offset = messages.length - view.length;
+    if (!view.length || offset < 0) return messages;
+    return messages.map((m, i) => {
+      const v = view[i - offset];
+      return v && v.role === m.role && v.text === m.text ? { ...m, ...v } : m;
+    });
   },
 
   /* Starter questions that fit the person's role here (sent in the current language). */

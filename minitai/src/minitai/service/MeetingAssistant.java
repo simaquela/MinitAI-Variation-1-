@@ -56,6 +56,13 @@ public class MeetingAssistant {
     }
 
     /** Words that mark a question about what was said in a meeting (EN, BM, Chinese). */
+    /** Words that make a question about the asker ("which meeting needs me ..."). */
+    private static final String[] SELF_WORDS = {
+        " me ", " my ", " mine ", " i ", " i'm ", " saya ", " aku ", " ku ", "我"
+    };
+    /** At most this many of the asker's own open tasks are added to such a question. */
+    private static final int MAX_OWN_TASKS = 4;
+
     private static final String[] MEETING_WORDS = {
         "meeting", "mesyuarat", "会议", "开会", "said", "say ", "says", "cakap", "kata ", "说了", "说过",
         "discuss", "bincang", "讨论", "decide", "decision", "keputusan", "决定", "agree", "setuju", "同意",
@@ -131,14 +138,32 @@ public class MeetingAssistant {
 
         Meeting[] pickedMeetings = new Meeting[MAX_MEETINGS];
         int pm = 0;
+        Task[] pickedTasks = new Task[MAX_TASKS];
+        int pt = 0;
+        // A question about "me" always sees the asker's own open tasks and the meetings they
+        // came from: keyword matching alone misses them when the task is in another language
+        // ("picture" vs 照片拍摄).
+        if (user != null && refersToAsker(lower)) {
+            for (int i = 0; i < taskCount && pt < MAX_OWN_TASKS; i++) {
+                Task t = tasks[i];
+                if (t.isCompleted() || !t.getAssignee().equalsIgnoreCase(user.getUsername())
+                        || (ws != null && !WorkspaceService.canSeeTask(user, ws, t))) continue;
+                pickedTasks[pt++] = t;
+                taskScore[i] = 0; // already picked
+                for (int j = 0; j < meetingCount && pm < MAX_MEETINGS; j++) {
+                    if (meetingScore[j] >= 0 && meetings[j].getMeetingId().equals(t.getMeetingId())) {
+                        pickedMeetings[pm++] = WorkspaceService.visibleMeeting(user, ws, meetings[j]);
+                        meetingScore[j] = -1; // already picked
+                    }
+                }
+            }
+        }
         while (pm < MAX_MEETINGS) {
             int best = bestIndex(meetingScore, meetingCount);
             if (best < 0) break;
             pickedMeetings[pm++] = WorkspaceService.visibleMeeting(user, ws, meetings[best]);
             meetingScore[best] = 0; // taken
         }
-        Task[] pickedTasks = new Task[MAX_TASKS];
-        int pt = 0;
         while (pt < MAX_TASKS) {
             int best = bestIndex(taskScore, taskCount);
             if (best < 0) break;
@@ -202,6 +227,10 @@ public class MeetingAssistant {
                 + "Cite every record you rely on with its id in square brackets, e.g. [M-2] or [T-7]. "
                 + "When you say what someone said, promised or decided, cite the transcript line it comes from, "
                 + "e.g. [M-2 #4], and stay with those words; never invent a quote or a line number. "
+                + (user == null ? "" : "The person asking is " + user.getFullName() + " (username "
+                    + user.getUsername() + "); a task whose owner is that username is theirs, so \"me\" or "
+                    + "\"my\" in the question means them. Task titles may be in another language than the question; "
+                    + "match them by meaning. ")
                 + "If the records do not contain the answer, say so plainly and suggest what to check. "
                 + replyLanguage(lang)
                 + "Be concise: at most 120 words, plain text, short bullet lines allowed.\n\n"
@@ -374,7 +403,14 @@ public class MeetingAssistant {
         return "[" + t.getTaskId() + "] Task \"" + t.getTitle() + "\" | " + t.getDepartmentName()
                 + " | " + t.getTaskType() + " | due " + withWeekday(t.getDueDate()) + " | " + state
                 + " | from meeting " + t.getMeetingId()
+                + " | owner " + (t.getAssignee().isEmpty() ? "none" : t.getAssignee())
                 + (t.getDescription().isEmpty() ? "" : " | " + t.getDescription());
+    }
+
+    /** True when the question is about the person asking (me / my / saya / 我 ...). */
+    private static boolean refersToAsker(String lowerQuestion) {
+        String padded = " " + lowerQuestion.replaceAll("[\\p{Punct}，。？！]", " ") + " ";
+        return containsAny(padded, SELF_WORDS);
     }
 
     /** Plain list of the matching records, used when the AI is unavailable. */

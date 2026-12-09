@@ -32,6 +32,12 @@
         <button type="button" class="seg__btn" role="tab" data-scope="dept" id="tabDept"></button>
       </div>
       <span class="board-toolbar__spacer"></span>
+      <!-- Which tasks: open (default), done, or all. Done work is kept apart from open work. -->
+      <div class="seg" id="statusMode" role="group" data-i18n-title="board.show.label" aria-label="Show">
+        <button type="button" class="seg__btn" data-status="open" data-i18n="board.show.open">Open</button>
+        <button type="button" class="seg__btn" data-status="done" data-i18n="board.show.done">Done</button>
+        <button type="button" class="seg__btn" data-status="all" data-i18n="board.show.all">All</button>
+      </div>
       <!-- Board (lanes) or Timeline (one entry per meeting, its tasks under it) -->
       <div class="seg" id="viewMode" role="group" data-i18n-title="view.label" aria-label="View">
         <button type="button" class="seg__btn" data-view="board" data-i18n="view.board">Board</button>
@@ -172,11 +178,32 @@
       renderBoard();
     }));
 
-    function timelineHtml(tasks, teamMode) {
+    /* Open / Done / All filter for the department lanes and the timeline (not the personal
+     * board, which already has its own Done lane). Status comes from Java. */
+    let statusFilter = ['open', 'done', 'all'].includes(localStorage.getItem('minitai.boardStatus'))
+      ? localStorage.getItem('minitai.boardStatus') : 'open';
+    document.querySelectorAll('#statusMode [data-status]').forEach(b => b.addEventListener('click', () => {
+      statusFilter = b.dataset.status;
+      localStorage.setItem('minitai.boardStatus', statusFilter);
+      renderBoard();
+    }));
+    function emptyKey() {
+      return statusFilter === 'done' ? 'board.noDone' : statusFilter === 'open' ? 'board.noOpen' : 'dash.noTasks';
+    }
+    function byStatus(tasks) {
+      if (statusFilter === 'open') return tasks.filter(task => task.status !== 'COMPLETED');
+      if (statusFilter === 'done') return tasks.filter(task => task.status === 'COMPLETED');
+      return tasks;
+    }
+
+    /* `pool` = the unfiltered tasks, so a meeting's progress stays true while the
+     * Open / Done filter hides some of its tasks. */
+    function timelineHtml(tasks, teamMode, pool = tasks) {
       // group by meeting (and team, in the team tab); tasks without a meeting go last
       const groups = [];
+      const keyOf = task => (teamMode ? task.workspaceId + '/' : '') + (task.meetingId || '');
       tasks.forEach(task => {
-        const key = (teamMode ? task.workspaceId + '/' : '') + (task.meetingId || '');
+        const key = keyOf(task);
         let g = groups.find(x => x.key === key);
         if (!g) {
           const m = teamMode ? null : meetings.find(x => x.meetingId === task.meetingId);
@@ -191,10 +218,12 @@
         g.tasks.push(task);
       });
       groups.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-      if (!groups.length) return `<p class="lane__empty">${esc(t(teamMode ? 'my.team.none' : 'dash.noTasks'))}</p>`;
+      if (!groups.length) return `<p class="lane__empty">${esc(t(teamMode ? 'my.team.none' : emptyKey()))}</p>`;
       return `<ol class="tl">${groups.map(g => {
-        const done = g.tasks.filter(task => task.status === 'COMPLETED').length;
-        const pct = Math.round(done / g.tasks.length * 100);
+        const meetingTasks = pool.filter(task => keyOf(task) === g.key);
+        const done = meetingTasks.filter(task => task.status === 'COMPLETED').length;
+        const total = meetingTasks.length;
+        const pct = Math.round(done / total * 100);
         g.tasks.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
         return `<li class="tl__meeting">
             <div class="tl__date">${g.date ? esc(MinitAI.fmtDate(g.date)) : ''}</div>
@@ -204,9 +233,9 @@
                   ? `<a href="history.html?meeting=${encodeURIComponent(g.id)}">${esc(g.title || g.id)}</a>`
                   : esc(t('tl.noMeeting'))}</h2>
                 ${g.team ? `<span class="team-tag">${ICONS.users}${esc(g.team)}</span>` : ''}
-                <span class="tl__progress" aria-label="${esc(t('ins.meet.count', { done, all: g.tasks.length }))}">
+                <span class="tl__progress" aria-label="${esc(t('ins.meet.count', { done, all: total }))}">
                   <span class="tl__bar"><span class="tl__fill" style="width:${pct}%"></span></span>
-                  ${esc(t('ins.meet.count', { done, all: g.tasks.length }))}
+                  ${esc(t('ins.meet.count', { done, all: total }))}
                 </span>
               </div>
               <ul class="tl__tasks">${g.tasks.map(task => tlTaskHtml(task, teamMode)).join('')}</ul>
@@ -247,14 +276,16 @@
 
     function renderBoard() {
       document.querySelectorAll('#viewMode [data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+      document.querySelectorAll('#statusMode [data-status]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.status === statusFilter)));
+      document.getElementById('statusMode').hidden = employee && scope === 'mine' && view !== 'timeline';
       updateCalendarLink();
       const boardEl = document.getElementById('board');
       boardEl.classList.toggle('board--timeline', view === 'timeline');
       if (view === 'timeline') {
         renderTabs();
-        const all = employee && scope === 'mine' ? myTasks() : allTasks();
+        const pool = employee && scope === 'mine' ? myTasks() : allTasks();
         boardEl.classList.remove('board--personal');
-        boardEl.innerHTML = timelineHtml(all, false);
+        boardEl.innerHTML = timelineHtml(byStatus(pool), false, pool);
         return;
       }
       if (employee && scope === 'mine') { renderPersonalBoard(); return; }
@@ -265,11 +296,13 @@
         const active = dep.pendingCount; // counted by the Java backend
         const isFull = active >= dep.capacity;
         const pct = Math.min(100, Math.round((active / dep.capacity) * 100));
-        // open tasks first (most urgent first), then completed
-        const tasks = dep.tasks.slice().sort((a, b) => {
+        // open tasks most urgent first; done tasks most recently finished first
+        const tasks = byStatus(dep.tasks).sort((a, b) => {
           const da = a.status === 'COMPLETED' ? 1 : 0;
           const db = b.status === 'COMPLETED' ? 1 : 0;
-          return da - db || (a.daysLeft ?? 0) - (b.daysLeft ?? 0);
+          if (da !== db) return da - db;
+          return da ? String(b.completedDate || '').localeCompare(String(a.completedDate || ''))
+            : (a.daysLeft ?? 0) - (b.daysLeft ?? 0);
         });
         const cards = tasks.map(task => cardHtml(task, false)).join('');
 
@@ -281,7 +314,7 @@
               <span class="lane__count ${isFull ? 'is-full' : ''}">${esc(t('board.count', { n: active, cap: dep.capacity }))}</span>
             </header>
             <div class="capacity-bar" role="img" aria-label="${esc(t('board.count', { n: active, cap: dep.capacity }))}"><div class="capacity-bar__fill ${isFull ? 'is-full' : ''}" style="width:${pct}%"></div></div>
-            <div class="lane__list">${cards || `<p class="lane__empty">${esc(t('dash.noTasks'))}</p>`}</div>
+            <div class="lane__list">${cards || `<p class="lane__empty">${esc(t(emptyKey()))}</p>`}</div>
           </section>`;
       }).join('');
     }
