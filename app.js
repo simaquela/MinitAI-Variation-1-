@@ -922,40 +922,55 @@ const MinitAIRefs = {
     return String(escaped).replace(/\b([TM]-\d+)\b/g, (m, id) => this.html(id));
   },
 
+  /** { kind, title, ... } | { hidden } when Java says the caller may not see it |
+   *  { unavailable } when the server could not answer (offline, or an older server). */
   async get(id) {
     if (!this.cache.has(id)) {
-      this.cache.set(id, fetch(`${MinitAIDepts.API}/api/ref?id=${encodeURIComponent(id)}&username=${encodeURIComponent(MinitAI.username() || '')}`)
-        .then(r => r.ok ? r.json() : { hidden: true }).catch(() => null));
+      const req = fetch(`${MinitAIDepts.API}/api/ref?id=${encodeURIComponent(id)}&username=${encodeURIComponent(MinitAI.username() || '')}`)
+        .then(async (r) => {
+          if (r.ok) return r.json();
+          const body = await r.json().catch(() => ({}));
+          const notFound = body.exception === 'TaskNotFoundException' || body.exception === 'MeetingNotFoundException';
+          return notFound ? { hidden: true } : { unavailable: true };
+        })
+        .catch(() => ({ unavailable: true }));
+      this.cache.set(id, req);
+      // only keep real answers: a failed lookup is tried again next time
+      req.then(d => { if (d.unavailable) this.cache.delete(id); });
     }
     return this.cache.get(id);
   },
 
   cardHtml(id, d) {
     const esc = escapeHtmlApp;
-    if (!d) return `<p class="ref-card__meta">${esc(t('login.err.server'))}</p>`;
+    const open = `<p class="ref-card__open">${esc(t(id.startsWith('M-') ? 'ref.openMeeting' : 'ref.openTask'))} →</p>`;
+    if (!d || d.unavailable) return `<p class="ref-card__meta">${esc(id)}</p><p class="ref-card__meta">${esc(t('ref.unavailable'))}</p>${open}`;
     if (d.hidden) return `<p class="ref-card__meta">${esc(id)}</p><p class="ref-card__title">${esc(t('ref.hidden'))}</p>`;
     if (d.kind === 'meeting') {
       return `<p class="ref-card__meta">${esc(id)}${d.date ? ' · ' + esc(MinitAI.fmtDate(d.date)) : ''}</p>
         <p class="ref-card__title">${esc(d.title)}</p>
-        <p class="ref-card__meta">${esc(t('ref.meetingTasks', { n: d.taskCount, open: d.openCount }))}</p>`;
+        <p class="ref-card__meta">${esc(t('ref.meetingTasks', { n: d.taskCount, open: d.openCount }))}</p>${open}`;
     }
     const done = d.status === 'COMPLETED';
     return `<p class="ref-card__meta">${esc(id)} · ${esc(d.department || '')}</p>
       <p class="ref-card__title">${esc(d.title)}</p>
       <p class="ref-card__meta">${esc(done ? t('ref.done') : d.dueDate ? t('ref.due', { date: MinitAI.fmtDate(d.dueDate) }) : '')}${' · ' + esc(d.assigneeName || t('owner.none'))}</p>
-      ${d.meetingTitle ? `<p class="ref-card__meta">${esc(t('ref.from', { id: d.meetingId, title: d.meetingTitle }))}</p>` : ''}`;
+      ${d.meetingTitle ? `<p class="ref-card__meta">${esc(t('ref.from', { id: d.meetingId, title: d.meetingTitle }))}</p>` : ''}${open}`;
   },
 
   async show(el) {
     const id = el.dataset.ref;
     if (!this.card) {
-      this.card = document.createElement('div');
+      this.card = document.createElement('a');
       this.card.className = 'ref-card';
-      this.card.setAttribute('role', 'tooltip');
       this.card.id = 'refCard';
+      this.card.tabIndex = -1; // the reference itself stays the keyboard target
       document.body.appendChild(this.card);
     }
     this.anchor = el;
+    // same target as the reference: a meeting opens in Meeting history, a task opens its panel
+    this.card.dataset.ref = id;
+    this.card.href = this.href(id);
     this.card.innerHTML = `<p class="ref-card__meta">${escapeHtmlApp(id)}</p><p class="ref-card__meta">${escapeHtmlApp(t('common.loading'))}</p>`;
     this.place(el);
     el.setAttribute('aria-describedby', 'refCard');
@@ -982,15 +997,21 @@ const MinitAIRefs = {
   },
 
   init() {
+    const inCard = (node) => !!(this.card && node && this.card.contains(node));
     const over = (e) => {
+      if (inCard(e.target)) { clearTimeout(this.timer); return; } // moving onto the card keeps it open
       const el = e.target.closest?.('[data-ref]');
       if (!el || el === this.anchor) return;
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.show(el), e.type === 'focusin' ? 0 : 250);
     };
     const out = (e) => {
-      const el = e.target.closest?.('[data-ref]');
-      if (el && !el.contains(e.relatedTarget)) this.hide();
+      const from = inCard(e.target) ? this.card : e.target.closest?.('[data-ref]');
+      if (!from || from.contains(e.relatedTarget)) return;
+      // a short grace period lets the pointer travel from the reference to the card
+      if (inCard(e.relatedTarget) || this.anchor?.contains(e.relatedTarget)) return;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.hide(), 120);
     };
     document.addEventListener('mouseover', over);
     document.addEventListener('focusin', over);
