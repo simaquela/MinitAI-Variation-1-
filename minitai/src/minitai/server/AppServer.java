@@ -843,6 +843,7 @@ public class AppServer {
         res.put("text", r.getText());
         res.put("method", r.getMethod());
         res.put("model", r.getModel());
+        if (!r.getIntent().isEmpty()) res.put("intent", r.getIntent());
         if (!r.getFallbackMessage().isEmpty()) res.put("fallbackMessage", r.getFallbackMessage());
         Json links = Json.newArray();
         for (int i = 0; i < r.getLinkCount(); i++) links.add(Json.ofString(r.getLink(i)));

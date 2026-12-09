@@ -14,6 +14,11 @@ public class AssistantReply {
     public static final String METHOD_AI = "ai";
     public static final String METHOD_RULES = "rules";
 
+    // what the message was, as the model read it; Java only lets a request change data
+    public static final String INTENT_CHAT = "chat";
+    public static final String INTENT_QUESTION = "question";
+    public static final String INTENT_REQUEST = "request";
+
     // action types Lambtae may propose
     public static final String COMPLETE = "complete"; // mark an open task done
     public static final String ASSIGN = "assign";     // give a task an owner
@@ -35,6 +40,7 @@ public class AssistantReply {
     private String method = METHOD_RULES;
     private String model = "";
     private String fallbackMessage = "";
+    private String intent = "";
 
     private final String[] links = new String[MAX_LINKS];
     private int linkCount = 0;
@@ -73,6 +79,13 @@ public class AssistantReply {
     public String getModel() { return model; }
     public void setModel(String model) { this.model = model == null ? "" : model; }
     public String getFallbackMessage() { return fallbackMessage; }
+
+    /** chat, question or request ("" for the keyword router); anything else counts as a question. */
+    public String getIntent() { return intent; }
+    public void setIntent(String value) {
+        String v = value == null ? "" : value.trim().toLowerCase();
+        intent = INTENT_CHAT.equals(v) || INTENT_REQUEST.equals(v) ? v : INTENT_QUESTION;
+    }
     public void setFallbackMessage(String m) { this.fallbackMessage = m == null ? "" : m; }
 
     /** Adds a page id once (the caller checks it is a known page). */

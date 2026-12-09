@@ -69,9 +69,13 @@ public class AssistantAgent {
         + "can confirm with one click, only when they clearly help with the question, and only for ids in FACTS. "
         + "When you propose an action, end with one short sentence saying the button below does it (for example "
         + "'Use the button below to mark T-2 done.'); never say you cannot do something an allowed action does. "
-        + "Every action except share changes data: propose it only when the person asked for that change in this "
-        + "conversation, and complete only when they said the work is finished; if a change might help but they "
-        + "did not ask, ask whether they want it instead. Feeling tired or busy is never a request to change anything. "
+        + "INTENT: first decide what the latest message is, and return it as intent. 'chat': greetings, thanks, "
+        + "compliments, feelings (tired, stressed, happy), jokes, small talk. 'question': the person wants to know "
+        + "something. 'request': the person asks you to change something (also a follow-up such as 'it did not "
+        + "change'), or says a task is finished. Feeling tired, busy or stressed is chat, never a request. "
+        + "For chat, answer the person, not the workspace: do not list or count tasks unless they asked. "
+        + "Only a request may have actions that change data; for chat and question you may at most offer share, "
+        + "and if a change might help, ask whether they want it instead of proposing it. "
         + "When the person asks for a change (a new title, a translated title, another date, another department, "
         + "a comment, a meeting), propose that action with the exact new value instead of describing the steps. "
         + "Turn words like 'Friday' or 'next week' into a date with FACTS.next_14_days. "
@@ -95,7 +99,7 @@ public class AssistantAgent {
         + "replaces accuracy: the rules about facts still hold. Keep it short (2 to 5 sentences). Return JSON only.";
 
     private static final String SHAPE =
-        "{\"answer\": \"<reply>\", \"links\": [\"<page id from PAGES>\"], "
+        "{\"intent\": \"chat|question|request\", \"answer\": \"<reply>\", \"links\": [\"<page id from PAGES>\"], "
         + "\"actions\": [{\"type\": \"complete|assign|remind|share|rename|due|move|reopen|comment|plan\", "
         + "\"task\": \"T-1\", \"person\": \"<username>\", \"meeting\": \"M-1\", "
         + "\"value\": \"<new title, yyyy-MM-dd, department, comment text or meeting title>\", "
@@ -198,10 +202,13 @@ public class AssistantAgent {
             String p = links.get(i).asString();
             if (isPage(ctx, p)) r.addLink(p);
         }
+        // the model names the intent; Java decides what it allows (only a request may change data)
+        r.setIntent(out.getString("intent"));
         Json actions = out.get("actions");
         for (int i = 0; actions != null && i < actions.length(); i++) {
             Json a = actions.get(i);
             if (a == null || !a.isObject()) continue;
+            if (!actionFitsIntent(r.getIntent(), a.getString("type"))) continue;
             proposeIfAllowed(ctx, r, a.getString("type"), a.getString("task"), a.getString("person"), a.getString("meeting"),
                     a.getString("value"), a.getString("when"));
         }
@@ -437,6 +444,16 @@ public class AssistantAgent {
             if (!ctx.hasChannel || owner.isEmpty() || owner.equalsIgnoreCase(ctx.username)) return;
             r.addAction(type, ctx.taskId[t], ctx.taskTitle[t], owner, ctx.nameOf(owner), "", "");
         }
+    }
+
+    /**
+     * True when an action may be offered for this intent: share (it changes
+     * nothing) always, everything else only for a request. A missing or
+     * unknown intent counts as a question, so it never changes data.
+     */
+    static boolean actionFitsIntent(String intent, String type) {
+        if (type != null && AssistantReply.SHARE.equalsIgnoreCase(type.trim())) return true;
+        return AssistantReply.INTENT_REQUEST.equals(intent);
     }
 
     /** A comment Lambtae drafts stays short. */
