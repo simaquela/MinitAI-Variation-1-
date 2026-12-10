@@ -31,20 +31,9 @@
 
   <main class="sp-main">
     <section class="sp-section sp-login" id="loginCard" aria-labelledby="loginTitle">
-      <h2 id="loginTitle" data-sp-i18n="login.title">Sign in to MinitAI</h2>
-      <p class="sp-help" data-sp-i18n="login.hint"></p>
-      <form id="loginForm">
-        <p class="sp-error sp-error--hidden" id="loginError" role="alert"></p>
-        <label class="sp-field-row">
-          <span class="sp-field-label" data-sp-i18n="login.user">Email or username</span>
-          <input class="sp-input" id="loginUsername" autocomplete="username" />
-        </label>
-        <label class="sp-field-row">
-          <span class="sp-field-label" data-sp-i18n="login.pass">Password</span>
-          <input class="sp-input" id="loginPassword" type="password" autocomplete="current-password" />
-        </label>
-        <button class="sp-btn sp-btn--primary sp-btn--block" id="loginBtn" type="submit" data-sp-i18n="login.submit">Sign in</button>
-      </form>
+      <h2 id="loginTitle" data-sp-i18n="login.title">Connect to MinitAI</h2>
+      <p class="sp-help" id="connectStatus" role="status" aria-live="polite"></p>
+      <button class="sp-btn sp-btn--primary sp-btn--block" id="connectBtn" type="button" data-sp-i18n="connect.open">Open MinitAI</button>
     </section>
 
     <section class="sp-section sp-workspace" id="userChip" hidden aria-labelledby="workspaceLabel">

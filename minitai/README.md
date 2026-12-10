@@ -59,7 +59,7 @@ java  -cp out minitai.server.AppServer                            # console menu
 | `InvalidMeetingException` | Plan an upcoming meeting with a past date or a link that is not `https://` |
 | `InvalidAudioException` | Record a silent microphone chunk: it is rejected before ILMU ASR is called |
 | `DepartmentNotFoundException` | Rename or move a task to a department key that does not exist (`/api/departments/rename`) |
-| `NoCompanyException` | In the console, leave your only company (option 15 → `L`); you are logged out and asked to join or create one |
+| `NoCompanyException` | In the console, as a member of only one company (e.g. `staff`), leave it (option 15 → `L` → `YES`); you are logged out, then log in again and join or create one with option 12 |
 | `WorkspaceSaveException` | Make a workspace's `tasks.txt` read-only and save a meeting: the draft is kept and the error explains how to retry |
 | `UnauthorizedActionException` (teams) | Sign in as `lead` and try to create a team (console option 12 → `C`), or open another team's data with `?ws=T-2` |
 

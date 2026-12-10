@@ -64,7 +64,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       captionsOn: message.captionsOn,
     }).catch(() => {});
   }
-  if (message?.type === 'WEB_SESSION' && _sender.url?.startsWith('http://localhost:8090/')) {
+  let fromLocalhost = false;
+  try { fromLocalhost = new URL(_sender.url).hostname === 'localhost'; } catch { /* no sender URL */ }
+  if (message?.type === 'WEB_SESSION' && fromLocalhost) {
     // The website (localhost tab) signed in or out — mirror the session into
     // the side panel so both surfaces share the same core user data. Newest
     // wins: a legacy website session (at = 0, stored before this sync

@@ -2319,6 +2319,8 @@ body:has(.helper) #pageRoot { padding-bottom: 112px; }
 .hub-steps code { font-size: 12.5px; padding: 1px 5px; border-radius: 4px; background: var(--surface-sunken); }
 .hub-install { border-top: 1px solid var(--border); padding-top: var(--space-3); }
 .hub-install summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: var(--brand-700); margin-bottom: var(--space-2); }
+.hub-install__download { display: inline-flex; margin: var(--space-1) 0 var(--space-3); }
+.hub-install__video { display: block; width: 100%; max-width: 560px; margin-top: var(--space-3); border-radius: var(--radius-l); border: 1px solid var(--border); background: var(--surface-sunken); }
 
 .up-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .up-head .link-btn { margin-left: 0; font-size: 13px; padding: 4px 6px; }

@@ -1,5 +1,5 @@
 /* MinitAI — localhost handoff bridge (content script).
- * Runs on http://localhost:8090 pages. The side panel (chrome-extension://
+ * Runs on http://localhost pages (any port) that answer /api/status as MinitAI. The side panel (chrome-extension://
  * origin) cannot write the page's localStorage, so everything the panel
  * stages in chrome.storage.local is relayed into the page through
  * window.postMessage:
@@ -15,8 +15,8 @@
  * (document_start) raced the page's own script registration and the message
  * was silently dropped on some loads.
  */
-(() => {
-  if (location.origin !== 'http://localhost:8090' || window.__minitaiHandoffLoaded) return;
+(async () => {
+  if (location.hostname !== 'localhost' || window.__minitaiHandoffLoaded) return;
   window.__minitaiHandoffLoaded = true;
 
   // Lets the New meeting page say "extension connected (vX)" instead of
@@ -24,6 +24,15 @@
   try {
     document.documentElement.dataset.minitaiExt = chrome.runtime.getManifest().version;
   } catch { /* extension reloaded: the page just shows the install steps */ }
+
+  // MinitAI may run on any port (config.txt). Only act on a page whose server
+  // says it is MinitAI, and tell the side panel where that server is.
+  try {
+    const status = await (await fetch('/api/status', { cache: 'no-store' })).json();
+    if (status?.app !== 'MinitAI') return;
+  } catch { return; }
+  chrome.storage.local.set({ 'minitai.apiBase': location.origin }).catch(() => {});
+
 
   const HANDOFF_KEY = 'minitai.extensionHandoff';
   const USER_KEY = 'minitai.extensionUser';
