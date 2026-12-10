@@ -60,11 +60,13 @@
           </ol>
           <details class="hub-install" id="extInstall">
             <summary data-i18n="hub.install.title">Install the extension (one time)</summary>
+            <a class="btn btn--primary hub-install__download" href="/download/minitai-extension.zip" download data-i18n="hub.install.download">Download the extension (.zip)</a>
             <ol class="hub-steps">
-              <li data-i18n-html="hub.install.1">Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li>
-              <li data-i18n-html="hub.install.2">Click <strong>Load unpacked</strong> and choose the <code>minitai/chrome-extension</code> folder.</li>
-              <li data-i18n="hub.install.3">Pin MinitAI to the toolbar, then reload this page.</li>
+              <li data-i18n-html="hub.install.1">Unzip the download. Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li>
+              <li data-i18n-html="hub.install.2">Click <strong>Load unpacked</strong> and choose the unzipped <code>minitai-extension</code> folder.</li>
+              <li data-i18n="hub.install.3">Pin MinitAI to the toolbar and open it. It uses your sign-in here, so there is nothing to log in to.</li>
             </ol>
+            <video class="hub-install__video" src="media/extension-howto.webm" controls muted playsinline preload="metadata" data-i18n-title="hub.install.video" title="How to install and use the MinitAI extension" aria-label="How to install and use the MinitAI extension"></video>
           </details>
         </div>
 
@@ -1050,8 +1052,9 @@
         : t('hub.ext.missing');
       document.getElementById('extInstall').open = !version;
     }
-    // handoff.js runs at document_start, but give a slow start a moment
+    // handoff.js runs at document_start; also follow the marker if it arrives later
     setTimeout(renderExtStatus, 300);
+    new MutationObserver(renderExtStatus).observe(document.documentElement, { attributes: true, attributeFilter: ['data-minitai-ext'] });
     window.addEventListener('minitai:langchange', renderExtStatus);
 
     /* ---------- Upcoming meetings (Java: upcoming_meetings.txt) ---------- */

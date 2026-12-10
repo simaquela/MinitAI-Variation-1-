@@ -1,6 +1,8 @@
 /* MinitAI Meeting Companion — side panel logic */
 
-const API_BASE = 'http://localhost:8090';
+// Where the MinitAI Java server is. handoff.js stores the address of any MinitAI page it sees
+// (the port comes from config.txt); port 8090 is the default until then.
+let API_BASE = 'http://localhost:8090';
 // Live department display names — refreshed from the Java backend so
 // user-renamed departments appear in the panel's task dropdowns too.
 // Falls back to the canonical four when the server is unreachable.
@@ -76,11 +78,11 @@ const SP_I18N = {
     'ui.taskNotes': "Task notes",
     'ui.handoffError': "Could not send the transcript. Keep this panel open and try again.",
     'ui.addTranscript': "Add a transcript before continuing.",
-    'login.title': 'Sign in to MinitAI',
-    'login.user': 'Email or username',
-    'login.pass': 'Password',
-    'login.submit': 'Sign in',
-    'login.submitting': 'Signing in…',
+    'login.title': 'Connect to MinitAI',
+    'connect.looking': 'Looking for MinitAI at {base}…',
+    'connect.signin': 'Sign in on the MinitAI web app. This panel connects by itself.',
+    'connect.down': 'MinitAI is not running at {base}. Start the server, then open MinitAI.',
+    'connect.open': 'Open MinitAI',
     'login.logout': 'Log out',
     'capture.privacy': 'Live audio goes to ILMU for transcription. When ILMU is configured, Analyze sends the transcript and participant names for drafting. Drafts stay in this companion and expire after 24 hours.',
     'cap.workspace': 'Destination workspace',
@@ -90,10 +92,6 @@ const SP_I18N = {
     'cap.reviewOwner': 'Confirm the owner.',
     'cap.reviewDate': 'Confirm the due date.',
     'cap.evidence': 'Transcript line {n}',
-    'login.hint': 'Use your MinitAI web account to capture meetings and save tasks.',
-    'login.err.failed': 'Sign-in failed, is the MinitAI Java server running on localhost:8090?',
-    'login.err.invalid': 'Invalid username or password.',
-    'login.err.empty': 'Enter a username and password.',
     'login.toast.welcome': 'Signed in as {name} in Chrome and on the web',
     'login.toast.bye': 'Signed out.',
     'cap.title': 'Live Transcription',
@@ -147,10 +145,10 @@ const SP_I18N = {
     'clear.confirm': 'Clear the captured transcript and start a new session?',
     'err.emptyTranscript': 'Capture or paste a transcript before running ILMU AI analysis.',
     'err.nothing': 'Nothing to commit, run ILMU AI analysis first.',
-    'err.commitFailed': 'Commit failed, is the MinitAI Java server running on localhost:8090?',
-    'err.serverDown': 'Could not reach the MinitAI Java server on localhost:8090.',
+    'err.commitFailed': 'Commit failed, could not reach the MinitAI Java server.',
+    'err.serverDown': 'Could not reach the MinitAI Java server.',
     'err.capacity': 'DepartmentCapacityExceededException: that department is full (max 5 tasks). Pick another department for one of the tasks.',
-    'toast.committed': 'Committed to the dashboard, open localhost:8090 to see the tasks on the board.',
+    'toast.committed': 'Committed to the dashboard. Open MinitAI to see the tasks on the board.',
     'toast.autoPax': 'Participants added automatically: {names}. Click a speaker chip while recording to label who is talking.',
     "toast.autoSpeaker.on": "Spoken introductions can now add speaker labels.",
     'toast.autoSpeaker.off': 'Auto speaker identification OFF, click the chips to label speakers manually.',
@@ -231,11 +229,11 @@ const SP_I18N = {
     'ui.taskNotes': "Nota tugasan",
     'ui.handoffError': "Transkrip tidak dapat dihantar. Biarkan panel ini terbuka dan cuba lagi.",
     'ui.addTranscript': "Masukkan transkrip sebelum meneruskan.",
-    'login.title': 'Log masuk ke MinitAI',
-    'login.user': 'E-mel atau Nama Pengguna',
-    'login.pass': 'Kata Laluan',
-    'login.submit': 'Log masuk',
-    'login.submitting': 'Sedang log masuk…',
+    'login.title': 'Sambung ke MinitAI',
+    'connect.looking': 'Mencari MinitAI di {base}…',
+    'connect.signin': 'Log masuk di aplikasi web MinitAI. Panel ini akan bersambung sendiri.',
+    'connect.down': 'MinitAI tidak berjalan di {base}. Mulakan pelayan, kemudian buka MinitAI.',
+    'connect.open': 'Buka MinitAI',
     'login.logout': 'Log keluar',
     'capture.privacy': 'Audio langsung dihantar ke ILMU untuk transkripsi. Jika ILMU dikonfigurasi, Analisis menghantar transkrip dan nama peserta untuk menyediakan draf. Draf disimpan dalam pelayar ini selama 24 jam.',
     'cap.workspace': 'Ruang kerja destinasi',
@@ -245,10 +243,6 @@ const SP_I18N = {
     'cap.reviewOwner': 'Sahkan pemilik tugasan.',
     'cap.reviewDate': 'Sahkan tarikh akhir.',
     'cap.evidence': 'Baris transkrip {n}',
-    'login.hint': 'Gunakan akaun web MinitAI untuk merakam mesyuarat dan menyimpan tugasan.',
-    'login.err.failed': 'Log masuk gagal, adakah pelayan Java MinitAI berjalan di localhost:8090?',
-    'login.err.invalid': 'Nama pengguna atau kata laluan tidak sah.',
-    'login.err.empty': 'Masukkan nama pengguna dan kata laluan.',
     'login.toast.welcome': 'Log masuk sebagai {name} dalam Chrome dan aplikasi web',
     'login.toast.bye': 'Telah log keluar.',
     'cap.title': 'Transkripsi Langsung',
@@ -302,10 +296,10 @@ const SP_I18N = {
     'clear.confirm': 'Kosongkan transkrip yang dirakam dan mulakan sesi baharu?',
     'err.emptyTranscript': 'Rakam atau tampal transkrip sebelum menjalankan analisis ILMU AI.',
     'err.nothing': 'Tiada apa-apa untuk dikomit, jalankan analisis ILMU AI dahulu.',
-    'err.commitFailed': 'Komit gagal, adakah pelayan Java MinitAI berjalan di localhost:8090?',
-    'err.serverDown': 'Tidak dapat menghubungi pelayan Java MinitAI di localhost:8090.',
+    'err.commitFailed': 'Komit gagal, tidak dapat menghubungi pelayan Java MinitAI.',
+    'err.serverDown': 'Tidak dapat menghubungi pelayan Java MinitAI.',
     'err.capacity': 'DepartmentCapacityExceededException: jabatan tersebut penuh (maks 5 tugas). Pilih jabatan lain untuk salah satu tugas.',
-    'toast.committed': 'Dikomit ke papan pemuka, buka localhost:8090 untuk melihat tugas di papan.',
+    'toast.committed': 'Dikomit ke papan pemuka. Buka MinitAI untuk melihat tugas di papan.',
     'toast.autoPax': 'Peserta ditambah secara automatik: {names}. Klik cip pembicara semasa merakam untuk melabelkan siapa sedang bercakap.',
     "toast.autoSpeaker.on": "Pengenalan diri kini boleh menambah label pembicara.",
     'toast.autoSpeaker.off': 'Pengecaman pembicara automatik MATI, klik cip untuk melabelkan pembicara secara manual.',
@@ -386,11 +380,11 @@ const SP_I18N = {
     'ui.taskNotes': "任务备注",
     'ui.handoffError': "无法发送转录文本。请保持此面板打开并重试。",
     'ui.addTranscript': "请先添加转录文本。",
-    "login.title": "登录 MinitAI",
-    "login.user": "电邮或用户名",
-    "login.pass": "密码",
-    "login.submit": "登录",
-    "login.submitting": "正在登录…",
+    "login.title": "连接 MinitAI",
+    "connect.looking": "正在 {base} 查找 MinitAI…",
+    "connect.signin": "请在 MinitAI 网页登录，本面板会自动连接。",
+    "connect.down": "{base} 上没有运行 MinitAI。请先启动服务器，再打开 MinitAI。",
+    "connect.open": "打开 MinitAI",
     "login.logout": "登出",
     'capture.privacy': '实时音频会发送到 ILMU 进行转录。配置 ILMU 后，分析会发送转录文本和参会者姓名以生成草稿。草稿保存在此浏览器中，24 小时后过期。',
     'cap.workspace': '保存到工作区',
@@ -400,10 +394,6 @@ const SP_I18N = {
     'cap.reviewOwner': '请确认负责人。',
     'cap.reviewDate': '请确认截止日期。',
     'cap.evidence': '转录第 {n} 行',
-    "login.hint": "使用 MinitAI 网页账号记录会议并保存任务。",
-    "login.err.failed": "登录失败，MinitAI Java 服务器在 localhost:8090 上运行吗？",
-    "login.err.invalid": "用户名或密码错误。",
-    "login.err.empty": "请输入用户名和密码。",
     "login.toast.welcome": "已在 Chrome 扩展和网页应用中登录为 {name}",
     "login.toast.bye": "已登出。",
     "cap.title": "实时转录",
@@ -457,10 +447,10 @@ const SP_I18N = {
     "clear.confirm": "要清除已记录的内容并开始新的一场吗？",
     "err.emptyTranscript": "在进行 ILMU AI 分析前，请先记录或粘贴会议记录。",
     "err.nothing": "没有可保存的内容，请先进行 ILMU AI 分析。",
-    "err.commitFailed": "保存失败，MinitAI Java 服务器在 localhost:8090 上运行吗？",
-    "err.serverDown": "无法连接 localhost:8090 上的 MinitAI Java 服务器。",
+    "err.commitFailed": "保存失败，无法连接 MinitAI Java 服务器。",
+    "err.serverDown": "无法连接 MinitAI Java 服务器。",
     "err.capacity": "DepartmentCapacityExceededException：这个部门已满（最多 5 项任务）。请为其中一项任务选择其他部门。",
-    "toast.committed": "已保存到仪表板，打开 localhost:8090 在看板上查看任务。",
+    "toast.committed": "已保存到仪表板。打开 MinitAI 在看板上查看任务。",
     "toast.autoPax": "已自动加入参与者：{names}。录音时点击名字标签，标注谁在说话。",
     "toast.autoSpeaker.on": "现在可根据自我介绍自动添加说话人标签。",
     "toast.autoSpeaker.off": "已关闭自动识别说话人，点击名字标签手动标注。",
@@ -557,7 +547,7 @@ function applyPanelLang() {
   els.micLabel.textContent = tt(recording ? 'cap.stop' : 'cap.record');
   els.syncLabel.textContent = tt(els.syncToggle.checked ? 'cap.syncing' : 'cap.sync');
   els.browserSpeechBtn.textContent = tt(window.__minitaiRecognition ? 'act.browserSpeechStop' : 'act.browserSpeech');
-  els.loginBtn.textContent = tt(els.loginBtn.disabled ? 'login.submitting' : 'login.submit');
+  if (!panelUser) renderConnectStatus();
   els.analyzeBtn.textContent = tt(els.analyzeBtn.disabled ? 'act.analyzing' : 'act.analyze');
   els.commitBtn.textContent = tt(els.commitBtn.disabled ? 'act.committing' : 'act.commit');
   renderMeetingBanner();
@@ -611,10 +601,8 @@ const els = {
   participantsInput: document.getElementById('participantsInput'),
   speakerChips: document.getElementById('speakerChips'),
   loginCard: document.getElementById('loginCard'),
-  loginUsername: document.getElementById('loginUsername'),
-  loginPassword: document.getElementById('loginPassword'),
-  loginBtn: document.getElementById('loginBtn'),
-  loginError: document.getElementById('loginError'),
+  connectStatus: document.getElementById('connectStatus'),
+  connectBtn: document.getElementById('connectBtn'),
   userChip: document.getElementById('userChip'),
   userName: document.getElementById('userName'),
   userRole: document.getElementById('userRole'),
@@ -642,27 +630,32 @@ const els = {
   webReviewLink: document.getElementById('webReviewLink'),
 };
 
-/* ---------- Extension login (shares users.txt with the web app) ----------
- * POST /api/login authenticates against the same users.txt the website
- * uses, so one account works in both places. The core session (username,
- * full name, role) is kept in chrome.storage.local and pushed INTO the
- * website's localStorage.minitai.user by the handoff bridge (the panel's
- * chrome-extension:// origin cannot touch the localhost origin directly).
- * When the panel opens, a fresh website session (sign-in or sign-out)
- * registered in storage is pulled INTO the extension, keeping both sides
- * in step. */
+/* ---------- Session: the panel uses the web app's sign-in ----------
+ * The panel has no password form. It uses the session of the MinitAI web
+ * app in this browser: handoff.js reports every website sign-in/out, and
+ * when the panel opens signed out it reads the session from an open MinitAI
+ * tab itself, or opens the dashboard in a background tab so handoff.js can
+ * report it (see autoConnect). Java checks the session token on every call,
+ * so roles and permissions are still decided by the server. A sign-out on
+ * the panel is mirrored back to the website. */
 const USER_KEY = 'minitai.panelUser';
 const PANEL_WORKSPACE_PREFIX = 'minitai.panelWorkspace.';
 let sessionSyncedAt = 0; // timestamp of the newest login/logout across both surfaces
 
-function showLoginError(message) {
-  if (!els.loginError) return;
-  els.loginError.textContent = message;
-  els.loginError.classList.remove('sp-error--hidden');
+let connectState = 'looking'; // looking | signin | down
+function renderConnectStatus() {
+  if (!els.connectStatus) return;
+  els.connectStatus.textContent = tt('connect.' + connectState, { base: API_BASE.replace(/^https?:\/\//, '') });
 }
 
-function hideLoginError() {
-  if (els.loginError) els.loginError.classList.add('sp-error--hidden');
+function applyApiBase(base) {
+  if (typeof base !== 'string' || !/^http:\/\/localhost(:\d+)?$/.test(base)) return;
+  const changed = API_BASE !== base;
+  API_BASE = base;
+  if (changed) loadAsrStatus(); // the first check may have gone to the default port
+  if (els.webReviewLink) els.webReviewLink.href = API_BASE + '/transcribe.html';
+  if (!panelUser && els.dashboardLink) els.dashboardLink.href = API_BASE + '/dashboard.html';
+  if (!panelUser) renderConnectStatus();
 }
 
 function workspaceName(workspace) {
@@ -756,6 +749,7 @@ function setPanelUser(user, { persist = true, preserveDrafts = false } = {}) {
   }
   if (changedAccount && panelUser) loadPanelWorkspaces();
   if (persist) savePanelUser(preserveDrafts);
+  if (previous && !panelUser) autoConnect(); // signed out here or on the web: look again
 }
 
 let panelUser = null;
@@ -835,49 +829,6 @@ window.fetch = async (input, init) => {
   return response;
 };
 
-document.getElementById('loginForm').addEventListener('submit', async event => {
-  event.preventDefault();
-  if (els.loginBtn.disabled) return;
-  const username = els.loginUsername.value.trim();
-  const password = els.loginPassword.value;
-  hideLoginError();
-  if (!username || !password) {
-    showLoginError(tt('login.err.empty'));
-    return;
-  }
-  els.loginBtn.disabled = true;
-  els.loginBtn.textContent = tt('login.submitting');
-  try {
-    const res = await fetch(`${API_BASE}/api/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showLoginError(res.status === 400 ? tt('login.err.invalid') : `${tt('login.err.failed')} (HTTP ${res.status})`);
-      return;
-    }
-    setPanelUser({
-      username: data.username || username,
-      sessionToken: data.sessionToken,
-      workspace: data.workspace,
-      canCreateTeams: !!data.canCreateTeams,
-      name: data.fullName || data.username || username,
-      role: data.role || '',
-      profilePhoto: data.profilePhoto || '',
-    });
-    els.loginPassword.value = '';
-    (els.workspaceField.hidden ? els.logoutBtn : els.workspaceSelect).focus();
-    showToastPanel(tt('login.toast.welcome', { name: panelUser.name }));
-  } catch {
-    showLoginError(tt('login.err.failed'));
-  } finally {
-    els.loginBtn.disabled = false;
-    els.loginBtn.textContent = tt('login.submit');
-  }
-});
-
 els.logoutBtn?.addEventListener('click', async () => {
   try {
     await fetch(API_BASE + '/api/logout', { method: 'POST', signal: AbortSignal.timeout(5000) });
@@ -886,7 +837,7 @@ els.logoutBtn?.addEventListener('click', async () => {
     return;
   }
   setPanelUser(null);
-  els.loginUsername.focus();
+  els.connectBtn.focus();
   showToastPanel(tt('login.toast.bye'));
 });
 
@@ -894,7 +845,8 @@ els.logoutBtn?.addEventListener('click', async () => {
 // logged in/out more recently and mirror that into the extension.
 (async () => {
   try {
-    const store = await chrome.storage.local.get([USER_KEY, 'minitai.extensionUser']);
+    const store = await chrome.storage.local.get([USER_KEY, 'minitai.extensionUser', 'minitai.apiBase']);
+    applyApiBase(store['minitai.apiBase']);
     const web = store['minitai.extensionUser'];
     if (web && typeof web.at === 'number') {
       sessionSyncedAt = web.at;
@@ -904,7 +856,67 @@ els.logoutBtn?.addEventListener('click', async () => {
     }
     renderUser();
   } catch { /* storage unavailable — stay signed out */ }
+  autoConnect();
 })();
+
+/* Find the web app's session when the panel is signed out: check that the
+ * server answers as MinitAI, read the signed-in user from an open MinitAI tab
+ * and keep it only if Java accepts its token. With no MinitAI tab open, the
+ * dashboard opens once in a background tab; handoff.js then reports its
+ * session, or the person signs in there and the panel follows. */
+let connecting = false;
+let openedDashboard = false;
+async function autoConnect() {
+  if (panelUser || connecting) return;
+  connecting = true;
+  connectState = 'looking';
+  renderConnectStatus();
+  try {
+    let isMinitAi = false;
+    try {
+      const status = await nativeFetch(API_BASE + '/api/status', { signal: AbortSignal.timeout(3000) });
+      isMinitAi = (await status.json())?.app === 'MinitAI';
+    } catch { /* server not running */ }
+    if (!isMinitAi) { connectState = 'down'; return; }
+    const tabs = await chrome.tabs.query({ url: API_BASE + '/*' });
+    for (const tab of tabs) {
+      if (panelUser) return;
+      const [read] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => { try { return JSON.parse(localStorage.getItem('minitai.user') || 'null'); } catch { return null; } },
+      }).catch(() => []);
+      const user = read?.result;
+      if (!user?.sessionToken) continue;
+      const check = await nativeFetch(API_BASE + '/api/workspaces', {
+        headers: { Authorization: 'Bearer ' + user.sessionToken },
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => null);
+      if (!check?.ok || panelUser) continue;
+      setPanelUser(user, { persist: false });
+      showToastPanel(tt('login.toast.welcome', { name: panelUser.name || panelUser.username }));
+      return;
+    }
+    if (!tabs.length && !openedDashboard) {
+      openedDashboard = true;
+      chrome.tabs.create({ url: API_BASE + '/dashboard.html', active: false }).catch(() => {});
+    }
+    connectState = 'signin';
+  } finally {
+    connecting = false;
+    if (!panelUser) renderConnectStatus();
+  }
+}
+
+els.connectBtn?.addEventListener('click', () => {
+  chrome.tabs.create({ url: API_BASE + '/index.html' }).catch(() => {});
+});
+window.addEventListener('focus', () => autoConnect());
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes['minitai.apiBase']) {
+    applyApiBase(changes['minitai.apiBase'].newValue);
+    autoConnect();
+  }
+});
 
 // A tab on the website just signed in or out — handoff.js posts it here via
 // the background worker. Newest session wins so both surfaces agree.
@@ -1220,14 +1232,15 @@ function renderEngineStatus() {
   els.engineStatus.replaceChildren(dot, tt(asrLive === true ? 'ui.live' : asrLive === false ? 'ui.offline' : 'ui.unknown'));
 }
 
-(async () => {
+async function loadAsrStatus() {
   try {
     const res = await fetch(`${API_BASE}/api/asr/status`);
     const data = await res.json();
     asrLive = res.ok && typeof data.live === 'boolean' ? data.live : null;
   } catch { /* The recorder can still try the backend when started. */ }
   renderEngineStatus();
-})();
+}
+loadAsrStatus();
 
 function showMicStatus(text, kind) {
   if (!els.micStatus) return;
@@ -2246,7 +2259,7 @@ els.commitBtn.addEventListener('click', async () => {
     // on the website cannot be written cross-origin, so the banner state is
     // carried in the message instead.
     try {
-      const tabs = await chrome.tabs.query({ url: 'http://localhost:8090/*' });
+      const tabs = await chrome.tabs.query({ url: API_BASE + '/*' });
       for (const tab of tabs) {
         chrome.tabs.sendMessage(tab.id, {
           type: 'EXTENSION_COMMITTED',

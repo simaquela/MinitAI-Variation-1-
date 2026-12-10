@@ -1,4 +1,6 @@
-/* MinitAI side panel. Teal and neutral tokens follow the web app. */
+/* MinitAI side panel. Tokens, type, buttons and cards are the web app's (frontend/styles.css),
+   so the panel looks like the dashboard it saves to. */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 :root {
   color-scheme: light;
   --on-brand: oklch(0.985 0.006 195);
@@ -7,12 +9,17 @@
   --brand-700: oklch(0.44 0.085 205);
   --brand-600: oklch(0.51 0.095 198);
   --brand-100: oklch(0.935 0.028 195);
+  --brand-050: oklch(0.972 0.012 195);
   --ink: oklch(0.23 0.015 225);
-  --muted: oklch(0.46 0.018 225);
-  --canvas: oklch(0.972 0.006 210);
-  --surface: oklch(0.994 0.002 210);
-  --border: oklch(0.9 0.013 215);
-  --border-strong: oklch(0.72 0.018 215);
+  --muted: oklch(0.49 0.014 225);
+  --canvas: oklch(0.975 0.005 210);
+  --surface: oklch(0.995 0.002 210);
+  --border: oklch(0.90 0.01 215);
+  --border-strong: oklch(0.82 0.012 215);
+  --shadow-card: 0 1px 2px oklch(0.25 0.03 220 / 0.06);
+  --amb-1: oklch(0.90 0.06 195 / 0.45);
+  --amb-2: oklch(0.91 0.05 245 / 0.35);
+  --font: 'Plus Jakarta Sans', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
   --red: oklch(0.49 0.185 27);
   --red-bg: oklch(0.955 0.028 27);
   --record-fill: var(--red);
@@ -23,6 +30,7 @@
   --toast-bg: var(--ink);
   --toast-ink: var(--surface);
   --radius: 12px;
+  --radius-m: 8px;
   --content-width: 640px;
   --gutter: 16px;
   --scroll-offset: 84px;
@@ -33,15 +41,19 @@
   --on-brand: oklch(0.20 0.021 225);
   --brand-text: oklch(0.84 0.085 195);
   --brand-hover: oklch(0.81 0.095 195);
-  --brand-700: oklch(0.74 0.09 195);
-  --brand-600: oklch(0.75 0.10 195);
-  --brand-100: oklch(0.34 0.045 205);
+  --brand-700: oklch(0.72 0.09 195);
+  --brand-600: oklch(0.70 0.095 195);
+  --brand-100: oklch(0.32 0.04 205);
+  --brand-050: oklch(0.27 0.03 210);
   --ink: oklch(0.95 0.006 210);
-  --muted: oklch(0.76 0.018 220);
+  --muted: oklch(0.74 0.01 210);
   --canvas: oklch(0.19 0.012 225);
   --surface: oklch(0.225 0.014 225);
-  --border: oklch(0.34 0.02 225);
-  --border-strong: oklch(0.53 0.024 225);
+  --border: oklch(0.31 0.014 225);
+  --border-strong: oklch(0.40 0.016 225);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.35);
+  --amb-1: oklch(0.42 0.09 200 / 0.35);
+  --amb-2: oklch(0.32 0.10 268 / 0.30);
   --red: oklch(0.79 0.13 25);
   --red-bg: oklch(0.31 0.06 25);
   --record-fill: oklch(0.75 0.15 25);
@@ -58,12 +70,21 @@
   display: none !important;
 }
 
-html { scroll-padding-top: var(--scroll-offset); background: var(--canvas); }
+/* Same background layer as the web app: a faint teal and blue glow on the canvas. */
+html {
+  scroll-padding-top: var(--scroll-offset);
+  background:
+    radial-gradient(90% 45% at 100% 0%, var(--amb-1), transparent 70%),
+    radial-gradient(80% 40% at 0% 100%, var(--amb-2), transparent 70%),
+    var(--canvas);
+  background-attachment: fixed;
+  min-height: 100%;
+}
 body {
   margin: 0;
-  font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+  font: 14px/1.5 var(--font);
   color: var(--ink);
-  background: var(--canvas);
+  background: transparent;
 }
 h1, h2, p { margin: 0; }
 h2 { font-size: 20px; font-weight: 600; line-height: 1.25; }
@@ -148,6 +169,7 @@ button, input, select, textarea { font: inherit; }
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 .sp-section-heading {
   display: flex;
@@ -162,6 +184,10 @@ button, input, select, textarea { font: inherit; }
 }
 .sp-count { font-variant-numeric: tabular-nums; }
 .sp-engine, .sp-meeting { display: flex; align-items: center; gap: 7px; }
+/* ASR status as the web app's status pill */
+.sp-engine { display: inline-flex; padding: 3px 10px; border-radius: 999px; background: var(--canvas); font-weight: 600; }
+.sp-engine:has(.sp-dot--live) { background: var(--green-bg); color: var(--green); }
+.sp-engine:has(.sp-dot--warn) { background: var(--amber-bg); color: var(--amber); }
 .sp-dot, .sp-meeting__dot, .sp-status__dot, .speaker-chip__dot {
   width: 8px;
   height: 8px;
@@ -184,7 +210,7 @@ button, input, select, textarea { font: inherit; }
   min-height: 40px;
   padding: 8px 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  border-radius: var(--radius-m);
   color: var(--ink);
   background: var(--surface);
 }
@@ -289,11 +315,11 @@ button, input, select, textarea { font: inherit; }
   min-height: 36px;
   padding: 8px 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  border-radius: var(--radius-m);
   background: var(--surface);
   color: var(--ink);
-  font-size: 13px;
-  font-weight: 650;
+  font-size: 13.5px;
+  font-weight: 600;
   text-align: center;
   cursor: pointer;
 }
@@ -301,8 +327,8 @@ button, input, select, textarea { font: inherit; }
 .sp-btn:disabled { opacity: .6; cursor: not-allowed; }
 .sp-btn--block { width: 100%; }
 .sp-btn--primary, .sp-btn--record { min-height: 44px; }
-.sp-btn--primary { border-color: var(--brand-700); background: var(--brand-700); color: var(--on-brand); }
-.sp-btn--primary:hover { border-color: var(--brand-hover); background: var(--brand-hover); }
+.sp-btn--primary { border-color: var(--brand-600); background: var(--brand-600); color: var(--on-brand); box-shadow: var(--shadow-card); }
+.sp-btn--primary:hover { border-color: var(--brand-700); background: var(--brand-700); }
 .sp-btn--record { margin-block-end: 4px; border-color: var(--red); color: var(--red); }
 .sp-btn--record:hover { background: var(--red-bg); }
 .sp-record-pulse { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }

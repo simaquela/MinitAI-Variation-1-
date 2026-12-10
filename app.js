@@ -799,12 +799,8 @@ const MinitAIWorkspaces = {
     this.list = data.workspaces || [];
     this.canCreateTeams = !!data.canCreateTeams;
     const before = MinitAI.ws;
-    if (data.needsCompany) { // left or removed from the last company
-      MinitAI.ws = null;
-      localStorage.removeItem(MinitAI.wsKey());
-      if (!MinitAI.onJoinPage() && !MinitAI.onAccountPage()) location.replace('team.html#join');
-      return;
-    }
+    // Someone who left or was removed from their last company lands in Personal below
+    // (Java's defaultWorkspace), with the "moved to" notice; Personal always exists.
     // Companion links can select a workspace only if Java lists it for this user.
     const url = new URL(location.href);
     const requested = url.searchParams.get('workspace');

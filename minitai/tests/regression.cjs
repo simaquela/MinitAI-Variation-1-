@@ -549,16 +549,19 @@ async function checkHandoff(user) {
           return Object.fromEntries([keys].flat().filter(name => store[name]).map(name => [name, store[name]]));
         },
         async remove(name) { delete store[name]; },
+        async set(values) { Object.assign(store, values); },
       } },
     };
+    // handoff.js first asks the page's server whether it is MinitAI (any localhost port)
+    const fetch = async (url) => { assert.equal(url, '/api/status'); return { json: async () => ({ ok: true, app: 'MinitAI' }) }; };
     const localStorage = {
       getItem: name => name === 'minitai.user' ? JSON.stringify({ username, sessionToken: user.sessionToken }) : null,
     };
-    vm.runInNewContext(script, { window, chrome, localStorage, URLSearchParams,
+    vm.runInNewContext(script, { window, chrome, localStorage, URLSearchParams, fetch,
       document: { readyState: 'complete', documentElement: { dataset: {} } },
-      location: { origin, search: '?fromExtension=' + id },
+      location: { origin, hostname: 'localhost', search: '?fromExtension=' + id },
     });
-    await new Promise(resolve => setImmediate(resolve));
+    for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
     return { posted, async send(type) {
       await listeners.message({ source: window, origin, data: { type, id, owner: 'admin', workspace: 'T-1' } });
     } };
@@ -566,6 +569,7 @@ async function checkHandoff(user) {
   const other = await run('staff');
   assert.ok(!other.posted.some(message => message.type === 'TRANSCRIPT_HANDOFF'));
   const owner = await run('admin');
+  assert.equal(store['minitai.apiBase'], origin); // the panel learns the server's port from here
   const handoff = owner.posted.find(message => message.type === 'TRANSCRIPT_HANDOFF');
   assert.equal(handoff?.id, id);
   assert.equal(handoff.transcript, '陈明: Finance to check the budget.');

@@ -973,7 +973,8 @@ public class AppServer {
         Workspace ws = workspace.defaultWorkspaceFor(user);
         res.put("defaultWorkspace", ws == null ? "" : ws.getWorkspaceId());
         if (ws != null) res.put("workspace", workspaceToJson(user, ws));
-        res.put("needsCompany", Json.ofBool(ws == null)); // the GUI then opens "join or create a company"
+        // Personal always exists, so defaultWorkspaceFor never returns null: ask about companies directly.
+        res.put("hasCompany", Json.ofBool(workspace.hasCompany(user)));
         return res;
     }
 
@@ -1008,6 +1009,7 @@ public class AppServer {
     private void handleStatus(HttpExchange exchange) throws IOException {
         Json res = Json.newObject();
         res.put("ok", Json.ofBool(true));
+        res.put("app", "MinitAI"); // lets the Chrome extension recognise this server on any localhost port
         res.put("aiLive", Json.ofBool(aiHelper.isConfigured()));
         res.put("model", aiHelper.getModel());
         res.put("asrEngine", aiHelper.getAsrModel());
@@ -1941,7 +1943,7 @@ public class AppServer {
         res.put("workspaces", arr);
         Workspace first = workspace.defaultWorkspaceFor(user);
         res.put("defaultWorkspace", first == null ? "" : first.getWorkspaceId());
-        res.put("needsCompany", Json.ofBool(first == null));   // no company yet: only "join" is shown
+        res.put("hasCompany", Json.ofBool(workspace.hasCompany(user)));
         res.put("canCreateTeams", Json.ofBool(user.canCreateTeams()));
         sendJson(exchange, 200, res);
     }
@@ -2629,6 +2631,10 @@ public class AppServer {
 
     private void serveStatic(HttpExchange exchange, String path) throws IOException {
         if ("/".equals(path)) path = "/index.html";
+        if (EXTENSION_ZIP_PATH.equals(path)) {
+            sendExtensionZip(exchange);
+            return;
+        }
         String relative = path.startsWith("/") ? path.substring(1) : path;
         if (relative.contains("..")) {
             trySendError(exchange, 400, "InvalidPathException", "Path traversal is not allowed.");
@@ -2653,6 +2659,53 @@ public class AppServer {
         }
     }
 
+    /** Download link on the New meeting page: the Chrome extension, zipped on request. */
+    static final String EXTENSION_ZIP_PATH = "/download/minitai-extension.zip";
+    private static final String EXTENSION_DIR = "chrome-extension";
+
+    /**
+     * Zips the chrome-extension folder (without its test pages) into one download, so the
+     * link always gives the version this server runs. Unzip it, then "Load unpacked" in Chrome.
+     */
+    private void sendExtensionZip(HttpExchange exchange) throws IOException {
+        java.io.File root = new java.io.File(EXTENSION_DIR);
+        if (!new java.io.File(root, "manifest.json").isFile()) {
+            trySendError(exchange, 404, "FileNotFoundException", "The chrome-extension folder is missing next to the server.");
+            return;
+        }
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(buffer)) {
+            addToZip(zip, root, "minitai-extension/");
+        }
+        byte[] bytes = buffer.toByteArray();
+        sendCorsHeaders(exchange);
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.getResponseHeaders().set("Content-Type", "application/zip");
+        exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"minitai-extension.zip\"");
+        exchange.sendResponseHeaders(200, bytes.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+
+    /** Adds every file under dir to the zip, by recursion over plain File[] arrays. */
+    private static void addToZip(java.util.zip.ZipOutputStream zip, java.io.File dir, String prefix) throws IOException {
+        java.io.File[] files = dir.listFiles();
+        if (files == null) return;
+        for (int i = 0; i < files.length; i++) {
+            java.io.File f = files[i];
+            if (f.isDirectory()) {
+                if (!"test".equals(f.getName())) addToZip(zip, f, prefix + f.getName() + "/");
+                continue;
+            }
+            zip.putNextEntry(new java.util.zip.ZipEntry(prefix + f.getName()));
+            try (InputStream is = new FileInputStream(f)) {
+                zip.write(readAll(is));
+            }
+            zip.closeEntry();
+        }
+    }
+
     private static String guessMime(String path) {
         String p = path.toLowerCase();
         if (p.endsWith(".html")) return "text/html; charset=utf-8";
@@ -2662,6 +2715,8 @@ public class AppServer {
         if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
         if (p.endsWith(".svg")) return "image/svg+xml";
         if (p.endsWith(".ico")) return "image/x-icon";
+        if (p.endsWith(".webm")) return "video/webm";
+        if (p.endsWith(".mp4")) return "video/mp4";
         return "application/octet-stream";
     }
 

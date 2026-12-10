@@ -16,11 +16,11 @@ The hosted demo uses offline drafting. Render Free may take a moment to wake up,
 
 #### Optional — Capture with the Chrome extension and save on Render
 
-The Chrome companion connects to `http://localhost:8090` for sign-in and capture. Keep your hosted MinitAI account open in a separate tab for reviewing and saving.
+The Chrome companion connects to the local MinitAI server (`http://localhost:8090`, or the `SERVER_PORT` in `config.txt`) and uses the local web app's sign-in. Keep your hosted MinitAI account open in a separate tab for reviewing and saving.
 
 1. Extract the judging ZIP, install **JDK 17 or newer**, and double-click `start-minitai.bat` on Windows. Leave the server window open. On macOS or Linux, use the [local startup commands](#start-the-app).
 2. In desktop Chrome, open `chrome://extensions`, turn on **Developer mode**, and click **Load unpacked**. Select the extracted `minitai/chrome-extension` folder containing `manifest.json`.
-3. Open **MinitAI Meeting Companion** and sign in with the local demo account `admin` / `admin123`. In a Meet, Teams, or Zoom test meeting, turn on captions and enable **Sync live captions** in the companion. Caption capture works without an ILMU API key.
+3. Sign in to the local web app with `admin` / `admin123`, then open **MinitAI Meeting Companion**. It uses that sign-in, so there is no second login. In a Meet, Teams, or Zoom test meeting, turn on captions and enable **Sync live captions** in the companion. Caption capture works without an ILMU API key.
 4. Click **Copy** under the transcript in the side panel. In your Render tab, open **New meeting → Paste or upload**, paste the transcript, and choose **Continue to draft review**. Review the minutes and tasks, then click **Approve and save meeting** to save them on Render.
 
 **[Download the judging ZIP for the local server and Chrome extension](docs/downloads/MinitAI-Judging.zip?raw=1)** 
@@ -51,9 +51,9 @@ You can paste a transcript and draft minutes and tasks offline. For live ILMU tr
 
 #### Enable the Chrome extension
 
-1. With the local server running, enter `chrome://extensions` in desktop Chrome.
-2. Turn on **Developer mode**, click **Load unpacked**, and select `minitai/chrome-extension` inside the extracted project. Select the folder that contains `manifest.json`.
-3. Open **MinitAI Meeting Companion** from Chrome’s Extensions menu and sign in with `admin` / `admin123`.
+1. With the local server running, open **New meeting → Online meeting → Install the extension** and click **Download the extension (.zip)** (Java zips the `minitai/chrome-extension` folder; the page also has a 20-second how-to video). Unzip it. You can also use `minitai/chrome-extension` from the extracted project directly.
+2. Enter `chrome://extensions` in desktop Chrome, turn on **Developer mode**, click **Load unpacked**, and select the folder that contains `manifest.json`.
+3. Sign in to the web app (for example `admin` / `admin123`) and open **MinitAI Meeting Companion** from Chrome’s Extensions menu. The side panel has no password form: it uses the web app's sign-in in this browser and finds the server on any localhost port. If no MinitAI tab is open, it opens the dashboard in a background tab to connect.
 4. Turn on captions in a Google Meet, Microsoft Teams, or Zoom test meeting. Enable **Sync live captions** in the side panel, then click **Analyze with ILMU AI**. Review the meeting title, minutes and tasks in the side panel (pick each owner and the task moves to their department) and click **Save to dashboard**, or choose **Review in web app** for the full review screen. This caption demo works without an ILMU API key.
 
 For live audio, configure ILMU and enable **Share tab audio** when selecting the meeting tab to include remote speakers.

@@ -14,6 +14,11 @@ that still has tasks or people, at least one kept). AI routing matches the compa
 - Java backend: `minitai/src/minitai/` (HTTP server on port from `config.txt`, default 8090)
 - Web GUI served by the backend: `minitai/frontend/`
 - Chrome side-panel extension: `minitai/chrome-extension/`
+  The panel has no password form: it uses the web app's session (handoff.js reports it; the panel also
+  reads it from an open MinitAI tab, or opens the dashboard in a background tab) and Java checks the token.
+  It finds the server on any localhost port (`/api/status` answers `"app":"MinitAI"`; handoff.js stores
+  `minitai.apiBase`). The New meeting page links `/download/minitai-extension.zip` (zipped by Java) and
+  shows `frontend/media/extension-howto.webm`.
 
 ## Mandatory assignment rules (never break these)
 **Java backend**

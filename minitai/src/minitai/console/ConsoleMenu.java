@@ -238,6 +238,11 @@ public class ConsoleMenu {
                         System.out.println("Logged out.");
                         return;
                 }
+            } catch (minitai.exception.NoCompanyException e) {
+                // the company this menu was showing is gone: show why, then log out
+                printError(e);
+                System.out.println("Logged out.");
+                return;
             } catch (Exception e) {
                 printError(e);
             }
@@ -641,11 +646,12 @@ public class ConsoleMenu {
             String confirm = readLine("Type YES to leave " + team.getName() + ": ");
             if (!"YES".equals(confirm)) return;
             workspace.removeMember(user, current, user.getUsername());
-            Workspace next = workspace.defaultWorkspaceFor(user);
-            if (next == null) {
-                System.out.println("You left the company. Log in again to join or create one.");
+            // Personal always exists, so the check is "any company left?", not "any workspace left?"
+            if (!workspace.hasCompany(user)) {
+                System.out.println("You left the company. Log in again and use option 12 to join or create one.");
                 throw new minitai.exception.NoCompanyException();
             }
+            Workspace next = workspace.defaultWorkspaceFor(user);
             useWorkspace(next);
             System.out.println("You left the company. Now working in " + current.getName() + ".");
         } else if ("P".equals(answer) && manager) {

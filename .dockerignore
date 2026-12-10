@@ -7,3 +7,6 @@
 !minitai/frontend/**
 !minitai/demo/
 !minitai/demo/**
+!minitai/chrome-extension/
+!minitai/chrome-extension/**
+minitai/chrome-extension/test/
