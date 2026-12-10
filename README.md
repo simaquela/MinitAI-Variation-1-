@@ -1,6 +1,6 @@
 # MinitAI
 
-**[Open MinitAI on Vercel]([https://minitai-variation-1.onrender.com/](https://minitai-amk4-fwq8zmqnh-minit-ai.vercel.app/))** · **[Download the judging ZIP](docs/downloads/MinitAI-Judging.zip?raw=1)** · **[Enable the Chrome extension](#enable-the-chrome-extension)**
+**[Open MinitAI on Vercel](https://minitai-amk4-fwq8zmqnh-minit-ai.vercel.app/)** · **[Render backup](https://minitai-variation-1.onrender.com/)** · **[Project report (PDF)](docs/MinitAI%20Report.pdf)** · **[Download the judging ZIP](docs/downloads/MinitAI-Judging.zip?raw=1)** · **[Enable the Chrome extension](#enable-the-chrome-extension)**
 
 MinitAI turns meeting transcripts into editable minutes and action items. It supports Bahasa Melayu, English, Manglish and Chinese. Review the draft before saving it to a private **Personal** workspace or a company workspace. Each company task goes to its owner's department board. A new company starts with Marketing, Finance, Engineering and Operations, and management can add, rename or remove departments.
 
@@ -8,20 +8,20 @@ MinitAI turns meeting transcripts into editable minutes and action items. It sup
 
 ### Option A — Use the hosted website
 
-1. Open [MinitAI on Render](https://minitai-variation-1.onrender.com/). You can browse the web demo and work with pasted transcripts without installing anything.
+1. Open [MinitAI on Vercel](https://minitai-amk4-fwq8zmqnh-minit-ai.vercel.app/). If needed, use the [Render backup](https://minitai-variation-1.onrender.com/). You can browse the web demo and work with pasted transcripts without installing anything.
 2. To browse sample data, choose **Log in as guest**. Open **Meeting history** to read sample minutes or **Department board** to see the sample tasks. Guest access is read-only.
 3. To try saving a meeting, choose **Create an account** on the sign-in page. The three-step sign-up asks how you will use MinitAI: pick **I run a team** to create a company, **I am joining my team** to enter an invite code, or **Just me for now**. A short tour starts on the first visit. Choose **Quick introduction** in the sidebar to replay it. Use your **Personal** workspace and follow the [sample meeting walkthrough](#sample-meeting-walkthrough) below.
 
-The hosted demo uses offline drafting. Render Free may take a moment to wake up, and hosted accounts and meetings reset after a server restart or redeploy.
+The Render backup uses offline drafting. Render Free may take a moment to wake up, and accounts and meetings on Render reset after a server restart or redeploy.
 
-#### Optional — Capture with the Chrome extension and save on Render
+#### Optional — Capture with the Chrome extension and save on the hosted site
 
 The Chrome companion connects to the local MinitAI server (`http://localhost:8090`, or the `SERVER_PORT` in `config.txt`) and uses the local web app's sign-in. Keep your hosted MinitAI account open in a separate tab for reviewing and saving.
 
 1. Extract the judging ZIP, install **JDK 17 or newer**, and double-click `start-minitai.bat` on Windows. Leave the server window open. On macOS or Linux, use the [local startup commands](#start-the-app).
 2. In desktop Chrome, open `chrome://extensions`, turn on **Developer mode**, and click **Load unpacked**. Select the extracted `minitai/chrome-extension` folder containing `manifest.json`.
 3. Sign in to the local web app with `admin` / `admin123`, then open **MinitAI Meeting Companion**. It uses that sign-in, so there is no second login. In a Meet, Teams, or Zoom test meeting, turn on captions and enable **Sync live captions** in the companion. Caption capture works without an ILMU API key.
-4. Click **Copy** under the transcript in the side panel. In your Render tab, open **New meeting → Paste or upload**, paste the transcript, and choose **Continue to draft review**. Review the minutes and tasks, then click **Approve and save meeting** to save them on Render.
+4. Click **Copy** under the transcript in the side panel. In your hosted MinitAI tab, open **New meeting → Paste or upload**, paste the transcript, and choose **Continue to draft review**. Review the minutes and tasks, then click **Approve and save meeting** to save the meeting and tasks.
 
 **[Download the judging ZIP for the local server and Chrome extension](docs/downloads/MinitAI-Judging.zip?raw=1)** 
 **(optional, but highly recommended for the Chrome extension demo).**
