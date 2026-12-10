@@ -1,8 +1,22 @@
 # MinitAI
 
-**[Open MinitAI on Vercel](https://minitai-amk4-fwq8zmqnh-minit-ai.vercel.app/)** · **[Render backup](https://minitai-variation-1.onrender.com/)** · **[Project report (PDF)](docs/MinitAI%20Report.pdf)** · **[Download the judging ZIP](docs/downloads/MinitAI-Judging.zip?raw=1)** · **[Enable the Chrome extension](#enable-the-chrome-extension)**
+MinitAI turns **Bahasa Rojak meetings into editable minutes and trackable tasks**, even when speakers switch between Bahasa Melayu and English mid-sentence. It also supports meetings in Bahasa Melayu, English and Mandarin.
 
-MinitAI turns meeting transcripts into editable minutes and action items. It supports Bahasa Melayu, English, Manglish and Chinese. Review the draft before saving it to a private **Personal** workspace or a company workspace. Each company task goes to its owner's department board. A new company starts with Marketing, Finance, Engineering and Operations, and management can add, rename or remove departments.
+**[Open the web app on Vercel](https://minitai-amk4-fwq8zmqnh-minit-ai.vercel.app/)** · [Render backup](https://minitai-variation-1.onrender.com/) · [Project report (PDF)](docs/MinitAI%20Report.pdf)
+
+## Chrome extension
+
+The **MinitAI Meeting Companion** captures live captions from Google Meet, Microsoft Teams and Zoom in desktop Chrome. Use the side panel to review the transcript and draft minutes and tasks, then save them to your workspace.
+
+**[Download the Chrome extension and local server (ZIP)](docs/downloads/MinitAI-Judging.zip?raw=1)** · **[Read the Chrome extension setup guide](#enable-the-chrome-extension)**
+
+The ZIP includes everything from this repository needed to run the companion locally. Install JDK 17 or newer, start the local server and load the extension in Chrome. Caption capture works without an ILMU API key.
+
+## Start here
+
+- **Try it in your browser** — [Open the hosted demo](#option-a--use-the-hosted-website) and log in as a guest to browse sample minutes and tasks. If Vercel asks you to sign in, use the Render backup.
+- **See the workflow** — [Follow a sample meeting](#sample-meeting-walkthrough) from transcript to approved minutes and department tasks.
+- **Run it locally** — [Start the Java app](#start-the-app) and try the [demo sign-ins](#demo-sign-ins).
 
 ## Evaluator walkthrough
 
@@ -22,9 +36,6 @@ The Chrome companion connects to the local MinitAI server (`http://localhost:809
 2. In desktop Chrome, open `chrome://extensions`, turn on **Developer mode**, and click **Load unpacked**. Select the extracted `minitai/chrome-extension` folder containing `manifest.json`.
 3. Sign in to the local web app with `admin` / `admin123`, then open **MinitAI Meeting Companion**. It uses that sign-in, so there is no second login. In a Meet, Teams, or Zoom test meeting, turn on captions and enable **Sync live captions** in the companion. Caption capture works without an ILMU API key.
 4. Click **Copy** under the transcript in the side panel. In your hosted MinitAI tab, open **New meeting → Paste or upload**, paste the transcript, and choose **Continue to draft review**. Review the minutes and tasks, then click **Approve and save meeting** to save the meeting and tasks.
-
-**[Download the judging ZIP for the local server and Chrome extension](docs/downloads/MinitAI-Judging.zip?raw=1)** 
-**(optional, but highly recommended for the Chrome extension demo).**
 
 ### Option B — Download and run on localhost
 
