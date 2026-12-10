@@ -2650,12 +2650,61 @@ public class AppServer {
             exchange.getResponseHeaders().set("Pragma", "no-cache");
             exchange.getResponseHeaders().set("Expires", "0");
             exchange.getResponseHeaders().set("Content-Type", mime);
-            exchange.sendResponseHeaders(200, bytes.length);
-            try (OutputStream os = exchange.getResponseBody()) {
-                os.write(bytes);
+            // Byte ranges let the browser seek in a video (the how-to on the New meeting page).
+            exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
+            long[] range = parseRange(exchange.getRequestHeaders().getFirst("Range"), bytes.length);
+            if (range == null) {
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(bytes);
+                }
+            } else if (range[0] < 0) {
+                exchange.getResponseHeaders().set("Content-Range", "bytes */" + bytes.length);
+                exchange.sendResponseHeaders(416, -1);
+                exchange.close();
+            } else {
+                int start = (int) range[0];
+                int length = (int) (range[1] - range[0] + 1);
+                exchange.getResponseHeaders().set("Content-Range", "bytes " + range[0] + "-" + range[1] + "/" + bytes.length);
+                exchange.sendResponseHeaders(206, length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(bytes, start, length);
+                }
             }
         } catch (IOException e) {
             trySendError(exchange, 404, "FileNotFoundException", "Static resource not found: " + relative);
+        }
+    }
+
+    /**
+     * Reads a single "Range: bytes=a-b" header (also "a-" and "-n").
+     * Returns null for no / unsupported header (send the whole file), {-1, -1} when the
+     * range cannot be satisfied (416), otherwise {first, last} byte, both inclusive.
+     */
+    static long[] parseRange(String header, long size) {
+        if (header == null || !header.startsWith("bytes=") || header.indexOf(',') >= 0) return null;
+        String spec = header.substring(6).trim();
+        int dash = spec.indexOf('-');
+        if (dash < 0) return null;
+        try {
+            String from = spec.substring(0, dash).trim();
+            String to = spec.substring(dash + 1).trim();
+            long first;
+            long last;
+            if (from.isEmpty()) {              // "-n": the last n bytes
+                if (to.isEmpty()) return null;
+                long n = Long.parseLong(to);
+                if (n <= 0) return new long[] {-1, -1};
+                first = Math.max(0, size - n);
+                last = size - 1;
+            } else {
+                first = Long.parseLong(from);
+                last = to.isEmpty() ? size - 1 : Math.min(Long.parseLong(to), size - 1);
+            }
+            if (first >= size || first > last) return new long[] {-1, -1};
+            return new long[] {first, last};
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 
