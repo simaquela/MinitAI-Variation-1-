@@ -1,6 +1,6 @@
 # MinitAI
 
-**[Open MinitAI on Render](https://minitai-variation-1.onrender.com/)** · **[Download the judging ZIP](docs/downloads/MinitAI-Judging.zip?raw=1)** · **[Enable the Chrome extension](#enable-the-chrome-extension)**
+**[Open MinitAI on Vercel]([https://minitai-variation-1.onrender.com/](https://minitai-amk4-fwq8zmqnh-minit-ai.vercel.app/))** · **[Download the judging ZIP](docs/downloads/MinitAI-Judging.zip?raw=1)** · **[Enable the Chrome extension](#enable-the-chrome-extension)**
 
 MinitAI turns meeting transcripts into editable minutes and action items. It supports Bahasa Melayu, English, Manglish and Chinese. Review the draft before saving it to a private **Personal** workspace or a company workspace. Each company task goes to its owner's department board. A new company starts with Marketing, Finance, Engineering and Operations, and management can add, rename or remove departments.
 
