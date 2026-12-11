@@ -1,0 +1,5 @@
+To convert multilingual meeting transcripts (BM, English, Manglish, Chinese) into formal minutes and department tasks with ILMU AI, reviewed by a human before saving.
+To enforce workplace business rules in Java: role-based permissions, at most 5 open tasks per department, unique meeting titles and real due dates.
+To store all data in plain .txt files with plain arrays and counters (no Java Collections) and reload it after every restart.
+To help teams follow up on work through owners, overdue reminders, AI work review, insights and exported reports.
+To keep the system usable when the AI service is unavailable, with clear fallback messages and an offline parser.

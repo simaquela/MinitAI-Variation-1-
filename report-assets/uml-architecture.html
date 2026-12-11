@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>MinitAI UML: architecture</title>
+<link rel="stylesheet" href="uml.css"></head>
+<body><div id="canvas"><div class="title">MinitAI class diagram (2 of 2): main classes and how they work together</div></div>
+<script src="uml.js"></script>
+<script>
+renderUml({
+  width: 2330, height: 1290,
+  boxes: [
+    // ---- front ends
+    { id: 'Web', name: 'Web GUI', stereo: 'HTML / CSS / JavaScript', kind: 'ui', x: 20, y: 90, w: 270,
+      fields: ['index, dashboard, board,', 'transcribe, review, history,', 'ask, insights, team, work', '(display only, no logic)'] },
+    { id: 'Ext', name: 'Chrome extension', stereo: 'side panel', kind: 'ui', x: 20, y: 330, w: 270,
+      fields: ['captions (Teams / Meet / Zoom)', 'microphone capture', 'calls the same REST API'] },
+    { id: 'Console', name: 'ConsoleMenu', x: 20, y: 560, w: 270,
+      fields: ['- workspace : WorkspaceService', '- scanner : Scanner'],
+      methods: ['+ run()', '  login / register / guest', '  26 role-based options', '  invalid input -> ask again'] },
+
+    // ---- server
+    { id: 'Server', name: 'AppServer', x: 380, y: 90, w: 300,
+      fields: ['- workspace : WorkspaceService', '- aiHelper : AIHelper', '- config : ConfigLoader'],
+      methods: ['+ main(args : String[])  {static}', '  starts HttpServer + ConsoleMenu', '  /api/... routes -> JSON', '  catch exception ->', '  {"ok":false,"exception":...}'] },
+
+    // ---- business rules
+    { id: 'WS', name: 'WorkspaceService', kind: 'svc', x: 770, y: 90, w: 380,
+      fields: ['- fileManager : FileManager', '- teams : TeamStore', '- open : Workspace[]', '- openCount : int'],
+      methods: ['+ login(u, p) : User', '+ register(...) : User', '+ workspaceFor(u, id) : Workspace',
+                '+ analyze(u, ws, transcript) : AnalyzeResult', '+ commitMeeting(...) : Meeting', '+ toggleTask(u, ws, id) : Task',
+                '+ assignTask(...) / moveTask(...)', '+ submitWork(...) / reviewSubmission(...)', '+ ask(u, ws, question) : AskResult',
+                '+ exportMeetingReport(...) : Report', '+ canSeeTask(u, ws, t) : boolean {static}'] },
+
+    // ---- storage
+    { id: 'FM', name: 'FileManager', kind: 'svc', x: 1250, y: 90, w: 360,
+      fields: ['- users : User[100]        - userCount : int', '- departments : Department[20]', '- meetings : Meeting[500]  - meetingCount',
+               '- tasks : Task[2000]       - taskCount', '- messages : Message[5000]', '- submissions, reviews, events ...', '  (each array + its own int counter)'],
+      methods: ['+ saveUsers() / saveTasks() / saveMeetings()', '+ addMessage(m) : boolean', '+ addEvent(e : TaskEvent)', '+ persistAll()', '  reads/writes the .txt files'] },
+    { id: 'TS', name: 'TeamStore', kind: 'svc', x: 1250, y: 560, w: 360,
+      fields: ['- teams : Team[]', '- teamCount : int'],
+      methods: ['+ createTeam(name, owner) : Team', '+ findByInviteCode(code) : Team', '+ save()   (teams.txt, team_members.txt)'] },
+    { id: 'Team', name: 'Team', x: 1250, y: 790, w: 360,
+      fields: ['- members : TeamMember[50]', '- memberCount : int', '- inviteCode, ownerUsername : String'],
+      methods: ['+ addMember(m) / removeMember(name)', '+ findMember(name) : TeamMember'] },
+    { id: 'TM', name: 'TeamMember', x: 1250, y: 1010, w: 360,
+      fields: ['- username, department : String', '- role : CompanyRole', '- lastReadSeq : int'] },
+
+    // ---- domain
+    { id: 'Dept', name: 'Department', x: 1720, y: 90, w: 300,
+      fields: ['+ CAPACITY : int = 5  {static}', '- tasks : Task[200]', '- taskCount : int'],
+      methods: ['+ addTask(t) throws', '  DepartmentCapacityExceededException', '+ removeTask(id) / toggleTask(id)', '+ getPendingCount() : int'] },
+    { id: 'Task', name: 'Task', stereo: 'abstract', abstract: true, x: 2080, y: 90, w: 220, methods: ['~calculatePriorityScore()', '(see diagram 1)'] },
+    { id: 'Meeting', name: 'Meeting', x: 1720, y: 370, w: 300,
+      fields: ['- meetingId, title, date : String', '- rawTranscript : String', '- formalMinutes : String', '- participants : String'] },
+    { id: 'User', name: 'User', stereo: 'abstract', abstract: true, x: 2080, y: 370, w: 220, methods: ['(see diagram 1)'] },
+    { id: 'Workspace', name: 'Workspace', stereo: 'abstract', abstract: true, x: 1720, y: 600, w: 300, methods: ['~canView / canEdit / canManage', '(see diagram 1)'] },
+    { id: 'Message', name: 'Message', stereo: 'abstract', abstract: true, x: 2080, y: 600, w: 220, methods: ['(see diagram 1)'] },
+    { id: 'Sub', name: 'Submission', x: 1720, y: 800, w: 300,
+      fields: ['- id, taskId, username : String', '- attempt : int', '- status : String'] },
+    { id: 'Review', name: 'Review', stereo: 'abstract', abstract: true, x: 2080, y: 800, w: 220, methods: ['(see diagram 1)'] },
+
+    // ---- AI
+    { id: 'AI', name: 'AIHelper', kind: 'svc', x: 380, y: 860, w: 400,
+      fields: ['+ LOG_FILE : String = "ai_log.txt"', '- apiKey, chatUrl, model : String'],
+      methods: ['+ ask(prompt : String) : String', '    throws AIServiceException', '+ transcribe(audio, lang, file) : String', '- post(url, type, body) : String', '    uses java.net.HttpURLConnection',
+                '+ escapeJson(s) / extractStringField(json, f)', '    JSON with indexOf / substring', '+ logFallback(feature, message)  {static}'] },
+    { id: 'Cfg', name: 'ConfigLoader', x: 20, y: 1000, w: 270,
+      fields: ['- keys : String[]', '- values : String[]', '- entryCount : int'],
+      methods: ['+ get(key, default) : String', '  reads config.txt (API key)'] },
+    { id: 'AISvc', name: 'AI features (all call AIHelper)', kind: 'svc', x: 850, y: 860, w: 330,
+      fields: ['IlmuAiService      minutes + tasks', 'IlmuAsrService     speech to text', 'MeetingAssistant   Ask MinitAI', 'AssistantAgent     Lambtae assistant',
+               'CapacityAdvisor    capacity advice', 'MeetingPlanner     agenda, weekly report', 'SubmissionReviewer AI work review', '+ offline fallback when AI fails'] },
+    { id: 'Rep', name: 'ReportGenerator', kind: 'svc', x: 905, y: 520, w: 240,
+      methods: ['+ writeMeetingReport(...)', '+ writeSummaryReport(...)', '  : Report, saves reports/*.txt'] },
+  ],
+  edges: [
+    { from: 'Web', to: 'Server', type: 'assoc', fs: 'r', ts: 'l', fo: 0.35, to2: 0.25, label: 'HTTP + JSON', lx: -40, ly: -8 },
+    { from: 'Ext', to: 'Server', type: 'assoc', fs: 'r', ts: 'l', fo: 0.4, to2: 0.7, mx: 330 },
+    { from: 'Console', to: 'WS', type: 'assoc', fs: 'r', ts: 'b', fo: 0.3, to2: 0.2, label: 'same rules', lx: -110, ly: -8 },
+    { from: 'Server', to: 'WS', type: 'assoc', fs: 'r', ts: 'l', fo: 0.3, to2: 0.15 },
+    { from: 'Server', to: 'AI', type: 'use', fs: 'b', ts: 't', fo: 0.5, to2: 0.25 },
+    { from: 'WS', to: 'FM', type: 'compose', fs: 'r', ts: 'l', fo: 0.15, to2: 0.15 },
+    { from: 'WS', to: 'TS', type: 'compose', fs: 'r', ts: 'l', fo: 0.75, to2: 0.3, mx: 1200 },
+    { from: 'WS', to: 'AISvc', type: 'use', fs: 'b', ts: 't', fo: 0.3, to2: 0.1 },
+    { from: 'WS', to: 'Rep', type: 'use', fs: 'b', ts: 't', fo: 0.85, to2: 0.5 },
+    { from: 'AISvc', to: 'AI', type: 'use', fs: 'l', ts: 'r', fo: 0.3, to2: 0.3 },
+    { from: 'AI', to: 'Cfg', type: 'use', fs: 'l', ts: 't', fo: 0.2, to2: 0.5 },
+    { from: 'TS', to: 'Team', type: 'compose', fs: 'b', ts: 't', fo: 0.5, to2: 0.5, label: '0..*' },
+    { from: 'Team', to: 'TM', type: 'compose', fs: 'b', ts: 't', fo: 0.5, to2: 0.5, label: '0..50' },
+    { from: 'FM', to: 'Dept', type: 'compose', fs: 'r', ts: 'l', fo: 0.12, to2: 0.15, label: '0..20', lx: -10, ly: -8 },
+    { from: 'FM', to: 'Meeting', type: 'compose', fs: 'r', ts: 'l', fo: 0.42, to2: 0.3, mx: 1665, label: '0..500', lx: 8, ly: 30 },
+    { from: 'FM', to: 'Workspace', type: 'assoc', fs: 'r', ts: 'l', fo: 0.75, to2: 0.5, mx: 1640 },
+    { from: 'FM', to: 'Sub', type: 'compose', fs: 'r', ts: 'l', fo: 0.92, to2: 0.5, mx: 1655 },
+    { from: 'Dept', to: 'Task', type: 'compose', fs: 'r', ts: 'l', fo: 0.3, to2: 0.5, label: '0..5', lx: -12, ly: -10 },
+    { from: 'Meeting', to: 'User', type: 'assoc', fs: 'r', ts: 'l', fo: 0.5, to2: 0.5 },
+    { from: 'Workspace', to: 'Message', type: 'assoc', fs: 'r', ts: 'l', fo: 0.5, to2: 0.5 },
+    { from: 'Sub', to: 'Review', type: 'compose', fs: 'r', ts: 'l', fo: 0.5, to2: 0.5, label: '0..*' },
+  ],
+  notes: [
+    { x: 1250, y: 1190, w: 1060, html: '<b>Text files</b> (one record per line, fields split by <code>|</code>): users.txt, teams.txt, team_members.txt, and per workspace departments.txt, meetings.txt, tasks.txt, messages.txt, task_history.txt, submissions.txt, reviews.txt, review_criteria.txt, upcoming_meetings.txt; config.txt (API key), ai_log.txt, reports/*.txt.' },
+    { x: 20, y: 1200, w: 800, html: '<b>Notation:</b> filled diamond = owns (composition, stored in a plain array with a counter), solid arrow = association, dashed arrow = uses. Green = service / storage class, purple = front end.' },
+  ]
+});
+</script></body></html>

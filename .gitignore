@@ -16,3 +16,13 @@ Thumbs.db
 
 # Agent session tooling
 .jscheck/
+
+# Live config with API key (template: minitai/config.example.txt)
+minitai/config.txt
+config.txt
+
+# Nested repos (moving out) and large/generated media
+MinitAI-v2/
+minitai-promo/
+build-check/
+pitch-video/video/

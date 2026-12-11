@@ -1,0 +1,35 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:#e9eef1;font-family:Segoe UI,Arial}
+.win{margin:0;width:1400px;background:#0f1720;border:1px solid #9aa9b3}
+.bar{background:#d8e0e5;color:#1f2a37;padding:8px 14px;font-size:15px;font-weight:600}
+pre{margin:0;padding:14px 18px;color:#d7e3ea;font:15px/1.42 Consolas,monospace;white-space:pre-wrap}
+.err{color:#ff8a80;font-weight:700} .warn{color:#ffd166;font-weight:700} .cmt{color:#7fd1b9}
+</style></head><body><div class="win" id="w"><div class="bar">Command Prompt - java -cp out minitai.server.AppServer (Scanner text menu)</div><pre><span class="cmt"># Signed in as an employee (staff): role rules and custom exceptions</span>
+Choose an option: 1
+Username: staff
+Password: staff123
+Welcome, Siti Rahman. As Department Lead you can track tasks, update their status and export reports.
+
+DEPARTMENT LEAD MENU - Siti Rahman
+Workspace: Default team (EMPLOYEE) - 5 unread channel message(s)
+Choose an option: 9
+<span class="err">[UnauthorizedActionException] Only management or a department supervisor can delete tasks in Default team.</span>
+
+DEPARTMENT LEAD MENU - Siti Rahman
+Workspace: Default team (EMPLOYEE) - 5 unread channel message(s)
+Choose an option: 5
+Task ID (e.g. T-3): T-999
+<span class="err">[TaskNotFoundException] TaskNotFoundException: No task with id &#x27;T-999&#x27; exists in any department.</span>
+
+DEPARTMENT LEAD MENU - Siti Rahman
+Workspace: Default team (EMPLOYEE) - 5 unread channel message(s)
+
+<span class="cmt"># Signed in as a supervisor (lead): invalid input and an unknown meeting</span>
+Choose an option: T-999
+&#x27;T-999&#x27; is not a number. Please try again.
+Choose an option: 6
+Meeting ID (e.g. M-1): M-99
+<span class="err">[MeetingNotFoundException] No meeting with id &#x27;M-99&#x27; exists.</span>
+
+DEPARTMENT LEAD MENU - Nurul Aina
+Workspace: Default team (SUPERVISOR) - 5 unread channel message(s)</pre></div></body></html>

@@ -1,0 +1,113 @@
+MinitAI video script (G12_T5_MinitAI)
+Exact start and end times of every slide and screen: video/TIMELINE.txt
+
+OPENING
+No voice-over. Slide 1 enters and holds.
+
+
+HO JIN XIAN
+
+(Slide 2)
+Hi, I'm Jin Xian from Group 12, and this is MinitAI.
+Here's a line from our sample meeting: "Eh boss, next week punya client pitch tu, marketing kena settle slides by Friday lah, finance check budget sekali, engineering fix login bug asap."
+That one sentence gives work to three departments. When nobody writes formal minutes, those decisions leave the room with no owner and no due date.
+
+(Slide 3)
+That lost follow-up is a real productivity problem for Malaysian SMEs. MinitAI supports SDG 8, Decent Work and Economic Growth, target 8.2: higher productivity through technology and innovation. We turn meetings into minutes and owned, dated tasks, and we keep workloads fair: no department can hold more than five open tasks.
+
+(Slide 4)
+I'll introduce the idea, Joy-Elle runs the live demo, Chee Kin walks through the Java code, and Amir shows how we handle errors.
+
+(Slide 5)
+Here's the flow. Capture a meeting with the live mic, the Chrome extension reading Teams or Meet captions, or a pasted transcript. ILMU AI writes formal minutes and splits the work by department. A person reviews the draft before anything is saved. Then owners hand in their work, AI checks it, and a supervisor approves.
+
+(Slide 6)
+Everything runs on a Java backend. The web app and the extension only display data and call our Java API. All the rules, the AI calls and the text-file storage live in Java.
+
+
+JOY-ELLE ABIGAIL ANDY
+
+(Slide 7)
+Hi, I'm Joy-Elle. Let's run a real meeting through MinitAI.
+
+(Screen: record the meeting)
+I'm logged in as the manager. I press record and run a quick team meeting. ILMU's speech recognition streams the transcript live, and our Java code cleans up the casing and the names.
+
+(Screen: review page)
+One click, and ILMU AI drafts formal minutes and tasks for each department, with a suggested owner and due date. Nothing is saved until a person reviews it. I'll change this owner, then save.
+
+(Screen: department board)
+The tasks land on the department board with real due dates. Overdue and due-soon tags are calculated in Java.
+
+(Screen: staff hands in work, lead approves)
+Now as an employee, I hand in my work inside the task. ILMU AI scores it against the department's criteria. My supervisor sees the score and approves it, and the task is done.
+
+(Screen: Chrome extension in Google Meet)
+For online meetings, our Chrome extension reads Meet or Teams captions directly. No bot joins the call.
+
+(Screen: Lambtae)
+And Lambtae, our assistant, answers from your own data only.
+
+
+CHEW CHEE KIN
+
+(Slide 8)
+I'm Chee Kin, and here's the Java behind it: 92 classes. Task is abstract, and UrgentTask, ClientDeliverable and RoutineTask each override the priority score and the deadline warning. User, Workspace, Message, CompanyRole and Review follow the same pattern. That's how one menu behaves differently for a manager, a supervisor, an employee and a guest.
+
+(Slide 9)
+We store objects in plain arrays with a separate counter. No ArrayList, no HashMap. Adding, searching and deleting are loops. The capacity rule lives right here: a sixth open task throws DepartmentCapacityExceededException.
+
+(Slide 10)
+Every AI request goes through one class, AIHelper, and its ask method. It uses java.net.HttpURLConnection, and builds and reads JSON with indexOf and substring, with no libraries. The API key is read from config.txt, which is never committed. Every AI reply shown to a user is added to ai_log.txt.
+
+(Slide 11)
+Besides the GUI, there's a full Scanner text menu: 26 options, filtered by role, and every input is checked.
+
+(Slide 12, then the file in Notepad)
+All data is plain text. Here's the task we just saved in the demo: one line, separated by pipes, with its due date and owner. The format of every file is documented in our README.
+
+(Screen: stop and restart the server)
+Now I stop the server completely, and start it again. Everything reloads from the text files: same meeting, same tasks, same owner.
+
+(Screen: export a report)
+Reports are saved to files too, in the reports folder.
+
+
+AMIR HAZRIQ
+
+(Slide 13)
+I'm Amir. MinitAI has 22 custom exceptions, and invalid input never crashes it.
+
+(Screen: AI unavailable)
+If the AI key or the internet is gone, AIHelper throws AIServiceException. We show a clear message, and the offline parser still produces a draft.
+
+(Screen: sixth task)
+A sixth open task in one department is refused.
+
+(Screen: duplicate title)
+Meeting titles must be unique.
+
+(Screen: employee deletes a task)
+An employee can't delete tasks. That's role-based permission in Java.
+
+(Screen: wrong password)
+And a wrong password is handled, not crashed.
+
+(Quick cut of the other 17 exceptions, about 24 seconds, no voice-over)
+
+(Slide 13, press E)
+Twenty-two exceptions. All thrown, all caught.
+
+
+EVERYONE
+
+(Slide 14)
+JIN XIAN: Four languages, three roles, one Java backend. And on our 50,000-case test set, we cut speech-to-text errors from 5.56% to 0.38%.
+JOY-ELLE: MinitAI writes the minutes, so the team can start on the tasks.
+
+(Slide 15)
+ALL: This is MinitAI. Thank you!
+
+
+PROMO
+No voice-over. The full MinitAI promo, about 90 seconds, with its own sound.

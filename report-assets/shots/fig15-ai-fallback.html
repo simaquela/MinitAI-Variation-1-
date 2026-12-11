@@ -1,0 +1,49 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:#e9eef1;font-family:Segoe UI,Arial}
+.win{margin:0;width:1400px;background:#0f1720;border:1px solid #9aa9b3}
+.bar{background:#d8e0e5;color:#1f2a37;padding:8px 14px;font-size:15px;font-weight:600}
+pre{margin:0;padding:14px 18px;color:#d7e3ea;font:15px/1.42 Consolas,monospace;white-space:pre-wrap}
+.err{color:#ff8a80;font-weight:700} .warn{color:#ffd166;font-weight:700} .cmt{color:#7fd1b9}
+</style></head><body><div class="win" id="w"><div class="bar">Command Prompt - java -cp out minitai.server.AppServer (no API key)</div><pre><span class="cmt"># config.txt has no ILMU_API_KEY: AIHelper throws AIServiceException, the menu keeps working</span>
+Choose an option: 8
+Meeting title: Budget check
+Date (YYYY-MM-DD, Enter for today): 
+Participants, comma separated (Enter to skip): Ahmad Fariz, Nurul Aina
+Transcript source: 1. Type it here   2. Load a .txt file
+Choose: 1
+Type or paste the transcript. Finish with a line containing only END.
+Ahmad Fariz: Finance please prepare the Q1 budget by Friday.
+Nurul Aina: Marketing will send the client deck on Monday.
+END
+Analyzing with ILMU AI, please wait...
+
+<span class="warn">*** ILMU AI is unavailable (No ILMU_API_KEY found in config.txt.). These minutes and tasks were drafted by the offline keyword parser instead - please review them carefully before committing.</span>
+------------------------------------------------------------
+FORMAL MINUTES (offline fallback)
+------------------------------------------------------------
+FORMAL MEETING MINUTES
+Meeting: Budget check
+Prepared by: MinitAI (Offline Fallback Parser)
+Participants: Ahmad Fariz, Nurul Aina
+
+1. AGENDA
+ - Review of matters raised in the recorded meeting discussion.
+
+2. DISCUSSION
+ 1. Ahmad Fariz: Finance please prepare the Q1 budget by Friday.
+ 2. Nurul Aina: Marketing will send the client deck on Monday.
+
+3. ACTION ITEMS
+ 1. [Finance] Finance please prepare the Q1 budget by Friday (ROUTINE, due in 5 day(s))
+ 2. [Marketing] Marketing will send the client deck on Monday (CLIENT, due in 5 day(s))
+
+Note: Minutes generated locally without ILMU AI connectivity.
+Source transcript preserved for audit purposes.
+
+------------------------------------------------------------
+AI-RECOMMENDED TASKS (review before saving)
+ 1. [Finance | ROUTINE | 5 days, due 2026-12-13] Finance please prepare the Q1 budget by Friday
+ 2. [Marketing | CLIENT | 5 days, due 2026-12-13] Marketing will send the client deck on Monday
+ C. Commit   E. Edit a task   R. Remove a task   X. Cancel
+Choose: X
+Cancelled - nothing was saved.</pre></div></body></html>

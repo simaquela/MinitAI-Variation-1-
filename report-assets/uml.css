@@ -1,0 +1,19 @@
+body { margin: 0; background: #fff; font-family: "Segoe UI", Arial, sans-serif; color: #1f2a37; }
+#canvas { position: relative; background: #fff; }
+.title { position: absolute; left: 20px; top: 14px; font-size: 26px; font-weight: 700; }
+.box { position: absolute; border: 1.6px solid #1f2a37; background: #f5f9fb; font-size: 14px; z-index: 2; box-sizing: border-box; }
+.box .head { background: #d6e8ef; border-bottom: 1.6px solid #1f2a37; text-align: center; padding: 5px 6px; }
+.box.abstract .head { background: #f3e3c3; }
+.box.abstract .name { font-style: italic; }
+.box.exc .head { background: #f2d4d4; }
+.box.svc .head { background: #dbe9d5; }
+.box.ui .head { background: #e4dcf1; }
+.stereo { font-size: 12px; }
+.name { font-weight: 700; font-size: 16px; }
+.sec { padding: 5px 8px; line-height: 1.38; font-family: Consolas, "Courier New", monospace; font-size: 13px; white-space: pre; }
+.sec + .sec { border-top: 1.2px solid #1f2a37; }
+.sec .abs { font-style: italic; }
+svg { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; }
+.lbl { font-size: 13px; fill: #1f2a37; font-family: "Segoe UI", Arial, sans-serif; }
+.note { position: absolute; font-size: 15px; line-height: 1.45; }
+code { font-family: Consolas, monospace; }

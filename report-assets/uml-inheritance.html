@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>MinitAI UML: inheritance</title>
+<link rel="stylesheet" href="uml.css"></head>
+<body><div id="canvas"><div class="title">MinitAI class diagram (1 of 2): abstract classes, subclasses and custom exceptions</div></div>
+<script src="uml.js"></script>
+<script>
+const P = 1080; // row-2 parent y
+renderUml({
+  width: 2330, height: 1350,
+  boxes: [
+    // ---- Task family
+    { id: 'Task', name: 'Task', stereo: 'abstract', abstract: true, x: 215, y: 70, w: 340,
+      fields: ['# taskId, title, description : String', '# departmentName, meetingId : String', '# status : String  (PENDING / COMPLETED)',
+               '# deadlineDays : int', '# dueDate, completedDate : String', '# assignee, notes : String'],
+      methods: ['~+ calculatePriorityScore() : int', '~+ getDeadlineWarning() : String', '~+ getTaskType() : String',
+                '+ getDaysLeft() : int', '+ isOverdue() : boolean', '+ getDueBucket() : String', '+ markCompleted(done : boolean)',
+                '# urgencyBonus() : int', '# commonDeadlineWarning() : String'] },
+    { id: 'UrgentTask', name: 'UrgentTask', x: 20, y: 470, w: 235, methods: ['+ calculatePriorityScore()', '   = 90 + urgencyBonus()', '+ getDeadlineWarning() : String', '+ getTaskType() : "URGENT"'] },
+    { id: 'ClientDeliverable', name: 'ClientDeliverable', x: 268, y: 470, w: 235, methods: ['+ calculatePriorityScore()', '   = 75 + urgencyBonus()', '+ getDeadlineWarning() : String', '+ getTaskType() : "CLIENT"'] },
+    { id: 'RoutineTask', name: 'RoutineTask', x: 516, y: 470, w: 235, methods: ['+ calculatePriorityScore()', '   = 40 + urgencyBonus()', '+ getDeadlineWarning() : String', '+ getTaskType() : "ROUTINE"'] },
+
+    // ---- User family
+    { id: 'User', name: 'User', stereo: 'abstract', abstract: true, x: 990, y: 70, w: 340,
+      fields: ['# username, password, fullName : String', '- passwordHashed : boolean', '- profilePhoto : String'],
+      methods: ['~+ getRole() : String', '~+ canManageMeetings() : boolean', '~+ canEditTasks() : boolean', '~+ getWelcomeMessage() : String',
+                '+ isGuest() : boolean', '+ canCreateTeams() : boolean', '+ create(...) : User  {static}'] },
+    { id: 'MeetingHost', name: 'MeetingHost', x: 795, y: 470, w: 235, methods: ['+ getRole() : String', '+ canManageMeetings() : true', '+ canEditTasks() : true', '+ canCreateTeams() : true', '+ getWelcomeMessage() : String'] },
+    { id: 'DepartmentLead', name: 'DepartmentLead', x: 1043, y: 470, w: 235, methods: ['+ getRole() : String', '+ canManageMeetings() : false', '+ canEditTasks() : true', '+ getWelcomeMessage() : String'] },
+    { id: 'GuestUser', name: 'GuestUser', x: 1291, y: 470, w: 235, methods: ['+ getRole() : String', '+ canManageMeetings() : false', '+ canEditTasks() : false', '+ isGuest() : true', '+ getWelcomeMessage() : String'] },
+
+    // ---- Workspace family
+    { id: 'Workspace', name: 'Workspace', stereo: 'abstract', abstract: true, x: 1765, y: 70, w: 340,
+      fields: ['# workspaceId : String', '# data : FileManager'],
+      methods: ['~+ getKind() : String', '~+ getName() : String', '~+ canView(u : User) : boolean', '~+ canEdit(u : User) : boolean',
+                '~+ canManage(u : User) : boolean', '~+ roleOf(u : User) : String', '~+ getReportPrefix() : String',
+                '+ canSeeDepartment(u, key) : boolean', '+ canLeadDepartment(u, key) : boolean', '+ hasChannel() : boolean'] },
+    { id: 'PersonalWorkspace', name: 'PersonalWorkspace', x: 1570, y: 470, w: 235, fields: ['- ownerUsername : String'], methods: ['+ canView / canEdit / canManage', '   (owner only)', '+ roleOf(u) : String', '+ getReportPrefix() : String'] },
+    { id: 'TeamWorkspace', name: 'TeamWorkspace', x: 1818, y: 470, w: 235, fields: ['- team : Team'], methods: ['+ canView / canEdit / canManage', '   (by company position)', '+ canSeeDepartment(u, key)', '+ canLeadDepartment(u, key)', '+ hasChannel() : true'] },
+    { id: 'SampleWorkspace', name: 'SampleWorkspace', x: 2066, y: 470, w: 235, methods: ['+ canView() : true', '+ canEdit() : false', '+ canManage() : false', '+ hasChannel() : true', '+ manageRefusal(u, action)'] },
+
+    // ---- Message family
+    { id: 'Message', name: 'Message', stereo: 'abstract', abstract: true, x: 60, y: 700, w: 340,
+      fields: ['# seq : int', '# authorUsername, authorName : String', '# timestamp, text : String'],
+      methods: ['~+ getKind() : String', '~+ getThreadId() : String', '~+ getThreadLabel() : String', '+ mentions(username) : boolean'] },
+    { id: 'ChannelMessage', name: 'ChannelMessage', x: 20, y: P, w: 205, methods: ['+ getKind() : "CHANNEL"', '+ getThreadId()', '   : "general"', '+ getThreadLabel()'] },
+    { id: 'TaskComment', name: 'TaskComment', x: 238, y: P, w: 205, fields: ['- taskId : String'], methods: ['+ getKind() : "TASK"', '+ getThreadId() : taskId', '+ getThreadLabel()'] },
+
+    // ---- CompanyRole family
+    { id: 'CompanyRole', name: 'CompanyRole', stereo: 'abstract', abstract: true, x: 640, y: 700, w: 330,
+      fields: ['+ ADMIN / SUPERVISOR / EMPLOYEE {static}'],
+      methods: ['~+ getKey() : String', '~+ getTitle() : String', '~+ canLead() : boolean', '~+ canAdminister() : boolean', '~+ seesAllDepartments() : boolean', '+ of(key) : CompanyRole  {static}'] },
+    { id: 'ManagementRole', name: 'ManagementRole', x: 490, y: P, w: 205, methods: ['+ canLead() : true', '+ canAdminister() : true', '+ seesAllDepts() : true'] },
+    { id: 'SupervisorRole', name: 'SupervisorRole', x: 708, y: P, w: 205, methods: ['+ canLead() : true', '+ canAdminister() : false', '+ seesAllDepts() : false'] },
+    { id: 'EmployeeRole', name: 'EmployeeRole', x: 926, y: P, w: 205, methods: ['+ canLead() : false', '+ canAdminister() : false', '+ seesAllDepts() : false'] },
+
+    // ---- Review family
+    { id: 'Review', name: 'Review', stereo: 'abstract', abstract: true, x: 1220, y: 700, w: 330,
+      fields: ['# submissionId, reviewer, timestamp : String', '# passed : boolean', '# feedback, suggestions : String'],
+      methods: ['~+ getKind() : String', '~+ getHeadline() : String', '~+ nextStatus() : String'] },
+    { id: 'AIReview', name: 'AIReview', x: 1180, y: P, w: 205, fields: ['+ PASS_SCORE : int = 70', '- score : int', '- source, checks : String'], methods: ['+ getHeadline()', '+ nextStatus()'] },
+    { id: 'HumanReview', name: 'HumanReview', x: 1398, y: P, w: 205, methods: ['+ getHeadline()', '+ nextStatus()', '   APPROVED / RETURNED'] },
+
+    // ---- Exceptions
+    { id: 'Exception', name: 'java.lang.Exception', x: 1880, y: 700, w: 260 },
+    { id: 'Custom', name: '22 custom exceptions', kind: 'exc', x: 1680, y: 860, w: 630,
+      fields: ['AIServiceException · DepartmentCapacityExceededException', 'DepartmentNotFoundException · DuplicateMeetingException',
+               'InvalidActionException · InvalidAudioException · InvalidCredentialsException', 'InvalidDepartmentNameException · InvalidMeetingException',
+               'InvalidMessageException · InvalidQuestionException · InvalidRegistrationException', 'InvalidSubmissionException · InvalidTeamException · InvalidTranscriptException',
+               'MeetingNotFoundException · NoCompanyException · SubmissionNotFoundException', 'TaskNotFoundException · TeamNotFoundException',
+               'UnauthorizedActionException · WorkspaceSaveException'] },
+  ],
+  edges: [
+    ...['UrgentTask', 'ClientDeliverable', 'RoutineTask'].map(c => ({ from: c, to: 'Task', type: 'inherit', my: 430 })),
+    ...['MeetingHost', 'DepartmentLead', 'GuestUser'].map(c => ({ from: c, to: 'User', type: 'inherit', my: 430 })),
+    ...['PersonalWorkspace', 'TeamWorkspace', 'SampleWorkspace'].map(c => ({ from: c, to: 'Workspace', type: 'inherit', my: 430 })),
+    ...['ChannelMessage', 'TaskComment'].map(c => ({ from: c, to: 'Message', type: 'inherit', my: P - 40 })),
+    ...['ManagementRole', 'SupervisorRole', 'EmployeeRole'].map(c => ({ from: c, to: 'CompanyRole', type: 'inherit', my: P - 40 })),
+    ...['AIReview', 'HumanReview'].map(c => ({ from: c, to: 'Review', type: 'inherit', my: P - 40 })),
+    { from: 'Custom', to: 'Exception', type: 'inherit', my: 820 },
+  ],
+  notes: [
+    { x: 20, y: 1260, w: 2290, html: '<b>Notation:</b> <i>italic</i> = abstract method, hollow triangle = inheritance (extends). + public, # protected, - private. ' +
+      'Each subclass overrides the abstract methods of its parent with its own rule (polymorphism): for example <code>calculatePriorityScore()</code> gives URGENT 90, CLIENT 75 and ROUTINE 40 points plus an urgency bonus from the real due date, ' +
+      'and <code>Workspace.canEdit(User)</code> answers differently for a private, a company and the read-only sample workspace.' }
+  ]
+});
+</script></body></html>

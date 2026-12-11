@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MinitAI · G12_T5 video slides</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --b900:#13303d;--b800:#1b4150;--b700:#1f5f6e;--b600:#137a82;--b500:#4ca1a7;--b100:#ddf0f0;--b050:#f1f8f8;
+  --ink:#1c252b;--ink2:#3d474d;--muted:#5c666c;--canvas:#f4f7f8;--surface:#fcfdfd;--border:#dde3e6;
+  --red:#c0392b;--amber:#c98a12;--green:#2e7d4f;
+  --mono:"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#0b1418;overflow:hidden;font-family:"Plus Jakarta Sans",system-ui,sans-serif;color:var(--ink)}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center;}
+.slide{position:absolute;inset:0;background:var(--canvas);padding:110px 140px;display:none;flex-direction:column;overflow:hidden}
+.slide.on{display:flex}
+.slide.dark{background:var(--b900);color:#f6fbfb}
+.on .in{animation:rise .6s cubic-bezier(.25,.46,.45,.94) both}
+.on .in:nth-child(2){animation-delay:.08s}.on .in:nth-child(3){animation-delay:.16s}
+.on .in:nth-child(4){animation-delay:.24s}.on .in:nth-child(5){animation-delay:.32s}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.kicker{font-size:28px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--b600);margin-bottom:22px}
+.dark .kicker{color:var(--b500)}
+h1{font-size:120px;font-weight:800;line-height:1.02;letter-spacing:-.03em}
+h2{font-size:76px;font-weight:800;line-height:1.08;letter-spacing:-.02em;margin-bottom:48px}
+p.lead{font-size:40px;line-height:1.4;color:var(--ink2);max-width:1400px}
+.dark p.lead{color:#c9dcdf}
+.foot{position:absolute;left:140px;right:140px;bottom:56px;display:flex;justify-content:space-between;font-size:22px;color:var(--muted)}
+.dark .foot{color:#7fa3ab}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:36px 40px;box-shadow:0 2px 10px rgba(19,48,61,.06)}
+.grid{display:grid;gap:28px}
+.pip{position:absolute;right:70px;bottom:70px;width:260px;height:260px;border-radius:50%;border:3px dashed var(--b500);display:flex;align-items:center;justify-content:center;text-align:center;font-size:20px;color:var(--b500);opacity:.55}
+code,.code{font-family:var(--mono)}
+.code{background:#0f1f26;color:#d6e6e8;border-radius:16px;padding:36px 42px;font-size:27px;line-height:1.55;white-space:pre}
+.code .k{color:#7fc8cd}.code .c{color:#6f8f96}.code .s{color:#e6c07b}.code .h{background:rgba(76,161,167,.22);display:inline-block;width:100%}
+.tag{display:inline-block;padding:6px 16px;border-radius:999px;font-size:22px;font-weight:700;background:var(--b100);color:var(--b700)}
+/* S1 */
+.logo{display:flex;align-items:center;gap:28px;margin-bottom:56px}
+.logo .mark{width:112px;height:112px;border-radius:28px;background:var(--b600);display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:800;color:#fff}
+.logo .word{font-size:72px;font-weight:800;letter-spacing:-.02em}
+/* S2 */
+.stats{grid-template-columns:repeat(4,1fr);margin-top:30px}
+.stat .n{font-size:120px;font-weight:800;color:var(--b700);line-height:1}
+.stat .n.red{color:var(--red)}
+.stat .l{font-size:30px;color:var(--ink2);margin-top:14px;line-height:1.3}
+.langs{display:flex;gap:16px;margin-top:56px}
+.langs span{font-size:30px;font-weight:600;padding:12px 26px;border-radius:999px;background:var(--surface);border:1px solid var(--border)}
+/* S3 */
+.sdg{display:grid;grid-template-columns:420px 1fr;gap:80px;align-items:center;flex:1}
+.sdgbox{width:420px;height:420px;background:#a21942;border-radius:12px;color:#fff;padding:36px;display:flex;flex-direction:column;justify-content:space-between}
+.sdgbox .num{font-size:150px;font-weight:800;line-height:.9}
+.sdgbox .t{font-size:40px;font-weight:800;line-height:1.1;text-transform:uppercase}
+.sdglist li{font-size:36px;line-height:1.45;margin:0 0 22px 0;list-style:none;padding-left:52px;position:relative;color:var(--ink2)}
+.sdglist li::before{content:"";position:absolute;left:0;top:16px;width:26px;height:26px;border-radius:7px;background:var(--b600)}
+/* S4 */
+.team{grid-template-columns:repeat(4,1fr);flex:1;align-content:center}
+.member{text-align:center;padding:48px 24px}
+.avatar{width:220px;height:220px;border-radius:50%;margin:0 auto 32px;background:var(--b100);border:3px dashed var(--b500);display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--b600)}
+.member .nm{font-size:34px;font-weight:800;line-height:1.2}
+.member .rl{font-size:26px;color:var(--muted);margin-top:12px}
+.member .seg{margin-top:20px}
+/* S5 flow */
+.flow{display:flex;align-items:stretch;gap:0;margin-top:20px}
+.step{flex:1;text-align:center;padding:30px 14px;position:relative}
+.step .ic{width:96px;height:96px;border-radius:24px;margin:0 auto 22px;background:var(--b600);color:#fff;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800}
+.step.human .ic{background:var(--amber)}
+.step .t{font-size:30px;font-weight:800;line-height:1.2}
+.step .d{font-size:22px;color:var(--muted);margin-top:10px;line-height:1.35}
+.step:not(:last-child)::after{content:"→";position:absolute;right:-16px;top:52px;font-size:40px;color:var(--b500)}
+.on .step{animation:rise .5s cubic-bezier(.25,.46,.45,.94) both}
+.on .step:nth-child(2){animation-delay:.35s}.on .step:nth-child(3){animation-delay:.7s}.on .step:nth-child(4){animation-delay:1.05s}
+.on .step:nth-child(5){animation-delay:1.4s}.on .step:nth-child(6){animation-delay:1.75s}.on .step:nth-child(7){animation-delay:2.1s}
+.capture{display:flex;gap:18px;margin-top:56px;align-items:center;font-size:28px;color:var(--ink2)}
+/* S6 arch */
+.arch{display:grid;grid-template-columns:1fr 90px 1.35fr 90px 1fr;align-items:center;flex:1}
+.col .card{margin-bottom:22px;font-size:30px;font-weight:700}
+.col .card small{display:block;font-size:22px;font-weight:500;color:var(--muted);margin-top:6px}
+.arrow{text-align:center;font-size:24px;color:var(--b600);font-weight:700}
+.arrow b{display:block;font-size:56px;line-height:1}
+.java{background:var(--b800);color:#f6fbfb;border-radius:20px;padding:36px}
+.java h3{font-size:34px;margin-bottom:22px}
+.java .m{background:rgba(255,255,255,.08);border-radius:10px;padding:16px 22px;margin-bottom:14px;font-size:26px;font-family:var(--mono)}
+.java .m span{font-family:"Plus Jakarta Sans",sans-serif;color:#9fc4ca;font-size:22px;margin-left:10px}
+/* S8 tree */
+.trees{grid-template-columns:repeat(4,1fr)}
+.tree{text-align:center}
+.tree .p{background:var(--b800);color:#fff;border-radius:12px;padding:20px;font-size:30px;font-weight:800;font-family:var(--mono)}
+.tree .p small{display:block;font-family:"Plus Jakarta Sans",sans-serif;font-size:20px;font-weight:600;color:#9fc4ca;margin-top:4px}
+.tree .v{width:3px;height:40px;background:var(--b500);margin:0 auto}
+.tree .c{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;font-size:25px;font-weight:700;font-family:var(--mono);margin-bottom:14px}
+/* split layouts */
+.split{display:grid;grid-template-columns:1.25fr 1fr;gap:64px;align-items:start;flex:1}
+.points li{list-style:none;font-size:32px;line-height:1.4;margin-bottom:26px;padding-left:46px;position:relative;color:var(--ink2)}
+.points li::before{content:"✓";position:absolute;left:0;color:var(--b600);font-weight:800}
+.points b{color:var(--ink)}
+/* S12 files */
+table.files{border-collapse:collapse;width:100%;font-size:26px}
+table.files td{padding:16px 22px;border-bottom:1px solid var(--border);vertical-align:top}
+table.files td:first-child{font-family:var(--mono);font-weight:700;color:var(--b700);white-space:nowrap}
+table.files td:last-child{font-family:var(--mono);font-size:21px;color:var(--muted)}
+.restart{display:flex;gap:20px;align-items:center;margin-top:44px;font-size:30px;font-weight:700}
+.restart .s{padding:18px 28px;border-radius:14px;background:var(--surface);border:1px solid var(--border)}
+.restart .s.go{background:var(--b600);color:#fff;border-color:var(--b600)}
+.restart .a{color:var(--b500);font-size:40px}
+/* S13 exceptions */
+.exc{grid-template-columns:repeat(4,1fr);gap:16px}
+.ex{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px;font-family:var(--mono);font-size:20px;font-weight:700;color:var(--ink2);display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ex.live{border:2px solid var(--b600);background:var(--b050);color:var(--b800)}
+.ex i{font-style:normal;font-family:"Plus Jakarta Sans",sans-serif;font-size:16px;color:var(--b600);white-space:nowrap}
+.ex .ok{color:var(--green);font-size:24px;opacity:0;transition:opacity .2s}
+.done .ex .ok{opacity:1}
+.done .ex{border-color:#b8d8c4}
+/* S14 */
+.big{grid-template-columns:repeat(4,1fr);margin-top:10px}
+.big .n{font-size:110px;font-weight:800;line-height:1;color:#fff}
+.big .l s{color:#7fa3ab;text-decoration-thickness:3px}
+.big .l{font-size:28px;color:#c9dcdf;margin-top:16px;line-height:1.35}
+.quad{position:absolute;left:140px;right:140px;bottom:120px;display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.quad div{height:200px;border:3px dashed #4ca1a7;border-radius:16px;display:flex;align-items:center;justify-content:center;color:#4ca1a7;font-size:22px;opacity:.6}
+/* hud */
+#hud{position:fixed;right:18px;bottom:14px;color:#7fa3ab;font:14px system-ui;opacity:.7;user-select:none}
+body.rec #hud,body.rec .pip,body.rec .quad div{display:none}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- S1 Title -->
+<section class="slide dark" data-t="① 0:05–0:15 · title card">
+  <div style="margin:auto 0">
+    <div class="logo in"><div class="mark">M</div><div class="word">MinitAI</div></div>
+    <h1 class="in">Meetings in.<br>Minutes &amp; owned tasks out.</h1>
+    <p class="lead in" style="margin-top:44px">AI meeting minutes for Malaysian teams — BM, English, Manglish &amp; Chinese.</p>
+  </div>
+  <div class="foot"><span>WIX1002 Fundamentals of Programming · Group 12 · OCC 15</span><span>Track 5: Business &amp; Productivity</span></div>
+</section>
+
+<!-- S2 Problem -->
+<section class="slide" data-t="② 0:15–0:30 · Jin Xian · problem">
+  <div class="kicker in">The problem</div>
+  <h2 class="in">The meeting ends.<br>The work gets lost.</h2>
+  <div class="grid stats in">
+    <div class="card stat"><div class="n">2h</div><div class="l">of mixed-language discussion</div></div>
+    <div class="card stat"><div class="n red">0</div><div class="l">minutes written</div></div>
+    <div class="card stat"><div class="n">6</div><div class="l">tasks agreed on Monday</div></div>
+    <div class="card stat"><div class="n red">0</div><div class="l">owners, 0 due dates</div></div>
+  </div>
+  <div class="langs in"><span>Bahasa Melayu</span><span>English</span><span>Manglish</span><span>中文</span></div>
+  <div class="pip">Jin Xian<br>camera</div>
+</section>
+
+<!-- S3 SDG -->
+<section class="slide" data-t="② 0:30–0:45 · Jin Xian · SDG 8">
+  <div class="kicker in">UN Sustainable Development Goal</div>
+  <div class="sdg">
+    <div class="sdgbox in"><div class="num">8</div><div class="t">Decent work and economic growth</div></div>
+    <div class="in">
+      <h2 style="font-size:60px;margin-bottom:36px">Target 8.2 — higher productivity through technology &amp; innovation</h2>
+      <ul class="sdglist">
+        <li>Meetings become formal minutes + owned, dated tasks</li>
+        <li>Fair workloads: max <b>5 open tasks</b> per department</li>
+        <li>Completion &amp; on-time rates tracked automatically</li>
+        <li>Work reviewed against clear criteria, not guesswork</li>
+      </ul>
+    </div>
+  </div>
+  <div class="pip">Jin Xian<br>camera</div>
+</section>
+
+<!-- S4 Team -->
+<section class="slide" data-t="② 0:45–0:55 · Jin Xian · team">
+  <div class="kicker in">Group 12 · OCC 15</div>
+  <h2 class="in">Who's presenting</h2>
+  <div class="grid team in">
+    <div class="card member"><div class="avatar">photo</div><div class="nm">Ho Jin Xian</div><div class="rl">Problem &amp; solution</div><div class="seg"><span class="tag">Intro</span></div></div>
+    <div class="card member"><div class="avatar">photo</div><div class="nm">Joy-Elle Abigail Andy</div><div class="rl">Live demo</div><div class="seg"><span class="tag">Demo</span></div></div>
+    <div class="card member"><div class="avatar">photo</div><div class="nm">Chew Chee Kin</div><div class="rl">Java code &amp; files</div><div class="seg"><span class="tag">Code</span></div></div>
+    <div class="card member"><div class="avatar">photo</div><div class="nm">Amir Hazriq</div><div class="rl">Errors &amp; exceptions</div><div class="seg"><span class="tag">Exceptions</span></div></div>
+  </div>
+  <div class="foot"><span>Lecturer: Dr. Syazwani binti Ramli</span><span>Track 5: Business &amp; Productivity</span></div>
+</section>
+
+<!-- S5 Flow -->
+<section class="slide" data-t="③ 0:55–1:10 · Jin Xian · flow">
+  <div class="kicker in">How it works</div>
+  <h2 class="in">From talk to done, human in the loop</h2>
+  <div class="flow">
+    <div class="step"><div class="ic">🎙</div><div class="t">Capture</div><div class="d">live mic · captions · pasted text</div></div>
+    <div class="step"><div class="ic">AI</div><div class="t">Minutes</div><div class="d">ILMU AI drafts formal minutes</div></div>
+    <div class="step"><div class="ic">▦</div><div class="t">Split</div><div class="d">tasks per department, owner, due date</div></div>
+    <div class="step human"><div class="ic">✎</div><div class="t">Review</div><div class="d">a person checks before saving</div></div>
+    <div class="step"><div class="ic">↑</div><div class="t">Hand in</div><div class="d">owner submits work in the task</div></div>
+    <div class="step"><div class="ic">%</div><div class="t">AI check</div><div class="d">scored against criteria</div></div>
+    <div class="step human"><div class="ic">✓</div><div class="t">Approve</div><div class="d">supervisor closes the task</div></div>
+  </div>
+  <div class="capture in"><span class="tag">Web app</span><span class="tag">Chrome extension (Meet · Teams · Zoom captions)</span><span class="tag">Scanner console</span></div>
+  <div class="pip">Jin Xian<br>camera</div>
+</section>
+
+<!-- S6 Architecture -->
+<section class="slide" data-t="③ 1:10–1:20 · Jin Xian · architecture">
+  <div class="kicker in">Architecture</div>
+  <h2 class="in">One Java backend does all the work</h2>
+  <div class="arch in">
+    <div class="col">
+      <div class="card">Web GUI<small>dashboard · review · board</small></div>
+      <div class="card">Chrome extension<small>meeting capture side panel</small></div>
+      <div class="card">Console menu<small>java.util.Scanner</small></div>
+    </div>
+    <div class="arrow"><b>⇄</b>REST</div>
+    <div class="java">
+      <h3>Java backend · 92 classes</h3>
+      <div class="m">AppServer<span>HTTP routes</span></div>
+      <div class="m">WorkspaceService<span>roles &amp; business rules</span></div>
+      <div class="m">AIHelper.ask()<span>only door to the AI</span></div>
+      <div class="m">FileManager<span>.txt read / write</span></div>
+    </div>
+    <div class="arrow"><b>⇄</b></div>
+    <div class="col">
+      <div class="card">ILMU AI<small>chat + speech-to-text</small></div>
+      <div class="card">.txt files<small>tasks · meetings · users …</small></div>
+      <div class="card">reports/<small>exported reports</small></div>
+    </div>
+  </div>
+  <div class="pip">Jin Xian<br>camera</div>
+</section>
+
+<!-- S7 Demo divider -->
+<section class="slide dark" data-t="④ 1:20–1:25 · Joy-Elle · demo divider">
+  <div style="margin:auto 0">
+    <div class="kicker in">Live demo</div>
+    <h1 class="in">One real meeting,<br>start to finish.</h1>
+    <p class="lead in" style="margin-top:40px">Manager records → AI drafts → review &amp; save → employee hands in → supervisor approves.</p>
+  </div>
+  <div class="foot"><span>Joy-Elle Abigail Andy</span><span>Accounts: admin · lead · staff</span></div>
+  <div class="pip">Joy-Elle<br>camera</div>
+</section>
+
+<!-- S8 Inheritance -->
+<section class="slide" data-t="⑤ 3:05–3:25 · Chee Kin · inheritance">
+  <div class="kicker in">Code · OOP</div>
+  <h2 class="in">Four inheritance hierarchies</h2>
+  <div class="grid trees in">
+    <div class="tree"><div class="p">Task<small>abstract</small></div><div class="v"></div><div class="c">UrgentTask</div><div class="c">ClientDeliverable</div><div class="c">RoutineTask</div></div>
+    <div class="tree"><div class="p">User<small>abstract</small></div><div class="v"></div><div class="c">MeetingHost</div><div class="c">DepartmentLead</div><div class="c">GuestUser</div></div>
+    <div class="tree"><div class="p">Workspace<small>abstract</small></div><div class="v"></div><div class="c">PersonalWorkspace</div><div class="c">TeamWorkspace</div><div class="c">SampleWorkspace</div></div>
+    <div class="tree"><div class="p">Message<small>abstract</small></div><div class="v"></div><div class="c">ChannelMessage</div><div class="c">TaskComment</div></div>
+  </div>
+  <p class="lead in" style="margin-top:40px;font-size:32px">Overridden: <code>calculatePriorityScore()</code> · <code>getDeadlineWarning()</code> · <code>canManageMeetings()</code> · <code>canEdit()</code></p>
+  <div class="pip">Chee Kin<br>camera</div>
+</section>
+
+<!-- S9 Arrays -->
+<section class="slide" data-t="⑤ 3:25–3:45 · Chee Kin · arrays">
+  <div class="kicker in">Code · Data structures</div>
+  <h2 class="in">Plain arrays + counters. No Collections.</h2>
+  <div class="split">
+<div class="code in"><span class="c">// model/Department.java</span>
+<span class="k">public static final int</span> CAPACITY = 5;
+<span class="h"><span class="k">private</span> Task[] tasks = <span class="k">new</span> Task[MAX_TASKS];</span>
+<span class="h"><span class="k">private int</span> taskCount = 0;</span>
+
+<span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; taskCount; i++) {
+    <span class="c">// search · count pending · delete</span>
+}
+<span class="k">if</span> (pending &gt;= CAPACITY)
+    <span class="k">throw new</span> DepartmentCapacityExceededException(
+        name, CAPACITY);</div>
+    <ul class="points in">
+      <li><b>Task[]</b>, <b>Meeting[]</b>, <b>User[]</b>, <b>Team[]</b> each with an <code>int</code> counter</li>
+      <li>Add, search and delete are <b>loops</b></li>
+      <li>Business rule in the model: max <b>5 open tasks</b> per department</li>
+    </ul>
+  </div>
+  <div class="pip">Chee Kin<br>camera</div>
+</section>
+
+<!-- S10 AIHelper -->
+<section class="slide" data-t="⑤ 3:45–4:10 · Chee Kin · AIHelper">
+  <div class="kicker in">Code · AI integration</div>
+  <h2 class="in">Every AI call goes through AIHelper</h2>
+  <div class="split">
+<div class="code in"><span class="c">// service/AIHelper.java</span>
+<span class="k">import</span> java.net.HttpURLConnection;
+
+<span class="h"><span class="k">public</span> String ask(String prompt)</span>
+        <span class="k">throws</span> AIServiceException {
+    <span class="c">// key from config.txt</span>
+    <span class="c">// JSON built with String methods</span>
+    <span class="k">int</span> i = responseJson.indexOf(<span class="s">"\"message\""</span>);
+    String reply = responseJson.substring(...);
+    <span class="c">// append to ai_log.txt</span>
+}</div>
+    <ul class="points in">
+      <li><b>java.net.HttpURLConnection</b> — no HTTP libraries</li>
+      <li>JSON with <b>indexOf / substring</b> — no JSON libraries</li>
+      <li>API key in <b>config.txt</b>, git-ignored</li>
+      <li>Every reply logged to <b>ai_log.txt</b></li>
+      <li>No key / no internet → <b>AIServiceException</b> → offline fallback</li>
+    </ul>
+  </div>
+  <div class="pip">Chee Kin<br>camera</div>
+</section>
+
+<!-- S11 Console -->
+<section class="slide" data-t="⑤ 4:10–4:25 · Chee Kin · console">
+  <div class="kicker in">Code · Text menu</div>
+  <h2 class="in">A full Scanner menu, by role</h2>
+  <div class="split">
+<div class="code in" style="font-size:25px"> 1. View department task board
+ 2. View meeting history
+ 5. Mark a task completed / pending
+ 6. Export a meeting report to file
+ 8. New meeting: analyze a transcript
+ 9. Delete a task
+11. Ask MinitAI about past meetings
+16. My tasks / assign a task
+25. Submit work for a task
+26. Review submitted work
+ 0. Logout
+<span class="c">Choose an option: _</span></div>
+    <ul class="points in">
+      <li><b>26 options</b>, filtered by role</li>
+      <li>Login · Register · <b>Guest</b> (read-only sample)</li>
+      <li>Every input validated — errors print <code>[ExceptionName] message</code></li>
+    </ul>
+  </div>
+  <div class="pip">Chee Kin<br>camera</div>
+</section>
+
+<!-- S12 Files -->
+<section class="slide" data-t="⑥ 4:25–5:05 · Chee Kin · files &amp; restart">
+  <div class="kicker in">Persistence</div>
+  <h2 class="in">Everything lives in .txt — and comes back</h2>
+  <div class="card in" style="padding:10px 20px">
+    <table class="files">
+      <tr><td>tasks.txt</td><td>taskId|title|description|department|meetingId|status|…|dueDate|completedDate|assignee</td></tr>
+      <tr><td>meetings.txt</td><td>meeting title, date, transcript, formal minutes, participants</td></tr>
+      <tr><td>users.txt</td><td>username|passwordHash|fullName|role|hashType|photo</td></tr>
+      <tr><td>task_history.txt</td><td>timestamp|taskId|username|action|detail</td></tr>
+      <tr><td>ai_log.txt</td><td>every AI reply shown to a user</td></tr>
+      <tr><td>reports/*.txt</td><td>exported meeting, department &amp; weekly reports</td></tr>
+    </table>
+  </div>
+  <div class="restart in"><span class="s">Save task</span><span class="a">→</span><span class="s">Stop server</span><span class="a">→</span><span class="s">Start again</span><span class="a">→</span><span class="s go">Same data ✓</span></div>
+  <div class="pip">Chee Kin<br>camera</div>
+</section>
+
+<!-- S13 Exceptions -->
+<section class="slide" id="exslide" data-t="⑦ 5:05–6:05 · Amir · 22 exceptions (press E to tick all)">
+  <div class="kicker in">Error handling</div>
+  <h2 class="in" style="margin-bottom:34px">22 custom exceptions. Zero crashes.</h2>
+  <div class="grid exc in">
+    <div class="ex live">AIServiceException<i>LIVE</i><span class="ok">✓</span></div>
+    <div class="ex live">DepartmentCapacityExceeded…<i>LIVE</i><span class="ok">✓</span></div>
+    <div class="ex live">DuplicateMeetingException<i>LIVE</i><span class="ok">✓</span></div>
+    <div class="ex live">UnauthorizedActionException<i>LIVE</i><span class="ok">✓</span></div>
+    <div class="ex live">InvalidCredentialsException<i>LIVE</i><span class="ok">✓</span></div>
+    <div class="ex">InvalidRegistrationException<span class="ok">✓</span></div>
+    <div class="ex">InvalidTranscriptException<span class="ok">✓</span></div>
+    <div class="ex">InvalidMeetingException<span class="ok">✓</span></div>
+    <div class="ex">MeetingNotFoundException<span class="ok">✓</span></div>
+    <div class="ex">TaskNotFoundException<span class="ok">✓</span></div>
+    <div class="ex">InvalidAudioException<span class="ok">✓</span></div>
+    <div class="ex">InvalidQuestionException<span class="ok">✓</span></div>
+    <div class="ex">InvalidDepartmentNameException<span class="ok">✓</span></div>
+    <div class="ex">DepartmentNotFoundException<span class="ok">✓</span></div>
+    <div class="ex">TeamNotFoundException<span class="ok">✓</span></div>
+    <div class="ex">InvalidTeamException<span class="ok">✓</span></div>
+    <div class="ex">NoCompanyException<span class="ok">✓</span></div>
+    <div class="ex">InvalidMessageException<span class="ok">✓</span></div>
+    <div class="ex">InvalidActionException<span class="ok">✓</span></div>
+    <div class="ex">InvalidSubmissionException<span class="ok">✓</span></div>
+    <div class="ex">SubmissionNotFoundException<span class="ok">✓</span></div>
+    <div class="ex">WorkspaceSaveException<span class="ok">✓</span></div>
+  </div>
+  <div class="foot"><span>Caught centrally: AppServer → red message with the exception name · ConsoleMenu → [Name] message</span><span>Amir Hazriq</span></div>
+  <div class="pip">Amir<br>camera</div>
+</section>
+
+<!-- S14 Results -->
+<section class="slide dark" data-t="⑧ 6:05–6:16 · all · results">
+  <div class="kicker in">What we built</div>
+  <h2 class="in">MinitAI in numbers</h2>
+  <div class="grid big in">
+    <div><div class="n">4</div><div class="l">meeting languages<br>BM · EN · Manglish · 中文</div></div>
+    <div><div class="n">3</div><div class="l">company roles<br>+ read-only guest</div></div>
+    <div><div class="n">92</div><div class="l">Java classes,<br>22 custom exceptions</div></div>
+    <div><div class="n">0.38%</div><div class="l">speech-to-text error<br>was <s>5.56%</s> · 50,000-case benchmark</div></div>
+  </div>
+  <div class="quad"><div>Jin Xian</div><div>Joy-Elle</div><div>Chee Kin</div><div>Amir</div></div>
+</section>
+
+<!-- S15 Thanks -->
+<section class="slide dark" data-t="⑧ 6:16–6:20 · all · thank you">
+  <div style="margin:auto 0">
+    <div class="logo in"><div class="mark">M</div><div class="word">MinitAI</div></div>
+    <h1 class="in">Less time on minutes.<br>More time on the work.</h1>
+    <p class="lead in" style="margin-top:40px">Thank you! · SDG 8.2</p>
+  </div>
+  <div class="foot"><span>Ho Jin Xian · Joy-Elle Abigail Andy · Chew Chee Kin · Amir Hazriq</span><span>G12_T5_MinitAI</span></div>
+</section>
+
+</div>
+<div id="hud"></div>
+<script>
+(function(){
+  var slides=document.querySelectorAll('.slide'),i=0,stage=document.getElementById('stage'),hud=document.getElementById('hud');
+  function fit(){var s=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform='translate(-50%,-50%) scale('+s+')';}
+  function show(n){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    for(var k=0;k<slides.length;k++)slides[k].classList.toggle('on',k===i);
+    hud.textContent='S'+(i+1)+' / '+slides.length+' · '+slides[i].getAttribute('data-t')+' · R = hide guides';
+    location.hash=i+1;
+  }
+  addEventListener('resize',fit);
+  addEventListener('keydown',function(e){
+    if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown')show(i+1);
+    else if(e.key==='ArrowLeft'||e.key==='PageUp')show(i-1);
+    else if(e.key==='Home')show(0);
+    else if(e.key==='End')show(slides.length-1);
+    else if(e.key==='f'||e.key==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();}
+    else if(e.key==='r'||e.key==='R')document.body.classList.toggle('rec');
+    else if(e.key==='e'||e.key==='E')document.getElementById('exslide').classList.toggle('done');
+  });
+  addEventListener('click',function(e){show(e.clientX>innerWidth/3?i+1:i-1);});
+  fit();show((parseInt(location.hash.slice(1),10)||1)-1);
+})();
+</script>
+</body>
+</html>
